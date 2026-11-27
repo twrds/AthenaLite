@@ -31,6 +31,7 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -92,9 +93,12 @@ class Target:
 
 
 def _client(timeout: float | httpx.Timeout | None = None, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    from src.steadyhttp import SteadyTransport
+
     return httpx.AsyncClient(
         trust_env=False,
-        transport=transport,
+        # A flaky name lookup (a `.local` model server on Windows) is ridden out there.
+        transport=transport or SteadyTransport(),
         timeout=timeout or httpx.Timeout(connect=10.0, read=300.0, write=60.0, pool=10.0),
     )
 
@@ -467,6 +471,12 @@ async def stream_chat(
                     raise NetworkFailure(f"{name} did not answer in time.") from exc
                 except httpx.ConnectError as exc:
                     log.warning("model %s not reachable: %s", name, exc)
+                    from src.steadyhttp import lookup_failed
+
+                    host = urlsplit(target.base_url).hostname or ""
+                    if lookup_failed(exc) and host:
+                        raise NetworkFailure(f"Could not reach {name}: this computer could not look up {host}. "
+                                             "Its IP address in Settings, Models avoids that.") from exc
                     raise NetworkFailure(f"Could not reach {name} at {target.base_url}.") from exc
                 except httpx.HTTPError as exc:
                     # The server answered, then the answer broke off. Before
