@@ -1,0 +1,483 @@
+"""A chat turn: the person's message in, the model's answer out, with tools.
+
+`run_turn()` is an async generator of events for the page (see
+routes/chat_routes.py for how they are streamed):
+
+    start      {sessionId, userMessage, messageId}
+    text       {text}                       answer text as it arrives
+    reasoning  {text}                       the model's thinking, when shown
+    step       {id, label, status}          a tool started (running), finished (done) or failed
+    files      {files}                      files a tool made or changed
+    sources    {sources}                    web pages a tool used
+    confirm    {id, title, detail, tool}    waiting for the person's OK
+    confirmed  {id, allow}
+    notice     {text}                       a short line, for example "This model cannot use tools"
+    error      {message, kind}
+    done       {messageId, title}
+
+Everything said is saved as it happens, so a stopped or failed turn keeps what
+was already written.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import uuid
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from core import database as dbm
+from core.database import ChatMessage, ChatSession, get_pref, get_secret, now_ms
+from core.egress import Guard, policy_from
+from core.exceptions import AthenaError, BadRequest, NotFound
+from src import chattools, providers
+
+MAX_ROUNDS = 16
+HISTORY_MESSAGES = 60
+OLD_TOOL_RESULT_LIMIT = 2_000
+ATTACHMENT_LIMIT = 15_000
+ATTACHMENTS_TOTAL = 40_000
+CONFIRM_TIMEOUT = 15 * 60
+PROMPTS = Path(__file__).resolve().parent / "prompts"
+
+#: Waiting confirmations, by id.
+_PENDING: dict[str, asyncio.Future] = {}
+#: Sessions asked to stop.
+_STOP: set[str] = set()
+#: Sessions with a turn running.
+_RUNNING: set[str] = set()
+
+
+def answer_confirm(confirm_id: str, allow: bool) -> bool:
+    future = _PENDING.get(confirm_id)
+    if future is None or future.done():
+        return False
+    future.get_loop().call_soon_threadsafe(lambda: future.done() or future.set_result(bool(allow)))
+    return True
+
+
+def request_stop(session_id: str) -> None:
+    _STOP.add(session_id)
+    for future in list(_PENDING.values()):
+        if getattr(future, "session_id", "") == session_id and not future.done():
+            future.get_loop().call_soon_threadsafe(lambda f=future: f.done() or f.set_result(False))
+
+
+def is_running(session_id: str) -> bool:
+    return session_id in _RUNNING
+
+
+# Sessions.
+
+
+def _loads(text: str | None, default: Any) -> Any:
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except ValueError:
+        return default
+
+
+def session_summary(s: ChatSession) -> dict[str, Any]:
+    return {"id": s.id, "title": s.title, "createdAt": s.created_at, "updatedAt": s.updated_at,
+            "model": _loads(s.model_json, None), "folders": _loads(s.folders_json, []), "running": is_running(s.id)}
+
+
+def get_session(db: Session, session_id: str) -> ChatSession:
+    session = db.get(ChatSession, session_id)
+    if session is None:
+        raise NotFound("That chat does not exist.")
+    return session
+
+
+def create_session(db: Session, title: str | None = None) -> ChatSession:
+    session = ChatSession(id=dbm.new_id(), title=(title or "New chat")[:200])
+    db.add(session)
+    db.commit()
+    return session
+
+
+def list_sessions(db: Session, limit: int = 60) -> list[dict[str, Any]]:
+    rows = db.scalars(select(ChatSession).order_by(ChatSession.updated_at.desc()).limit(limit))
+    return [session_summary(s) for s in rows]
+
+
+def delete_session(db: Session, session_id: str) -> None:
+    session = get_session(db, session_id)
+    db.query(ChatMessage).filter(ChatMessage.session_id == session_id).delete()
+    db.delete(session)
+    db.commit()
+
+
+def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
+    """Messages as the page shows them: each person's message, then one
+    answer that gathers the model's text, steps, files and sources."""
+    rows = db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id).order_by(ChatMessage.seq))
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        meta = _loads(row.meta_json, {})
+        if row.role == "user":
+            out.append({"id": row.id, "role": "user", "text": row.content, "attachments": meta.get("attachments", []), "at": row.created_at})
+            continue
+        if row.role == "tool":
+            continue
+        if not out or out[-1]["role"] != "assistant":
+            out.append({"id": row.id, "role": "assistant", "text": "", "steps": [], "files": [], "sources": [],
+                        "notices": [], "error": None, "at": row.created_at})
+        turn = out[-1]
+        if row.content:
+            turn["text"] = f"{turn['text']}\n\n{row.content}".strip() if turn["text"] else row.content
+        turn["steps"] += meta.get("steps", [])
+        turn["files"] += meta.get("files", [])
+        turn["sources"] += [s for s in meta.get("sources", []) if s not in turn["sources"]]
+        turn["notices"] += meta.get("notices", [])
+        if meta.get("error"):
+            turn["error"] = meta["error"]
+        if meta.get("stopped"):
+            turn["stopped"] = True
+    return out
+
+
+def _next_seq(db: Session, session_id: str) -> int:
+    value = db.scalar(select(func.max(ChatMessage.seq)).where(ChatMessage.session_id == session_id))
+    return int(value or 0) + 1
+
+
+def _save(db: Session, session_id: str, role: str, content: str = "", *, tool_calls: list | None = None,
+          tool_call_id: str | None = None, name: str | None = None, meta: dict | None = None) -> ChatMessage:
+    row = ChatMessage(id=dbm.new_id(), session_id=session_id, seq=_next_seq(db, session_id), role=role, content=content,
+                      tool_calls_json=json.dumps(tool_calls, ensure_ascii=False) if tool_calls else None,
+                      tool_call_id=tool_call_id, name=name, meta_json=json.dumps(meta or {}, ensure_ascii=False), created_at=now_ms())
+    db.add(row)
+    db.commit()
+    return row
+
+
+# The model and the context.
+
+
+def default_model(db: Session) -> dict[str, Any] | None:
+    value = get_pref(db, "model")
+    return value if isinstance(value, dict) and value.get("provider") else None
+
+
+def target_for(db: Session, choice: dict[str, Any] | None) -> providers.Target:
+    """The model a chat uses: its own choice, or the default."""
+    saved = default_model(db) or {}
+    choice = choice or saved
+    if not choice:
+        raise BadRequest("Choose a model first, in Settings, Models.")
+    provider = str(choice.get("provider") or "")
+    key = ""
+    if choice.get("kind") == "cloud":
+        if saved.get("kind") != "cloud" or saved.get("provider") != provider:
+            raise BadRequest("Add an API key for that provider in Settings, Models.")
+        key = get_secret(db, "model.apiKey")
+        if not key:
+            raise BadRequest("The API key could not be read. Enter it again in Settings, Models.")
+    return providers.Target(provider=provider, base_url=str(choice.get("baseUrl") or saved.get("baseUrl") or ""),
+                            model=str(choice.get("model") or saved.get("model") or ""), api_key=key,
+                            label=str(choice.get("label") or provider), kind=str(choice.get("kind") or "local"))
+
+
+def guard_for(db: Session, *, endpoint: bool = False) -> Guard:
+    return Guard(policy_from(get_pref(db, "networkPolicy", "open")), endpoint_enabled=endpoint,
+                 allowed_hosts=frozenset(get_pref(db, "allowedHosts", []) or []))
+
+
+def tool_context(db: Session, session: ChatSession, *, web: bool, mode: str) -> chattools.ToolContext:
+    vault_path = get_pref(db, "vaultPath")
+    vault = Path(vault_path) if vault_path and Path(vault_path).is_dir() else None
+    folders = [Path(p) for p in _loads(session.folders_json, []) if Path(p).is_dir()]
+    return chattools.ToolContext(
+        vault=vault, folders=folders, guard=guard_for(db), mode="ask" if mode == "ask" else "auto", web=web,
+        session_id=session.id, search_engine=str(get_pref(db, "searchEngine", "duckduckgo") or "duckduckgo"),
+        searxng_url=get_pref(db, "searxngUrl"), brave_key=get_secret(db, "search.braveKey") or None,
+    )
+
+
+def _cards_prompt() -> str:
+    path = PROMPTS / "cards.md"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def system_prompt(ctx: chattools.ToolContext) -> str:
+    template = (PROMPTS / "system.md").read_text(encoding="utf-8")
+    folders = ""
+    if ctx.folders:
+        folders = "Folders attached to this chat (use their full paths): " + "; ".join(str(p) for p in ctx.folders) + "\n"
+    return template.format(
+        today=f"{dt.date.today():%A, %B} {dt.date.today().day}, {dt.date.today().year}",
+        vault_name=ctx.vault.name if ctx.vault else "(none chosen)",
+        folders=folders,
+        web_note="" if ctx.web else " (web search is off in this chat)",
+        cards=_cards_prompt(),
+    ).strip()
+
+
+def _history(db: Session, session_id: str, *, before_seq: int | None = None) -> list[dict[str, Any]]:
+    query = select(ChatMessage).where(ChatMessage.session_id == session_id)
+    if before_seq is not None:
+        query = query.where(ChatMessage.seq < before_seq)
+    rows = list(db.scalars(query.order_by(ChatMessage.seq.desc()).limit(HISTORY_MESSAGES)))[::-1]
+    # Never start with an orphan tool result or an assistant tool call cut from its results.
+    while rows and rows[0].role != "user":
+        rows.pop(0)
+    out: list[dict[str, Any]] = []
+    last_user = max((i for i, r in enumerate(rows) if r.role == "user"), default=-1)
+    for i, row in enumerate(rows):
+        if row.role == "user":
+            out.append({"role": "user", "content": _with_attachments(row.content, _loads(row.meta_json, {}))})
+        elif row.role == "assistant":
+            calls = _loads(row.tool_calls_json, [])
+            message: dict[str, Any] = {"role": "assistant", "content": row.content}
+            if calls:
+                message["tool_calls"] = calls
+            out.append(message)
+        elif row.role == "tool":
+            content = row.content if i > last_user else row.content[:OLD_TOOL_RESULT_LIMIT]
+            out.append({"role": "tool", "content": content, "tool_call_id": row.tool_call_id or "", "name": row.name or ""})
+    return _repair(out)
+
+
+def _repair(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every tool call needs a result and every result a call, or providers
+    refuse the history. A turn that was stopped mid-tool leaves gaps."""
+    answered = {m["tool_call_id"] for m in messages if m["role"] == "tool"}
+    called: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if m["role"] == "assistant" and m.get("tool_calls"):
+            calls = [c for c in m["tool_calls"] if c.get("id") in answered]
+            called |= {c["id"] for c in calls}
+            m = {**m, "tool_calls": calls} if calls else {"role": "assistant", "content": m.get("content") or "(stopped)"}
+        if m["role"] == "tool" and m["tool_call_id"] not in called:
+            continue
+        out.append(m)
+    return out
+
+
+def _with_attachments(text: str, meta: dict[str, Any]) -> str:
+    """The person's words plus the text of the files they attached."""
+    from src import office
+
+    parts = [text]
+    budget = ATTACHMENTS_TOTAL
+    for item in meta.get("attachments", []):
+        path = Path(item.get("path", ""))
+        header = f"[Attached file: {item.get('display') or path.name}]"
+        if budget <= 0 or not path.is_file():
+            parts.append(header)
+            continue
+        try:
+            body = office.read_file(path, max_chars=min(ATTACHMENT_LIMIT, budget))["text"]
+        except AthenaError as exc:
+            body = f"(could not read it: {exc.message})"
+        budget -= len(body)
+        parts.append(f"{header}\n{body}")
+    return "\n\n".join(p for p in parts if p)
+
+
+def _running_label(name: str, args: dict[str, Any]) -> str:
+    target = args.get("path") or args.get("query") or args.get("url") or ""
+    verbs = {"web_search": "Searching the web", "web_fetch": "Reading a page", "list_files": "Listing files",
+             "search_files": "Searching files", "read_file": "Reading", "write_file": "Writing", "edit_file": "Editing",
+             "create_word": "Writing", "edit_word": "Editing", "create_spreadsheet": "Writing", "edit_spreadsheet": "Editing",
+             "create_slides": "Writing", "edit_slides": "Editing", "move_to_trash": "Moving to the trash", "run_python": "Running Python"}
+    verb = verbs.get(name, name)
+    return f"{verb} {Path(str(target)).name if name not in ('web_search', 'web_fetch') else target}".strip()
+
+
+# The turn.
+
+
+async def run_turn(
+    session_id: str,
+    text: str,
+    *,
+    attachments: list[dict[str, Any]] | None = None,
+    web: bool = True,
+    mode: str = "auto",
+    transport: Any = None,
+) -> AsyncIterator[dict[str, Any]]:
+    if session_id in _RUNNING:
+        raise BadRequest("This chat is still answering. Stop it or wait.")
+    text = (text or "").strip()
+    if not text and not attachments:
+        raise BadRequest("Write a message first.")
+    dbm.engine()
+    db = dbm.SessionLocal()
+    _RUNNING.add(session_id)
+    _STOP.discard(session_id)
+    try:
+        session = get_session(db, session_id)
+        target = target_for(db, _loads(session.model_json, None))
+        ctx = tool_context(db, session, web=web, mode=mode)
+        user = _save(db, session_id, "user", text, meta={"attachments": attachments or []})
+        if session.title in ("", "New chat"):
+            session.title = (text or (attachments or [{}])[0].get("name") or "New chat").splitlines()[0][:60]
+        session.updated_at = now_ms()
+        db.commit()
+        yield {"type": "start", "sessionId": session_id, "messageId": user.id,
+               "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or []}}
+
+        messages = [{"role": "system", "content": system_prompt(ctx)}, *_history(db, session_id)]
+        tools = chattools.definitions(ctx)
+        model_guard = guard_for(db, endpoint=True)
+        repeats: dict[str, int] = {}
+        last_id = user.id
+        for _round in range(MAX_ROUNDS):
+            answer = ""
+            calls: list[dict[str, Any]] = []
+            meta: dict[str, Any] = {"steps": [], "files": [], "sources": [], "notices": []}
+            row = _save(db, session_id, "assistant", "", meta=meta)
+            last_id = row.id
+            try:
+                async for event in providers.stream_chat(target, messages, tools, guard=model_guard, transport=transport):
+                    if session_id in _STOP:
+                        break
+                    if event["type"] == "text":
+                        answer += event["text"]
+                        yield event
+                    elif event["type"] == "reasoning":
+                        yield event
+                    elif event["type"] == "tool_calls":
+                        calls = event["calls"]
+            except providers.ToolsUnsupported:
+                if not tools:
+                    raise
+                tools = []
+                note = f"{target.model} cannot use tools, so it answers without files or the web."
+                meta["notices"].append(note)
+                yield {"type": "notice", "text": note}
+                async for event in providers.stream_chat(target, messages, [], guard=model_guard, transport=transport):
+                    if session_id in _STOP:
+                        break
+                    if event["type"] in ("text", "reasoning"):
+                        if event["type"] == "text":
+                            answer += event["text"]
+                        yield event
+            except (asyncio.CancelledError, GeneratorExit):
+                # The page closed the stream (Stop, or the tab went away).
+                meta["stopped"] = True
+                raise
+            finally:
+                row.content = answer
+                row.tool_calls_json = json.dumps(calls, ensure_ascii=False) if calls else None
+                row.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+
+            if session_id in _STOP:
+                meta["stopped"] = True
+                row.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+                break
+            if not calls:
+                break
+
+            messages.append({"role": "assistant", "content": answer, "tool_calls": calls})
+            for call in calls:
+                holder: dict[str, Any] = {}
+                async for event in _call_events(call, ctx, meta, session_id, holder):
+                    yield event
+                result: chattools.Outcome = holder["result"]
+                _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
+                messages.append({"role": "tool", "content": result.content, "tool_call_id": call["id"], "name": call["name"]})
+                row.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+                if session_id in _STOP:
+                    break
+                key = call["name"] + json.dumps(call.get("arguments"), sort_keys=True)
+                repeats[key] = repeats.get(key, 0) + 1
+            if session_id in _STOP:
+                meta["stopped"] = True
+                row.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+                break
+            if max(repeats.values(), default=0) >= 3:
+                note = "Stopped: the same step kept repeating."
+                meta["notices"].append(note)
+                row.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+                yield {"type": "notice", "text": note}
+                break
+        else:
+            note = f"Stopped after {MAX_ROUNDS} rounds of steps."
+            yield {"type": "notice", "text": note}
+            _save(db, session_id, "assistant", "", meta={"notices": [note]})
+
+        session = get_session(db, session_id)
+        session.updated_at = now_ms()
+        db.commit()
+        yield {"type": "done", "messageId": last_id, "title": session.title}
+    except AthenaError as exc:
+        _save(db, session_id, "assistant", "", meta={"error": exc.message})
+        yield {"type": "error", "message": exc.message, "kind": exc.kind}
+    finally:
+        _RUNNING.discard(session_id)
+        _STOP.discard(session_id)
+        db.close()
+
+
+async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], session_id: str,
+                       out: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+    """Decide, maybe ask, then run one tool call. Puts the Outcome in `out["result"]`."""
+    name, args = call["name"], call.get("arguments") or {}
+    step_id = uuid.uuid4().hex[:10]
+    decision = chattools.decide(name, args, ctx)
+
+    if decision.action == "deny":
+        label = f"Not allowed: {decision.detail}"
+        meta["steps"].append({"id": step_id, "label": label, "status": "failed"})
+        yield {"type": "step", "id": step_id, "label": label, "status": "failed"}
+        out["result"] = chattools.Outcome(f"Not allowed: {decision.detail}", label, ok=False)
+        return
+
+    if decision.action == "ask":
+        confirm_id = uuid.uuid4().hex
+        future: asyncio.Future = asyncio.get_running_loop().create_future()
+        future.session_id = session_id  # type: ignore[attr-defined]
+        _PENDING[confirm_id] = future
+        yield {"type": "confirm", "id": confirm_id, "title": decision.title, "detail": decision.detail,
+               "tool": name, "args": chattools.summarize_args(args)}
+        try:
+            allow = await asyncio.wait_for(future, timeout=CONFIRM_TIMEOUT)
+        except TimeoutError:
+            allow = False
+        finally:
+            _PENDING.pop(confirm_id, None)
+        yield {"type": "confirmed", "id": confirm_id, "allow": allow}
+        if not allow:
+            label = f"Skipped: {decision.title.rstrip('?')}"
+            meta["steps"].append({"id": step_id, "label": label, "status": "skipped"})
+            yield {"type": "step", "id": step_id, "label": label, "status": "skipped"}
+            out["result"] = chattools.Outcome("The person said no. Do not try this again; continue without it.", label, ok=False)
+            return
+
+    async for event in _run_step(name, args, ctx, meta, step_id):
+        yield event
+    out["result"] = meta.pop("_result")
+
+
+async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], step_id: str) -> AsyncIterator[dict[str, Any]]:
+    yield {"type": "step", "id": step_id, "label": _running_label(name, args), "status": "running"}
+    outcome = await chattools.run(name, args, ctx)
+    status = "done" if outcome.ok else "failed"
+    meta["steps"].append({"id": step_id, "label": outcome.step, "status": status})
+    yield {"type": "step", "id": step_id, "label": outcome.step, "status": status}
+    if outcome.files:
+        meta["files"] += outcome.files
+        yield {"type": "files", "files": outcome.files}
+    if outcome.sources:
+        fresh = [s for s in outcome.sources if s not in meta["sources"]]
+        meta["sources"] += fresh
+        if fresh:
+            yield {"type": "sources", "sources": fresh}
+    meta["_result"] = outcome

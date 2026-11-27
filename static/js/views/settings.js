@@ -219,12 +219,65 @@ function generalSection() {
             }
           }, "Appearance"),
         ),
+        webSearchRows(boot.prefs ?? {}, render),
         h("div", { class: "srow" }, h("div", { class: "t", text: "Version" }), h("span", { class: "sp" }), h("span", { class: "faint mono", text: boot.version ?? "" })),
       )),
     );
   };
   render();
   return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }), body) };
+}
+
+/* ---------- Web search (in General) ---------- */
+
+const ENGINES = [
+  { value: "duckduckgo", label: "DuckDuckGo" },
+  { value: "searxng", label: "SearXNG" },
+  { value: "brave", label: "Brave" },
+];
+
+function webSearchRows(prefs, rerender) {
+  const engine = prefs.searchEngine ?? "duckduckgo";
+  const rows = [h("div", { class: "srow" },
+    h("div", { class: "txt" }, h("div", { class: "t", text: "Web search" }),
+      h("div", { class: "s", text: engine === "duckduckgo" ? "No setup needed." : engine === "searxng" ? "Your own SearXNG server." : "Needs a Brave Search API key." })),
+    h("span", { class: "sp" }),
+    seg(ENGINES, engine, async (value) => {
+      try {
+        await savePrefs({ searchEngine: value });
+        rerender();
+      } catch (e) {
+        toast(e.message);
+      }
+    }, "Web search"))];
+  if (engine === "searxng") {
+    const input = h("input", { class: "input", type: "url", value: prefs.searxngUrl ?? "", placeholder: "http://127.0.0.1:8888", "aria-label": "SearXNG address", spellcheck: "false" });
+    rows.push(h("form", { class: "pad inline", onsubmit: async (event) => {
+      event.preventDefault();
+      try {
+        await savePrefs({ searxngUrl: input.value });
+        toast("Saved.");
+      } catch (e) {
+        toast(e.message);
+      }
+    } }, input, h("button", { class: "btn", type: "submit", text: "Save" })));
+  }
+  if (engine === "brave") {
+    const input = h("input", { class: "input", type: "password", placeholder: "Brave Search API key", "aria-label": "Brave Search API key", autocomplete: "off" });
+    const note = h("span", { class: "faint small" });
+    api.get("/api/prefs/search-key").then((r) => { note.textContent = r.saved ? "A key is saved." : ""; }, () => {});
+    rows.push(h("form", { class: "pad inline", onsubmit: async (event) => {
+      event.preventDefault();
+      try {
+        await api.post("/api/prefs/search-key", { key: input.value });
+        input.value = "";
+        note.textContent = "A key is saved.";
+      } catch (e) {
+        toast(e.message);
+      }
+    } }, input, h("button", { class: "btn", type: "submit", text: "Save" }), note));
+  }
+  return rows;
 }
 
 /* ---------- Page ---------- */

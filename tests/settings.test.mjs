@@ -21,6 +21,8 @@ const routes = {
     return state.prefs;
   },
   "GET /api/prefs": () => state.prefs,
+  "GET /api/prefs/search-key": () => ({ saved: false }),
+  "POST /api/prefs/search-key": () => ({ saved: true }),
   "GET /api/setup/models": () => ({ local: [{ provider: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434", running: true, models: [{ name: "qwen3:14b", size: 9.3e9 }, { name: "llama3:8b", size: 4.7e9 }] }], cloud: [] }),
   "POST /api/setup/model": (body) => ({ model: { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
   "GET /api/setup/vaults": () => ({ vaults: [], current: state.vault, suggested: "~/Documents/Athena Vault" }),
@@ -120,6 +122,28 @@ await test("General shows the Vault and changes the theme", async () => {
   assert.equal(document.documentElement.dataset.theme, "dark");
   assert.deepEqual(patches().at(-1), { theme: "dark" });
   assert.match(text(pane()), /0\.1\.0/);
+});
+
+await test("web search: DuckDuckGo by default, SearXNG asks for an address", async () => {
+  assert.equal(pane().querySelector('[aria-label="Web search"] [aria-pressed="true"]').textContent, "DuckDuckGo");
+  assert.match(text(pane()), /No setup needed\./);
+  click(byText('.spane [aria-label="Web search"] button', "SearXNG"));
+  await settle();
+  assert.deepEqual(patches().at(-1), { searchEngine: "searxng" });
+  const input = pane().querySelector('[aria-label="SearXNG address"]');
+  input.value = "http://127.0.0.1:8888";
+  input.closest("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.deepEqual(patches().at(-1), { searxngUrl: "http://127.0.0.1:8888" });
+  click(byText('.spane [aria-label="Web search"] button', "Brave"));
+  await settle();
+  const key = pane().querySelector('[aria-label="Brave Search API key"]');
+  key.value = "test-key-brave-1234";
+  key.closest("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.deepEqual(calls.filter((c) => c.path === "/api/prefs/search-key" && c.method === "POST").at(-1).body, { key: "test-key-brave-1234" });
+  assert.equal(key.value, "");
+  assert.match(text(pane()), /A key is saved\./);
 });
 
 await test("a missing Vault folder is pointed out", async () => {

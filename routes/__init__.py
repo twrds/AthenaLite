@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from routes import egress_routes, live_routes, prefs_routes, setup_routes, state_routes
+from routes import chat_routes, egress_routes, live_routes, prefs_routes, setup_routes, state_routes
 
 api_router = APIRouter(prefix="/api")
-for _module in (state_routes, prefs_routes, setup_routes, egress_routes, live_routes):
+for _module in (state_routes, prefs_routes, setup_routes, egress_routes, live_routes, chat_routes):
     api_router.include_router(_module.router)

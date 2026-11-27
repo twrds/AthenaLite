@@ -130,7 +130,8 @@ await test("Start finishes first run and opens the app on Chat", async () => {
   assert.ok(calls.some((c) => c.method === "POST" && c.path === "/api/setup/done"));
   assert.ok(!document.querySelector("#app").classList.contains("bare"));
   assert.equal(window.location.hash, "#/chat");
-  assert.equal(text(document.querySelector(".bar h1")), "Chat");
+  assert.equal(text(document.querySelector(".bar h1")), "New chat");
+  assert.equal(text(document.querySelector(".hello h2")), "What can I help with?");
   assert.equal(document.querySelector('.side a[aria-current="page"]').dataset.area, "chat");
 });
 

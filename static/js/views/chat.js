@@ -1,0 +1,596 @@
+/**
+ * Chat: one conversation, the composer, and the answer as it streams.
+ *
+ * Route: #/chat (a new chat, made on the first message) or #/chat/<id>.
+ * An answer keeps streaming when you switch to another chat or area: running
+ * turns live in `active` and the view re-attaches when it comes back.
+ */
+
+import { api, streamSSE } from "../api.js";
+import { h, mount } from "../dom.js";
+import { icon } from "../icons.js";
+import { renderMarkdown } from "../markdown.js";
+import * as store from "../store.js";
+import { errorLine, toast } from "../ui.js";
+
+/** sessionId -> {messages, running, stream, listeners:Set} */
+const active = new Map();
+/** Model chosen before the chat exists. */
+let pendingModel = null;
+
+/* ---------- Session list (for the rail) ---------- */
+
+export async function loadSessions() {
+  try {
+    const { sessions } = await api.get("/api/chat/sessions");
+    store.state.chats = sessions;
+    store.emit("chats", sessions);
+  } catch {
+    /* the rail keeps its list */
+  }
+}
+
+/* ---------- Pieces of an answer ---------- */
+
+const STEP_ICON = { done: "check", failed: "close", skipped: "dash" };
+
+function stepRow(step) {
+  return h("div", { class: `step step-${step.status}` },
+    step.status === "running" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(STEP_ICON[step.status] ?? "check", { size: 14 }),
+    h("span", { text: step.label }));
+}
+
+function fileCard(file, sessionId) {
+  const call = async (what) => {
+    try {
+      await api.post(`/api/chat/files/${what}`, { path: file.path, sessionId });
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+  return h("div", { class: "aicard file-card" },
+    h("span", { class: "fileicon", text: (file.kind || "file").slice(0, 4).toUpperCase() }),
+    h("div", { class: "file-meta" },
+      h("div", { class: "file-name", text: file.name }),
+      h("div", { class: "faint small", text: [file.display, file.summary].filter(Boolean).join(" · ") })),
+    h("button", { class: "btn sm", type: "button", text: "Open", onclick: () => call("open") }),
+    h("button", { class: "btn sm ghost", type: "button", text: "Show in folder", onclick: () => call("reveal") }));
+}
+
+function sourceChips(sources) {
+  return h("div", { class: "sources" }, sources.map((s, i) => h("a", {
+    class: "src", href: s.url, target: "_blank", rel: "noopener noreferrer", title: s.url,
+  }, h("b", { text: String(i + 1) }), s.title || s.url)));
+}
+
+function guardCard(confirm, onAnswer) {
+  return h("div", { class: "guard", role: "group", "aria-label": confirm.title },
+    h("div", { class: "guard-title" }, icon("shield"), h("span", { text: confirm.title })),
+    confirm.detail ? h("div", { class: "guard-detail", text: confirm.detail }) : null,
+    confirm.answered === undefined
+      ? h("div", { class: "acts" },
+        h("button", { class: "btn primary sm", type: "button", text: "Allow", onclick: () => onAnswer(true) }),
+        h("button", { class: "btn sm", type: "button", text: "Don't allow", onclick: () => onAnswer(false) }))
+      : h("div", { class: "faint small", text: confirm.answered ? "Allowed." : "Not allowed." }));
+}
+
+function copyButton(getText) {
+  return h("button", {
+    class: "icon-btn", type: "button", title: "Copy", "aria-label": "Copy answer",
+    onclick: async () => {
+      try {
+        await navigator.clipboard.writeText(getText());
+        toast("Copied.");
+      } catch {
+        toast("Could not copy.");
+      }
+    },
+  }, icon("copy"));
+}
+
+function renderUser(message) {
+  return h("div", { class: "msg-user" },
+    message.attachments?.length ? h("div", { class: "chips" }, message.attachments.map((a) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name))) : null,
+    message.text ? h("div", { class: "bubble", text: message.text }) : null);
+}
+
+function renderAssistant(message, sessionId, { streaming = false } = {}) {
+  const el = h("div", { class: "ai" });
+  if (message.steps?.length) el.append(h("div", { class: "steps" }, message.steps.map(stepRow)));
+  if (message.reasoning) {
+    el.append(h("details", { class: "reasoning", open: streaming && !message.text ? true : null },
+      h("summary", { text: streaming && !message.text ? "Thinking..." : "Thinking" }),
+      h("div", { class: "reasoning-text", text: message.reasoning })));
+  }
+  for (const notice of message.notices ?? []) el.append(h("p", { class: "notice", text: notice }));
+  if (message.text) el.append(renderMarkdown(message.text, { streaming }));
+  else if (streaming && !message.steps?.length && !message.reasoning && !message.confirm) el.append(h("div", { class: "typing", "aria-label": "Answering" }, h("span"), h("span"), h("span")));
+  for (const file of message.files ?? []) el.append(fileCard(file, sessionId));
+  if (message.sources?.length) el.append(sourceChips(message.sources));
+  if (message.confirm) el.append(guardCard(message.confirm, (allow) => answerConfirm(sessionId, message, allow)));
+  if (message.error) el.append(errorLine(message.error));
+  if (message.stopped) el.append(h("p", { class: "notice", text: "Stopped." }));
+  if (!streaming && message.text) el.append(h("div", { class: "msg-tools" }, copyButton(() => message.text)));
+  return el;
+}
+
+async function answerConfirm(sessionId, message, allow) {
+  const confirm = message.confirm;
+  if (!confirm || confirm.answered !== undefined) return;
+  confirm.answered = allow;
+  active.get(sessionId)?.notify();
+  try {
+    await api.post(`/api/chat/confirm/${confirm.id}`, { allow });
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/* ---------- Sending ---------- */
+
+function applyEvent(entry, event) {
+  const turn = entry.messages[entry.messages.length - 1];
+  switch (event.type) {
+    case "start":
+      entry.messages[entry.messages.length - 2] = event.userMessage;
+      break;
+    case "text":
+      // A new round of text after tools ran starts a new paragraph, as the saved chat does.
+      if (turn.afterTools && turn.text) turn.text += "\n\n";
+      turn.afterTools = false;
+      turn.text += event.text;
+      break;
+    case "reasoning":
+      turn.reasoning = (turn.reasoning ?? "") + event.text;
+      break;
+    case "step": {
+      turn.afterTools = true;
+      const at = turn.steps.findIndex((s) => s.id === event.id);
+      const step = { id: event.id, label: event.label, status: event.status };
+      if (at >= 0) turn.steps[at] = step;
+      else turn.steps.push(step);
+      break;
+    }
+    case "files":
+      turn.files.push(...event.files);
+      break;
+    case "sources":
+      turn.sources.push(...event.sources);
+      break;
+    case "confirm":
+      turn.confirm = { id: event.id, title: event.title, detail: event.detail };
+      break;
+    case "confirmed":
+      if (turn.confirm?.id === event.id) turn.confirm = null;
+      break;
+    case "notice":
+      turn.notices.push(event.text);
+      break;
+    case "error":
+      turn.error = event.message;
+      break;
+    case "done":
+      if (event.title) store.emit("chat-title", { id: entry.id, title: event.title });
+      break;
+    default:
+      break;
+  }
+}
+
+function send(entry, body) {
+  entry.running = true;
+  entry.messages.push(
+    { role: "user", text: body.text, attachments: body.attachments ?? [] },
+    { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null },
+  );
+  entry.notify();
+  entry.stream = streamSSE(`/api/chat/sessions/${entry.id}/messages`, body, {
+    onEvent: (event) => {
+      applyEvent(entry, event);
+      entry.notify(event.type);
+    },
+    onClose: () => {
+      entry.running = false;
+      entry.stream = null;
+      entry.notify("closed");
+      loadSessions();
+    },
+  });
+}
+
+/* ---------- The view ---------- */
+
+function modelLabel(model) {
+  if (!model) return "Choose a model";
+  return model.model || model.label || model.provider;
+}
+
+export function renderChat(route) {
+  const boot = store.state.boot ?? {};
+  const prefs = boot.prefs ?? {};
+  const st = {
+    id: route.sub || null,
+    session: null,
+    entry: null,
+    web: prefs.chatWeb !== false,
+    mode: prefs.permissionMode === "ask" ? "ask" : "auto",
+    attachments: [],
+    folderInput: false,
+    loadError: "",
+  };
+
+  const title = h("h1", { id: "view-title", text: "New chat" });
+  const thread = h("div", { class: "thread", role: "log", "aria-live": "polite" });
+  const column = h("div", { class: "col" });
+  thread.append(column);
+  const textarea = h("textarea", { rows: "1", placeholder: "Ask anything. Drop files here.", "aria-label": "Message" });
+  const chipsRow = h("div", { class: "composer-chips" });
+  const fileInput = h("input", { type: "file", multiple: true, hidden: true });
+  const webPill = h("button", { class: "pill", type: "button", title: "Let Athena search and read the web" }, icon("globe", { size: 14 }), "Web");
+  const modePill = h("button", { class: "pill", type: "button" }, icon("shield", { size: 14 }), h("span"));
+  const modelPill = h("button", { class: "pill model-pill", type: "button", "aria-haspopup": "listbox" }, h("span"), icon("down", { size: 12 }));
+  const sendBtn = h("button", { class: "send", type: "button", "aria-label": "Send" }, icon("up"));
+  const hint = h("div", { class: "hint" });
+  const menu = h("div", { class: "menu", hidden: true, role: "menu" });
+  const plusBtn = h("button", { class: "icon-btn", type: "button", title: "Add files or a folder", "aria-label": "Add files or a folder", "aria-haspopup": "menu" }, icon("plus"));
+  const more = h("button", { class: "icon-btn", type: "button", title: "More", "aria-label": "Chat options", hidden: true }, icon("more"));
+  const moreMenu = h("div", { class: "menu right", hidden: true, role: "menu" });
+
+  const composer = h("div", { class: "composer" },
+    chipsRow, textarea,
+    h("div", { class: "crow" },
+      h("div", { class: "menu-wrap" }, plusBtn, menu), fileInput, webPill, modePill,
+      h("span", { class: "sp" }),
+      h("div", { class: "menu-wrap" }, modelPill, h("div", { class: "menu right up model-menu", hidden: true, role: "listbox" })),
+      sendBtn));
+
+  const el = h("section", { class: "view chat", "aria-labelledby": "view-title" },
+    h("header", { class: "bar" }, title, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu)),
+    thread,
+    h("div", { class: "composer-wrap" }, composer, hint));
+
+  const modelMenu = composer.querySelector(".model-menu");
+
+  /* -- rendering -- */
+
+  function currentModel() {
+    return st.session?.model ?? pendingModel ?? store.state.boot?.model ?? null;
+  }
+
+  function renderPills() {
+    webPill.setAttribute("aria-pressed", String(st.web));
+    webPill.classList.toggle("on", st.web);
+    modePill.querySelector("span").textContent = st.mode === "ask" ? "Ask first" : "Auto";
+    modePill.title = st.mode === "ask" ? "Asks before changing anything" : "Works without asking, except for important steps";
+    const model = currentModel();
+    modelPill.querySelector("span").textContent = modelLabel(model);
+    hint.textContent = !model ? "Choose a model in Settings, Models."
+      : model.kind === "cloud" ? `${modelLabel(model)} runs at ${model.label || model.provider}.`
+        : `${modelLabel(model)} runs on this computer.`;
+    const running = Boolean(st.entry?.running);
+    mount(sendBtn, icon(running ? "stop" : "up"));
+    sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
+    sendBtn.disabled = !running && !textarea.value.trim() && !st.attachments.length;
+  }
+
+  function renderChips() {
+    const folders = st.session?.folders ?? [];
+    mount(chipsRow,
+      folders.map((path) => h("span", { class: "chip", title: path }, icon("folder", { size: 13 }), path.split(/[\\/]/).pop(),
+        h("button", { type: "button", "aria-label": `Remove folder ${path}`, onclick: () => removeFolder(path) }, icon("close", { size: 11 })))),
+      st.attachments.map((a, i) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name,
+        h("button", { type: "button", "aria-label": `Remove ${a.name}`, onclick: () => { st.attachments.splice(i, 1); renderChips(); renderPills(); } }, icon("close", { size: 11 })))),
+      st.folderInput ? folderForm() : null);
+    chipsRow.hidden = !folders.length && !st.attachments.length && !st.folderInput;
+  }
+
+  function folderForm() {
+    const input = h("input", { class: "input", type: "text", placeholder: "~/Documents/Project", "aria-label": "Folder path", spellcheck: "false" });
+    setTimeout(() => input.focus(), 0);
+    return h("form", { class: "inline folder-form", onsubmit: async (event) => {
+      event.preventDefault();
+      await ensureSession();
+      try {
+        const { session } = await api.post(`/api/chat/sessions/${st.id}/folders`, { path: input.value });
+        st.session = session;
+        st.folderInput = false;
+        renderChips();
+      } catch (error) {
+        toast(error.message);
+      }
+    } }, input, h("button", { class: "btn sm", type: "submit", text: "Attach" }),
+    h("button", { class: "btn sm ghost", type: "button", text: "Cancel", onclick: () => { st.folderInput = false; renderChips(); } }));
+  }
+
+  function renderThread() {
+    const messages = st.entry?.messages ?? [];
+    if (!messages.length) {
+      mount(column, h("div", { class: "hello" },
+        h("i", { class: "mark", "aria-hidden": "true" }),
+        h("h2", { class: "title", text: "What can I help with?" }),
+        st.loadError ? errorLine(st.loadError) : null));
+      return;
+    }
+    const last = messages.length - 1;
+    mount(column, messages.map((m, i) => (m.role === "user" ? renderUser(m) : renderAssistant(m, st.id, { streaming: i === last && st.entry.running }))));
+  }
+
+  let frame = 0;
+  function scheduleThread() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
+      renderThread();
+      if (nearBottom) thread.scrollTop = thread.scrollHeight;
+    });
+  }
+
+  function attach(entry) {
+    st.entry?.listeners.delete(onChange);
+    st.entry = entry;
+    entry.listeners.add(onChange);
+  }
+
+  function onChange(kind) {
+    scheduleThread();
+    if (kind === "closed" || kind === undefined) renderPills();
+  }
+
+  function entryFor(id, messages = []) {
+    let entry = active.get(id);
+    if (!entry) {
+      entry = { id, messages, running: false, stream: null, listeners: new Set() };
+      entry.notify = (kind) => { for (const fn of entry.listeners) fn(kind); };
+      active.set(id, entry);
+    }
+    return entry;
+  }
+
+  /* -- loading -- */
+
+  async function load() {
+    if (!st.id) {
+      attach(entryFor("__new__", []));
+      active.delete("__new__");
+      renderAll();
+      setTimeout(() => textarea.focus(), 0);
+      return;
+    }
+    const running = active.get(st.id);
+    if (running?.running) {
+      attach(running);
+      try {
+        st.session = (await api.get(`/api/chat/sessions/${st.id}`)).session;
+      } catch {
+        /* keep what is streaming */
+      }
+      renderAll();
+      return;
+    }
+    try {
+      const data = await api.get(`/api/chat/sessions/${st.id}`);
+      st.session = data.session;
+      active.delete(st.id);
+      attach(entryFor(st.id, data.messages));
+    } catch (error) {
+      st.loadError = error.kind === "not-found" ? "This chat was deleted." : error.message;
+      attach(entryFor("__missing__", []));
+      active.delete("__missing__");
+    }
+    renderAll();
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  function renderAll() {
+    title.textContent = st.session?.title ?? "New chat";
+    more.hidden = !st.session;
+    renderPills();
+    renderChips();
+    renderThread();
+  }
+
+  async function ensureSession() {
+    if (st.id) return st.id;
+    const { session } = await api.post("/api/chat/sessions", {});
+    if (pendingModel) {
+      const patched = await api.patch(`/api/chat/sessions/${session.id}`, { model: pendingModel });
+      Object.assign(session, patched.session);
+      pendingModel = null;
+    }
+    st.id = session.id;
+    st.session = session;
+    const entry = entryFor(session.id, st.entry?.messages ?? []);
+    attach(entry);
+    history.replaceState(null, "", `#/chat/${session.id}`);
+    store.state.route = { name: "chat", sub: session.id };
+    loadSessions();
+    return session.id;
+  }
+
+  /* -- actions -- */
+
+  async function submit() {
+    if (st.entry?.running) {
+      st.entry.stream?.abort();
+      api.post(`/api/chat/sessions/${st.id}/stop`).catch(() => {});
+      return;
+    }
+    const text = textarea.value.trim();
+    if (!text && !st.attachments.length) return;
+    try {
+      await ensureSession();
+    } catch (error) {
+      toast(error.message);
+      return;
+    }
+    const attachments = st.attachments.splice(0);
+    textarea.value = "";
+    autosize();
+    renderChips();
+    send(st.entry, { text, attachments, web: st.web, mode: st.mode });
+    renderPills();
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  async function uploadFiles(files) {
+    for (const file of files) {
+      try {
+        const { attachment } = await api.upload("/api/chat/upload", file);
+        st.attachments.push(attachment);
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+    renderChips();
+    renderPills();
+  }
+
+  async function removeFolder(path) {
+    try {
+      const { session } = await api.del(`/api/chat/sessions/${st.id}/folders?path=${encodeURIComponent(path)}`);
+      st.session = session;
+      renderChips();
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  function closeMenus() {
+    for (const m of el.querySelectorAll(".menu")) m.hidden = true;
+  }
+
+  function openMenu(target, items) {
+    const wasOpen = !target.hidden;
+    closeMenus();
+    if (wasOpen) return;
+    mount(target, items);
+    target.hidden = false;
+  }
+
+  async function openModelMenu() {
+    if (!modelMenu.hidden) {
+      closeMenus();
+      return;
+    }
+    openMenu(modelMenu, h("div", { class: "menu-note", text: "Looking for models..." }));
+    let data;
+    try {
+      data = await api.get("/api/chat/models");
+    } catch (error) {
+      mount(modelMenu, h("div", { class: "menu-note", text: error.message }));
+      return;
+    }
+    const cur = currentModel();
+    const pick = async (model) => {
+      closeMenus();
+      if (st.id) {
+        try {
+          st.session = (await api.patch(`/api/chat/sessions/${st.id}`, { model })).session;
+        } catch (error) {
+          toast(error.message);
+        }
+      } else {
+        pendingModel = model;
+      }
+      renderPills();
+    };
+    mount(modelMenu,
+      data.groups.length ? data.groups.map((g) => h("div", { class: "menu-group" },
+        h("div", { class: "menu-label", text: g.label }),
+        g.models.map((m) => h("button", {
+          class: "menu-item", type: "button", role: "option",
+          "aria-selected": String(Boolean(cur && cur.provider === m.provider && cur.model === m.model)),
+          text: m.model, onclick: () => pick(m),
+        }))))
+        : h("div", { class: "menu-note", text: "No models found. Add one in Settings, Models." }),
+      h("a", { class: "menu-item", href: "#/settings/models", text: "Model settings" }));
+  }
+
+  /* -- wiring -- */
+
+  function autosize() {
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 220)}px`;
+  }
+
+  textarea.addEventListener("input", () => { autosize(); renderPills(); });
+  textarea.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      submit();
+    }
+  });
+  sendBtn.addEventListener("click", submit);
+  webPill.addEventListener("click", () => { st.web = !st.web; renderPills(); });
+  modePill.addEventListener("click", () => { st.mode = st.mode === "ask" ? "auto" : "ask"; renderPills(); });
+  modelPill.addEventListener("click", (event) => { event.stopPropagation(); openModelMenu(); });
+  plusBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openMenu(menu, [
+      h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: () => { closeMenus(); fileInput.click(); } }, icon("upload", { size: 14 }), "Upload files"),
+      h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: () => { closeMenus(); st.folderInput = true; renderChips(); } }, icon("folder", { size: 14 }), "Attach a folder"),
+    ]);
+  });
+  fileInput.addEventListener("change", () => { uploadFiles([...fileInput.files]); fileInput.value = ""; });
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openMenu(moreMenu, [
+      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "Rename", onclick: async () => {
+        closeMenus();
+        const name = window.prompt("Name this chat", st.session?.title ?? "");
+        if (!name?.trim()) return;
+        try {
+          st.session = (await api.patch(`/api/chat/sessions/${st.id}`, { title: name })).session;
+          title.textContent = st.session.title;
+          loadSessions();
+        } catch (error) {
+          toast(error.message);
+        }
+      } }),
+      h("button", { class: "menu-item danger", type: "button", role: "menuitem", text: "Delete", onclick: async () => {
+        closeMenus();
+        if (!window.confirm("Delete this chat? This cannot be undone.")) return;
+        try {
+          await api.del(`/api/chat/sessions/${st.id}`);
+          active.delete(st.id);
+          await loadSessions();
+          location.hash = "#/chat";
+        } catch (error) {
+          toast(error.message);
+        }
+      } }),
+    ]);
+  });
+  const onDocClick = (event) => { if (!event.target.closest?.(".menu-wrap")) closeMenus(); };
+  document.addEventListener("click", onDocClick);
+  composer.addEventListener("dragover", (event) => { event.preventDefault(); composer.classList.add("drop"); });
+  composer.addEventListener("dragleave", () => composer.classList.remove("drop"));
+  composer.addEventListener("drop", (event) => {
+    event.preventDefault();
+    composer.classList.remove("drop");
+    if (event.dataTransfer?.files?.length) uploadFiles([...event.dataTransfer.files]);
+  });
+  const offTitle = store.on("chat-title", ({ id, title: name }) => {
+    if (id === st.id && st.session) {
+      st.session.title = name;
+      title.textContent = name;
+    }
+  });
+
+  load();
+  return {
+    el,
+    dispose: () => {
+      st.entry?.listeners.delete(onChange);
+      document.removeEventListener("click", onDocClick);
+      offTitle();
+      if (frame) cancelAnimationFrame(frame);
+    },
+  };
+}
+
+/** For tests. */
+export function _active() {
+  return active;
+}

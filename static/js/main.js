@@ -9,6 +9,7 @@ import { $, h, mount } from "./dom.js";
 import * as live from "./live.js";
 import { AREAS, renderRail } from "./rail.js";
 import * as store from "./store.js";
+import { loadSessions, renderChat } from "./views/chat.js";
 import { renderPlaceholder } from "./views/placeholder.js";
 import { renderSettings } from "./views/settings.js";
 import { renderWelcome } from "./views/welcome.js";
@@ -30,7 +31,7 @@ function showView() {
   store.state.route = route;
   store.emit("route", route);
   disposeView?.();
-  const view = route.name === "settings" ? renderSettings(route) : renderPlaceholder(route);
+  const view = route.name === "settings" ? renderSettings(route) : route.name === "chat" ? renderChat(route) : renderPlaceholder(route);
   mount(main, view.el);
   disposeView = view.dispose ?? null;
   document.title = route.name === "settings" ? "Settings · Athena Lite" : `${AREAS.find((a) => a.name === route.name)?.label} · Athena Lite`;
@@ -51,6 +52,7 @@ function showWelcome() {
   const view = renderWelcome({
     onDone: async () => {
       store.setBoot(await api.get("/api/state"));
+      await loadSessions();
       if (!location.hash) history.replaceState(null, "", "#/chat");
       showShell();
     },
@@ -84,6 +86,11 @@ function wireLive() {
       }
     }, 250);
   });
+  let chatsTimer = null;
+  store.on("live:chats", () => {
+    clearTimeout(chatsTimer);
+    chatsTimer = setTimeout(loadSessions, 200);
+  });
   store.on("live:prefs", async (event) => {
     // Only the preferences the page shows; the Vault path and the like
     // arrive with their own answers.
@@ -116,8 +123,12 @@ export async function boot() {
     wired = true;
     wireLive();
   }
-  if (data.setupDone) showShell();
-  else showWelcome();
+  if (data.setupDone) {
+    await loadSessions();
+    showShell();
+  } else {
+    showWelcome();
+  }
 }
 
 export const ready = boot();

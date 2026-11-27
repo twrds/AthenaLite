@@ -26,6 +26,9 @@ ruff check .                        # lint
 python -m core.egress               # network guard self-test
 ```
 
+`python tests/fake_model_server.py` starts a stand-in model on LM Studio's port (1234), so the
+chat can be tried without a real model; its docstring lists the words that trigger tool calls.
+
 For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
 `ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
 

@@ -22,6 +22,10 @@ DEFAULTS: dict[str, Any] = {
     "networkPolicy": "open",
     "allowedHosts": [],
     "egressLog": "public",
+    "chatWeb": True,
+    "permissionMode": "auto",
+    "searchEngine": "duckduckgo",
+    "searxngUrl": "",
 }
 
 
@@ -57,7 +61,33 @@ def _keep(value: Any) -> str:
     return value
 
 
-CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "egressLog": _keep}
+def _bool(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise BadRequest("Use true or false.")
+    return value
+
+
+def _mode(value: Any) -> str:
+    if value not in ("auto", "ask"):
+        raise BadRequest("Permissions are auto or ask.")
+    return value
+
+
+def _engine(value: Any) -> str:
+    if value not in ("duckduckgo", "searxng", "brave"):
+        raise BadRequest("Web search is DuckDuckGo, SearXNG or Brave.")
+    return value
+
+
+def _url(value: Any) -> str:
+    text = str(value or "").strip().rstrip("/")
+    if text and not re.match(r"^https?://[^\s/]+", text):
+        raise BadRequest("Use a full address, such as http://127.0.0.1:8888.")
+    return text
+
+
+CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "egressLog": _keep,
+          "chatWeb": _bool, "permissionMode": _mode, "searchEngine": _engine, "searxngUrl": _url}
 
 
 def public_prefs(db: Session) -> dict[str, Any]:
@@ -67,6 +97,26 @@ def public_prefs(db: Session) -> dict[str, Any]:
 @router.get("/prefs")
 def read_prefs(db: Session = Depends(get_db)) -> dict[str, Any]:
     return public_prefs(db)
+
+
+@router.post("/prefs/search-key")
+def save_search_key(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The Brave Search key, stored encrypted. An empty key removes it."""
+    from core.database import set_secret
+
+    key = str(payload.get("key") or "").strip()
+    if key and len(key) < 8:
+        raise BadRequest("Paste the whole key.")
+    set_secret(db, "search.braveKey", key)
+    db.commit()
+    return {"saved": bool(key)}
+
+
+@router.get("/prefs/search-key")
+def has_search_key(db: Session = Depends(get_db)) -> dict[str, Any]:
+    from core.database import get_secret
+
+    return {"saved": bool(get_secret(db, "search.braveKey"))}
 
 
 @router.patch("/prefs")

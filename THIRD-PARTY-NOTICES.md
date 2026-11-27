@@ -41,6 +41,18 @@ is under the GPL or AGPL.
 | opentelemetry-api | Apache-2.0 | required by fastapi. The API package only; no exporter is installed, so it sends nothing |
 | importlib-metadata | Apache-2.0 | used by opentelemetry-api on older Python |
 | zipp | MIT | used by importlib-metadata |
+| beautifulsoup4 | MIT | reading web pages |
+| soupsieve | MIT | used by beautifulsoup4 |
+| pypdf | BSD-3-Clause | reading PDF files |
+| python-docx | MIT | reading and writing Word files |
+| openpyxl | MIT | reading and writing Excel files |
+| et-xmlfile | MIT | used by openpyxl |
+| python-pptx | MIT | reading and writing PowerPoint files |
+| xlsxwriter | BSD-2-Clause | used by python-pptx for charts |
+| lxml | BSD-3-Clause | used by python-docx and python-pptx |
+| pillow | MIT-CMU (HPND) | images, used by python-pptx |
+| charset-normalizer | MIT | reading text files in any encoding |
+| python-multipart | Apache-2.0 | file uploads |
 
 ## Development only (not shipped)
 

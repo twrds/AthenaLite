@@ -23,13 +23,34 @@ export function renderRail(root) {
   const navLink = (area) => h("a", { class: "nav", href: `#/${area.name}`, dataset: { area: area.name } }, icon(area.icon), area.label);
   const egressLabel = h("span", { text: egressText(store.state.boot?.egress?.today) });
   const settings = navLink({ name: "settings", label: "Settings", icon: "settings" });
+  const recent = h("nav", { class: "recent-list grow", "aria-label": "Recent chats" });
+
+  const renderRecent = () => {
+    const chats = store.state.chats ?? [];
+    const current = store.state.route.name === "chat" ? store.state.route.sub : "";
+    mount(recent,
+      chats.length ? h("h6", { text: "Recent" }) : null,
+      chats.slice(0, 30).map((c) => h("a", {
+        class: `recent${c.id === current ? " on" : ""}`, href: `#/chat/${c.id}`, title: c.title,
+        "aria-current": c.id === current ? "page" : null,
+      }, c.running ? h("span", { class: "dot", "aria-label": "Answering" }) : null, h("span", { class: "recent-title", text: c.title }))));
+  };
 
   mount(
     root,
     h("div", { class: "brand" }, h("i", { class: "mark", "aria-hidden": "true" }), h("span", { text: "Athena Lite" })),
-    h("a", { class: "newchat", href: "#/chat" }, icon("plus"), "New chat"),
+    h("a", {
+      class: "newchat", href: "#/chat",
+      // Already on a new chat: start over anyway.
+      onclick: (event) => {
+        if (location.hash === "#/chat") {
+          event.preventDefault();
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        }
+      },
+    }, icon("plus"), "New chat"),
     h("nav", { "aria-label": "Areas" }, AREAS.map(navLink)),
-    h("div", { class: "grow" }),
+    recent,
     h("a", { class: "egress-line", href: "#/settings/privacy", title: "Settings, Privacy" }, icon("shield"), egressLabel),
     settings,
   );
@@ -41,7 +62,9 @@ export function renderRail(root) {
     }
   };
   markCurrent(store.state.route);
-  const offRoute = store.on("route", markCurrent);
+  renderRecent();
+  const offRoute = store.on("route", (route) => { markCurrent(route); renderRecent(); });
+  const offChats = store.on("chats", renderRecent);
   const offEgress = store.on("egress", (summary) => { egressLabel.textContent = egressText(summary.today); });
-  return () => { offRoute(); offEgress(); };
+  return () => { offRoute(); offEgress(); offChats(); };
 }

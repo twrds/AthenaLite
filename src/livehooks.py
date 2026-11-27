@@ -19,6 +19,7 @@ log = logging.getLogger("athena.livehooks")
 #: Table to topic.
 TOPICS: dict[str, str] = {
     "preferences": "prefs",
+    "chat_sessions": "chats",
 }
 
 _installed = False

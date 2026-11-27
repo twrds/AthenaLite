@@ -8,9 +8,10 @@ Chat with a local or cloud model, keep your files in an Obsidian vault, read you
 calendar, and let agents and workflows do the repeat work. Every request that leaves your computer
 is listed in Settings, Privacy.
 
-> **Status:** in development, nothing released yet. Built so far: first run (pick a vault and a
-> model), the app shell, and Settings for models, privacy and appearance. See the
-> [plan](docs/PLAN.md) and the [mockups](docs/mockups/index.html).
+> **Status:** in development, nothing released yet. Built so far: first run, the app shell,
+> Chat (with files, office documents, Python, web search and answer cards), and Settings for
+> models, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
+> [mockups](docs/mockups/index.html).
 
 ## What's inside
 

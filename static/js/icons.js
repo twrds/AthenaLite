@@ -22,6 +22,15 @@ export const ICONS = {
   out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5"/>',
+  more: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/>',
+  file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  dash: '<path d="M7 12h10"/>',
+  upload: '<path d="M12 16V4M6 10l6-6 6 6M5 20h14"/>',
 };
 
 /** An icon as an <svg> element. Unknown names draw nothing rather than fail. */

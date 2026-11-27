@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stage 0 (foundation) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation) and 1 (chat) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -110,8 +110,12 @@ Each stage ends with its tests passing on all three platforms.
    live updates, security middleware), the shell (rail, routing, tokens, icons, logo, light and
    dark), first run, and Settings for Models, Privacy and General. The vector logo is moved to
    stage 9 (installers and app icons).
-1. **Chat.** Models, the chat loop, tool calling, Auto mode, cards, web search, file and office
-   tools, code in the sandbox.
+1. **Chat.** Built. Models (Ollama, LM Studio and other OpenAI-compatible servers, Anthropic,
+   Gemini), the chat loop with native tool calling, Auto and Ask first, the OK card, cards and
+   highlights, web search (DuckDuckGo, SearXNG, Brave), file and office tools (read, create and
+   edit Word, Excel, PowerPoint, CSV, text and code), Python in a contained process, uploads into
+   `Vault/Attachments`, attached folders, Stop, and several chats at once. A Docker sandbox for
+   unattended agents comes with stage 5.
 2. **Vault.** Tree, preview, editor, wikilinks, Obsidian links, trash, full-text search, Graphify.
 3. **Mail.** Sync, send, folders, attachments, images, search.
 4. **Calendar.** CalDAV, calendar links, local calendar, views, meeting notes.

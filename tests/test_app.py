@@ -54,7 +54,8 @@ def test_state_before_setup(client) -> None:
     state = client.get("/api/state").json()
     assert state["setupDone"] is False
     assert state["vault"] is None and state["model"] is None
-    assert state["prefs"] == {"theme": "system", "networkPolicy": "open", "allowedHosts": [], "egressLog": "public"}
+    assert state["prefs"] == {"theme": "system", "networkPolicy": "open", "allowedHosts": [], "egressLog": "public",
+                              "chatWeb": True, "permissionMode": "auto", "searchEngine": "duckduckgo", "searxngUrl": ""}
     assert state["egress"]["today"] == 0
 
 
@@ -122,3 +123,15 @@ def test_live_route_is_a_stream(client) -> None:
     from routes.live_routes import router
 
     assert any(route.path == "/live" for route in router.routes)
+
+
+def test_web_search_settings(client) -> None:
+    assert client.patch("/api/prefs", json={"searchEngine": "google"}).status_code == 400
+    assert client.patch("/api/prefs", json={"searxngUrl": "not a url"}).status_code == 400
+    prefs = client.patch("/api/prefs", json={"searchEngine": "searxng", "searxngUrl": "http://127.0.0.1:8888/"}).json()
+    assert prefs["searchEngine"] == "searxng" and prefs["searxngUrl"] == "http://127.0.0.1:8888"
+    assert client.get("/api/prefs/search-key").json() == {"saved": False}
+    assert client.post("/api/prefs/search-key", json={"key": "short"}).status_code == 400
+    assert client.post("/api/prefs/search-key", json={"key": "test-key-brave-1234"}).json() == {"saved": True}
+    assert client.get("/api/prefs/search-key").json() == {"saved": True}
+    assert "test-key-brave" not in client.get("/api/state").text

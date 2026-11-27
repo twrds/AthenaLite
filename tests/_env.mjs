@@ -50,7 +50,7 @@ export async function startPage({ routes = {}, hash = "", prefersDark = false, s
   window.fetch = async (path, init = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
     const url = new URL(path, "http://127.0.0.1:7300");
-    const body = init.body ? JSON.parse(init.body) : undefined;
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
     calls.push({ method, path: url.pathname, query: url.search, body });
     const handler = routes[`${method} ${url.pathname}`];
     let status = 200;
@@ -66,14 +66,31 @@ export async function startPage({ routes = {}, hash = "", prefersDark = false, s
         payload = { error: { kind: error.kind ?? "unknown", message: error.message } };
       }
     }
+    if (payload && payload.sse) {
+      // A streamed answer: `sse` is an async iterable of events, sent as `data:` frames.
+      const encoder = new TextEncoder();
+      const events = payload.sse[Symbol.asyncIterator] ? payload.sse[Symbol.asyncIterator]() : payload.sse[Symbol.iterator]();
+      const stream = new ReadableStream({
+        async pull(controller) {
+          const next = await events.next();
+          if (next.done) controller.close();
+          else controller.enqueue(encoder.encode(`data: ${JSON.stringify(next.value)}\n\n`));
+        },
+      });
+      return { ok: true, status: 200, body: stream, text: async () => "" };
+    }
     return { ok: status < 400, status, text: async () => (payload === undefined ? "" : JSON.stringify(payload)) };
   };
 
-  for (const key of ["window", "document", "location", "history", "localStorage", "Node", "HTMLElement", "Event", "EventSource", "fetch", "CustomEvent"]) {
+  window.FormData = window.FormData ?? globalThis.FormData;
+  for (const key of ["window", "document", "location", "history", "localStorage", "Node", "HTMLElement", "Event", "EventSource", "fetch", "CustomEvent", "HashChangeEvent", "FormData", "File"]) {
     Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
   }
   Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true, writable: true });
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  window.requestAnimationFrame = globalThis.requestAnimationFrame;
+  window.cancelAnimationFrame = globalThis.cancelAnimationFrame;
 
   const main = await import(pathToFileURL(join(STATIC, "js", "main.js")).href);
   await main.ready;

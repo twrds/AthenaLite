@@ -41,7 +41,8 @@ await test("moving between areas updates the view and the rail", async () => {
 
 await test("an unknown address falls back to Chat", async () => {
   await goTo("#/nowhere/else");
-  assert.equal(text(document.querySelector(".bar h1")), "Chat");
+  assert.ok(document.querySelector(".view.chat"));
+  assert.equal(text(document.querySelector(".bar h1")), "New chat");
 });
 
 await test("parseHash", () => {
@@ -99,7 +100,8 @@ await test("New chat goes to Chat", async () => {
   window.location.hash = "#/chat";
   window.dispatchEvent(new window.HashChangeEvent("hashchange"));
   await settle();
-  assert.equal(text(document.querySelector(".bar h1")), "Chat");
+  assert.ok(document.querySelector(".view.chat"));
+  assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "chat");
 });
 
 done();

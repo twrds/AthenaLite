@@ -1,0 +1,332 @@
+"""The chat loop and its tools, against a fake model."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from core.database import ChatMessage, set_pref, set_secret
+from src import chat, chattools
+from tests.fakemodel import FakeModel
+
+LOCAL = {"kind": "local", "provider": "lmstudio", "label": "LM Studio", "baseUrl": "http://127.0.0.1:1234/v1", "model": "local-model"}
+
+
+@pytest.fixture
+def vault(env, db) -> Path:
+    folder = env["home"] / "Vault"
+    (folder / ".obsidian").mkdir(parents=True)
+    (folder / "Notes").mkdir()
+    (folder / "Notes" / "plan.md").write_text("# Plan\nShip the foundation.\n", encoding="utf-8")
+    set_pref(db, "vaultPath", str(folder))
+    set_pref(db, "model", LOCAL)
+    db.commit()
+    return folder
+
+
+def run(session_id: str, text: str, fake: FakeModel, *, answer: bool | None = None, stop_on: str | None = None, **kwargs: Any) -> list[dict]:
+    async def go() -> list[dict]:
+        events = []
+        async for event in chat.run_turn(session_id, text, transport=fake.transport, **kwargs):
+            events.append(event)
+            if event["type"] == "confirm" and answer is not None:
+                assert chat.answer_confirm(event["id"], answer)
+            if stop_on and event["type"] == stop_on:
+                chat.request_stop(session_id)
+        return events
+
+    return asyncio.run(go())
+
+
+def test_a_plain_answer_is_streamed_and_saved(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "Hello there.")]])
+    events = run(session.id, "Hi", fake)
+    kinds = [e["type"] for e in events]
+    assert kinds[0] == "start" and kinds[-1] == "done"
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Hello there."
+    messages = chat.transcript(db, session.id)
+    assert [(m["role"], m["text"]) for m in messages] == [("user", "Hi"), ("assistant", "Hello there.")]
+    db.expire_all()
+    assert db.get(type(session), session.id).title == "Hi"
+    system = fake.requests[0]["body"]["messages"][0]["content"]
+    assert "Vault" in system and "Athena" in system
+
+
+def test_tools_run_and_the_answer_uses_them(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([
+        [("call", "read_file", {"path": "Notes/plan.md"})],
+        [("call", "write_file", {"path": "Notes/summary.md", "content": "Ship it."})],
+        [("text", "Saved a summary.")],
+    ])
+    events = run(session.id, "Summarize my plan", fake)
+    steps = [e for e in events if e["type"] == "step"]
+    assert [(s["status"], s["label"]) for s in steps] == [
+        ("running", "Reading plan.md"), ("done", "Read plan.md"),
+        ("running", "Writing summary.md"), ("done", f"Wrote {Path('Vault') / 'Notes' / 'summary.md'}"),
+    ]
+    files = next(e["files"] for e in events if e["type"] == "files")
+    assert files[0]["name"] == "summary.md" and files[0]["action"] == "created"
+    assert (vault / "Notes" / "summary.md").read_text() == "Ship it."
+    second = fake.requests[1]["body"]["messages"]
+    assert second[-1]["role"] == "tool" and "Ship the foundation." in second[-1]["content"]
+    turn = chat.transcript(db, session.id)[1]
+    assert turn["text"] == "Saved a summary."
+    assert [s["status"] for s in turn["steps"]] == ["done", "done"]
+    assert turn["files"][0]["name"] == "summary.md"
+
+
+def test_history_is_sent_on_the_next_turn(db, vault) -> None:
+    session = chat.create_session(db)
+    run(session.id, "Read it", FakeModel([[("call", "read_file", {"path": "Notes/plan.md"})], [("text", "It says ship.")]]))
+    fake = FakeModel([[("text", "Yes.")]])
+    run(session.id, "Sure?", fake)
+    roles = [m["role"] for m in fake.requests[0]["body"]["messages"]]
+    assert roles == ["system", "user", "assistant", "tool", "assistant", "user"]
+
+
+def test_writing_outside_the_vault_asks_and_no_means_no(db, vault, env) -> None:
+    outside = env["home"] / "Elsewhere"
+    outside.mkdir()
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "write_file", {"path": str(outside / "x.md"), "content": "x"})], [("text", "Okay, I did not save it.")]])
+    events = run(session.id, "Save it outside", fake, answer=False)
+    confirm = next(e for e in events if e["type"] == "confirm")
+    assert confirm["title"] == "Change files outside your Vault?"
+    assert next(e for e in events if e["type"] == "confirmed")["allow"] is False
+    assert not (outside / "x.md").exists()
+    assert "said no" in fake.requests[1]["body"]["messages"][-1]["content"]
+    assert chat.transcript(db, session.id)[1]["steps"][0]["status"] == "skipped"
+
+
+def test_yes_lets_it_through(db, vault, env) -> None:
+    outside = env["home"] / "Elsewhere"
+    outside.mkdir()
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "write_file", {"path": str(outside / "x.md"), "content": "x"})], [("text", "Saved.")]])
+    run(session.id, "Save it outside", fake, answer=True)
+    assert (outside / "x.md").read_text() == "x"
+
+
+def test_ask_first_mode_asks_for_writes_but_not_reads(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "read_file", {"path": "Notes/plan.md"}), ("call", "write_file", {"path": "n.md", "content": "y"})], [("text", "Done")]])
+    events = run(session.id, "Go", fake, answer=True, mode="ask")
+    confirms = [e for e in events if e["type"] == "confirm"]
+    assert len(confirms) == 1 and confirms[0]["title"].startswith("Save ")
+
+
+def test_attached_folders_are_inside(db, vault, env) -> None:
+    project = env["home"] / "Project"
+    project.mkdir()
+    (project / "data.csv").write_text("a,b\n1,2\n")
+    session = chat.create_session(db)
+    session.folders_json = json.dumps([str(project)])
+    db.commit()
+    fake = FakeModel([[("call", "read_file", {"path": str(project / "data.csv")})], [("text", "Two columns.")]])
+    events = run(session.id, "Look", fake)
+    assert not any(e["type"] == "confirm" for e in events)
+    assert str(project) in fake.requests[0]["body"]["messages"][0]["content"]
+
+
+def test_the_data_folder_is_never_reachable(db, vault, env) -> None:
+    session = chat.create_session(db)
+    key_file = env["data"] / ".app_key"
+    fake = FakeModel([[("call", "read_file", {"path": str(key_file)})], [("text", "Could not.")]])
+    events = run(session.id, "Read the key", fake, answer=True)
+    assert not any(e["type"] == "confirm" for e in events)
+    step = [e for e in events if e["type"] == "step"][-1]
+    assert step["status"] == "failed" and "Athena Lite itself" in step["label"]
+
+
+def test_obsidian_settings_are_not_changed(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "write_file", {"path": ".obsidian/app.json", "content": "{}"})], [("text", "No.")]])
+    events = run(session.id, "Change obsidian", fake)
+    assert [e["status"] for e in events if e["type"] == "step"] == ["failed"]
+
+
+def test_trash_moves_into_the_vault_trash(db, vault) -> None:
+    session = chat.create_session(db)
+    run(session.id, "Delete the plan", FakeModel([[("call", "move_to_trash", {"path": "Notes/plan.md"})], [("text", "Moved.")]]))
+    assert not (vault / "Notes" / "plan.md").exists()
+    assert (vault / ".trash" / "plan.md").exists()
+
+
+def test_edits_keep_a_backup(db, vault, env) -> None:
+    session = chat.create_session(db)
+    run(session.id, "Edit", FakeModel([[("call", "edit_file", {"path": "Notes/plan.md", "find": "Ship", "replace": "Test"})], [("text", "Edited.")]]))
+    assert (vault / "Notes" / "plan.md").read_text().startswith("# Plan\nTest")
+    backups = list((env["data"] / "backups").rglob("plan.md"))
+    assert backups and "Ship the foundation." in backups[0].read_text()
+
+
+def test_web_tools_are_left_out_when_web_is_off(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "Ok")]])
+    run(session.id, "Hi", fake, web=False)
+    names = [t["function"]["name"] for t in fake.requests[0]["body"]["tools"]]
+    assert "web_search" not in names and "read_file" in names
+    fake2 = FakeModel([[("text", "Ok")]])
+    run(session.id, "Hi again", fake2, web=True)
+    assert "web_search" in [t["function"]["name"] for t in fake2.requests[0]["body"]["tools"]]
+
+
+def test_a_model_without_tools_still_answers(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "Plain answer.")]])
+    fake.fail_with = (400, '{"error":"model does not support tools"}')
+    events = run(session.id, "Hi", fake)
+    assert any(e["type"] == "notice" and "cannot use tools" in e["text"] for e in events)
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Plain answer."
+    assert "tools" not in fake.requests[1]["body"]
+
+
+def test_a_repeating_step_is_stopped(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "list_files", {})]])
+    events = run(session.id, "Loop", fake)
+    assert any(e["type"] == "notice" and "repeating" in e["text"] for e in events)
+    assert len(fake.requests) == 3
+
+
+def test_stop_keeps_what_was_said(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "First part. Second part.")]])
+    events = run(session.id, "Talk", fake, stop_on="text")
+    assert events[-1]["type"] == "done"
+    turn = chat.transcript(db, session.id)[1]
+    assert turn.get("stopped") is True and turn["text"]
+
+
+def test_model_errors_are_saved_and_shown(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "x")]])
+    fake.fail_with = (401, "bad key")
+    events = run(session.id, "Hi", fake)
+    assert events[-1]["type"] == "error" and "refused the API key" in events[-1]["message"]
+    assert "refused the API key" in chat.transcript(db, session.id)[1]["error"]
+
+
+def test_no_model_chosen(db, env) -> None:
+    session = chat.create_session(db)
+    events = run(session.id, "Hi", FakeModel([[("text", "x")]]))
+    assert events == [{"type": "error", "message": "Choose a model first, in Settings, Models.", "kind": "bad-request"}]
+
+
+def test_cloud_model_uses_the_saved_key(db, vault) -> None:
+    set_pref(db, "model", {"kind": "cloud", "provider": "anthropic", "label": "Anthropic", "baseUrl": "https://api.anthropic.com", "model": "claude-test"})
+    set_secret(db, "model.apiKey", "test-key-abcd1234")
+    db.commit()
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "Hi")]], "anthropic")
+    run(session.id, "Hi", fake)
+    assert fake.requests[0]["headers"]["x-api-key"] == "test-key-abcd1234"
+
+
+def test_attachments_are_read_into_the_message(db, vault) -> None:
+    (vault / "Attachments").mkdir()
+    (vault / "Attachments" / "list.csv").write_text("name,qty\nRye,3\n")
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "Rye: 3")]])
+    run(session.id, "What is in it?", fake, attachments=[{"path": str(vault / "Attachments" / "list.csv"), "name": "list.csv", "display": "Vault/Attachments/list.csv"}])
+    content = fake.requests[0]["body"]["messages"][-1]["content"]
+    assert "[Attached file: Vault/Attachments/list.csv]" in content and "Rye" in content
+
+
+def test_history_is_repaired_after_a_stop_mid_tool(db, vault) -> None:
+    session = chat.create_session(db)
+    run(session.id, "Hi", FakeModel([[("text", "Hello")]]))
+    chat._save(db, session.id, "user", "Read")
+    chat._save(db, session.id, "assistant", "", tool_calls=[{"id": "lost", "name": "read_file", "arguments": {"path": "x"}}])
+    history = chat._history(db, session.id)
+    assert all(not m.get("tool_calls") for m in history)
+    assert db.query(ChatMessage).count() == 4
+
+
+def test_decide_rules(vault) -> None:
+    ctx = chattools.ToolContext(vault=vault)
+    assert chattools.decide("read_file", {"path": "Notes/plan.md"}, ctx).action == "allow"
+    assert chattools.decide("read_file", {"path": "/etc/hosts"}, ctx).action == "ask"
+    assert chattools.decide("run_python", {"code": "print(1)"}, ctx).action == "allow"
+    assert chattools.decide("nope", {}, ctx).action == "deny"
+    ctx.web = False
+    assert chattools.decide("web_search", {"query": "x"}, ctx).action == "deny"
+    ctx.mode = "ask"
+    assert chattools.decide("run_python", {"code": "print(1)"}, ctx).action == "ask"
+    assert chattools.decide("list_files", {}, ctx).action == "allow"
+
+
+def test_run_python_saves_its_files_into_the_vault(db, vault) -> None:
+    session = chat.create_session(db)
+    code = "import csv\nwith open('out.csv','w',newline='') as f: csv.writer(f).writerows([['a'],[1]])\nprint('made it')"
+    events = run(session.id, "Make a csv", FakeModel([[("call", "run_python", {"code": code, "save_to": "Data"})], [("text", "Done.")]]))
+    assert (vault / "Data" / "out.csv").read_text().splitlines() == ["a", "1"]
+    step = [e for e in events if e["type"] == "step"][-1]
+    assert step["status"] == "done" and "saved 1 file" in step["label"]
+
+
+def test_the_routes(client, vault, monkeypatch) -> None:
+    fake = FakeModel([[("text", "Hi from the route.")]])
+    real = chat.run_turn
+
+    def with_fake(*args: Any, **kwargs: Any):
+        return real(*args, transport=fake.transport, **kwargs)
+
+    monkeypatch.setattr(chat, "run_turn", with_fake)
+    session = client.post("/api/chat/sessions", json={}).json()["session"]
+    with client.stream("POST", f"/api/chat/sessions/{session['id']}/messages", json={"text": "Hello", "web": False, "mode": "auto"}) as response:
+        body = "".join(response.iter_text())
+    events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+    assert events[0]["type"] == "start" and events[-1]["type"] == "done"
+    listed = client.get("/api/chat/sessions").json()["sessions"]
+    assert listed[0]["id"] == session["id"] and listed[0]["title"] == "Hello"
+    read = client.get(f"/api/chat/sessions/{session['id']}").json()
+    assert [m["role"] for m in read["messages"]] == ["user", "assistant"]
+    assert client.get("/api/prefs").json()["chatWeb"] is False
+    assert client.patch(f"/api/chat/sessions/{session['id']}", json={"title": " Renamed "}).json()["session"]["title"] == "Renamed"
+    assert client.patch(f"/api/chat/sessions/{session['id']}", json={"model": {"oops": 1}}).status_code == 400
+    assert client.post("/api/chat/confirm/nothing", json={"allow": True}).status_code == 400
+    assert client.delete(f"/api/chat/sessions/{session['id']}").json() == {"ok": True}
+    assert client.get(f"/api/chat/sessions/{session['id']}").status_code == 404
+
+
+def test_upload_and_folders(client, vault, env) -> None:
+    session = client.post("/api/chat/sessions", json={}).json()["session"]
+    response = client.post("/api/chat/upload", files={"file": ("../evil name?.csv", b"a,b\n1,2\n", "text/csv")})
+    attachment = response.json()["attachment"]
+    assert attachment["name"] == "evil name_.csv"
+    assert Path(attachment["path"]).parent == (vault / "Attachments").resolve() or Path(attachment["path"]).parent == vault / "Attachments"
+    again = client.post("/api/chat/upload", files={"file": ("evil name_.csv", b"x", "text/csv")}).json()["attachment"]
+    assert again["name"] == "evil name_ 2.csv"
+    project = env["home"] / "Project"
+    project.mkdir()
+    attached = client.post(f"/api/chat/sessions/{session['id']}/folders", json={"path": str(project)}).json()["session"]
+    assert attached["folders"] == [str(project.resolve())]
+    assert client.post(f"/api/chat/sessions/{session['id']}/folders", json={"path": "/"}).status_code == 400
+    assert client.post(f"/api/chat/sessions/{session['id']}/folders", json={"path": "relative"}).status_code == 400
+    detached = client.delete(f"/api/chat/sessions/{session['id']}/folders", params={"path": str(project.resolve())}).json()["session"]
+    assert detached["folders"] == []
+    assert client.post("/api/chat/files/open", json={"path": "/etc/hosts"}).status_code == 400
+
+
+def test_closing_the_stream_marks_the_answer_stopped(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "One two three four five six.")]])
+
+    async def go() -> None:
+        stream = chat.run_turn(session.id, "Talk", transport=fake.transport)
+        async for event in stream:
+            if event["type"] == "text":
+                break
+        await stream.aclose()
+
+    asyncio.run(go())
+    turn = chat.transcript(db, session.id)[1]
+    assert turn.get("stopped") is True and turn["text"]
+    assert not chat.is_running(session.id)

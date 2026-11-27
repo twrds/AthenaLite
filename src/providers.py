@@ -1,0 +1,441 @@
+"""Talking to models: one streaming interface over three wire formats.
+
+    openai     OpenAI, LM Studio, vLLM, llama.cpp, any OpenAI-compatible server,
+               and Google Gemini through its OpenAI-compatible endpoint
+    anthropic  Anthropic's Messages API
+    ollama     Ollama's own /api/chat
+
+Messages and tools are kept in one neutral shape and converted at the edge:
+
+    {"role": "system" | "user" | "assistant" | "tool", "content": str,
+     "tool_calls": [{"id", "name", "arguments": dict}],   # assistant only
+     "tool_call_id": str, "name": str}                      # tool only
+
+    tools: [{"name", "description", "parameters": <JSON schema>}]
+
+`stream_chat()` yields events:
+
+    {"type": "text", "text"}          answer text, as it arrives
+    {"type": "reasoning", "text"}     thinking text, when the model shows it
+    {"type": "tool_calls", "calls"}   once, at the end, when the model called tools
+    {"type": "done", "stop", "usage": {"input", "output"}}
+
+Every request goes through the network guard and is logged (core/netlog.py).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+from core import netlog
+from core.egress import Guard, build_url
+from core.exceptions import AthenaError, BadRequest, NetworkFailure
+
+#: Provider name to wire format.
+DIALECTS = {
+    "ollama": "ollama",
+    "lmstudio": "openai",
+    "openai": "openai",
+    "openai-compatible": "openai",
+    "gemini": "openai",
+    "anthropic": "anthropic",
+}
+
+GEMINI_OPENAI_PATH = "/v1beta/openai"
+ANTHROPIC_VERSION = "2023-06-01"
+#: Ollama's context window for chat. Its default is small enough to drop the
+#: tool list and the start of a conversation without saying so.
+OLLAMA_NUM_CTX = 16384
+DEFAULT_MAX_TOKENS = 4096
+
+
+class ModelError(AthenaError):
+    kind = "model"
+    status_code = 502
+
+
+class ToolsUnsupported(ModelError):
+    """The model or server refused tool definitions."""
+
+    kind = "tools-unsupported"
+
+
+@dataclass
+class Target:
+    provider: str
+    base_url: str
+    model: str
+    api_key: str = ""
+    label: str = ""
+    kind: str = "local"
+    extra_headers: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def dialect(self) -> str:
+        return DIALECTS.get(self.provider, "openai")
+
+    def root(self) -> str:
+        """The base URL the dialect's paths are joined onto."""
+        base = self.base_url.rstrip("/")
+        if self.provider == "gemini" and not base.endswith(GEMINI_OPENAI_PATH):
+            base += GEMINI_OPENAI_PATH
+        return base
+
+
+def _client(timeout: float | httpx.Timeout | None = None, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        trust_env=False,
+        transport=transport,
+        timeout=timeout or httpx.Timeout(connect=10.0, read=300.0, write=60.0, pool=10.0),
+    )
+
+
+def _error_from(status: int, body: str, target: Target) -> AthenaError:
+    excerpt = " ".join((body or "").split())[:300]
+    lowered = excerpt.lower()
+    if "does not support tools" in lowered or ("tool" in lowered and "not support" in lowered):
+        return ToolsUnsupported(f"{target.model} cannot use tools.")
+    if status in (401, 403):
+        return ModelError(f"{target.label or target.provider} refused the API key. Check it in Settings, Models.")
+    if status == 404 and ("model" in lowered or not excerpt):
+        return ModelError(f"{target.label or target.provider} has no model named {target.model}.")
+    if status == 429:
+        return ModelError(f"{target.label or target.provider} is rate limiting. Try again in a moment.")
+    return ModelError(f"{target.label or target.provider} answered with an error ({status}). {excerpt}".strip())
+
+
+# Converting messages and tools.
+
+
+def _args_json(arguments: Any) -> str:
+    if isinstance(arguments, str):
+        return arguments
+    return json.dumps(arguments or {}, ensure_ascii=False)
+
+
+def parse_arguments(raw: Any) -> dict[str, Any]:
+    """Tool arguments as a dict. Models sometimes send a string, sometimes
+    an object, sometimes an empty string."""
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return {"_raw": str(raw)}
+    return value if isinstance(value, dict) else {"_raw": value}
+
+
+def openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        role = m["role"]
+        if role == "assistant" and m.get("tool_calls"):
+            out.append({
+                "role": "assistant",
+                "content": m.get("content") or None,
+                "tool_calls": [
+                    {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": _args_json(c.get("arguments"))}}
+                    for c in m["tool_calls"]
+                ],
+            })
+        elif role == "tool":
+            out.append({"role": "tool", "tool_call_id": m.get("tool_call_id", ""), "content": m.get("content", "")})
+        else:
+            out.append({"role": role, "content": m.get("content", "")})
+    return out
+
+
+def openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}} for t in tools]
+
+
+def anthropic_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+    """(system, messages). Tool results become user turns; turns with the same
+    role are merged, because the API requires them to alternate."""
+    system_parts: list[str] = []
+    out: list[dict[str, Any]] = []
+
+    def push(role: str, blocks: list[dict[str, Any]]) -> None:
+        if not blocks:
+            return
+        if out and out[-1]["role"] == role:
+            out[-1]["content"].extend(blocks)
+        else:
+            out.append({"role": role, "content": list(blocks)})
+
+    for m in messages:
+        role = m["role"]
+        if role == "system":
+            system_parts.append(m.get("content", ""))
+        elif role == "user":
+            push("user", [{"type": "text", "text": m.get("content") or " "}])
+        elif role == "assistant":
+            blocks: list[dict[str, Any]] = []
+            if m.get("content"):
+                blocks.append({"type": "text", "text": m["content"]})
+            for c in m.get("tool_calls") or []:
+                blocks.append({"type": "tool_use", "id": c["id"], "name": c["name"], "input": c.get("arguments") or {}})
+            push("assistant", blocks or [{"type": "text", "text": " "}])
+        elif role == "tool":
+            push("user", [{"type": "tool_result", "tool_use_id": m.get("tool_call_id", ""), "content": m.get("content", "")}])
+    if out and out[0]["role"] != "user":
+        out.insert(0, {"role": "user", "content": [{"type": "text", "text": " "}]})
+    return "\n\n".join(p for p in system_parts if p), out
+
+
+def anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools]
+
+
+def ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        role = m["role"]
+        if role == "assistant" and m.get("tool_calls"):
+            out.append({
+                "role": "assistant",
+                "content": m.get("content") or "",
+                "tool_calls": [{"function": {"name": c["name"], "arguments": c.get("arguments") or {}}} for c in m["tool_calls"]],
+            })
+        elif role == "tool":
+            out.append({"role": "tool", "content": m.get("content", ""), "tool_name": m.get("name", "")})
+        else:
+            out.append({"role": role, "content": m.get("content", "")})
+    return out
+
+
+# Decoding streams.
+
+
+async def _sse(response: httpx.Response) -> AsyncIterator[tuple[str, str]]:
+    """(event, data) pairs from a server-sent event stream."""
+    event = ""
+    data: list[str] = []
+    async for line in response.aiter_lines():
+        if line == "":
+            if data:
+                yield event, "\n".join(data)
+            event, data = "", []
+            continue
+        if line.startswith(":"):
+            continue
+        name, _, value = line.partition(":")
+        value = value[1:] if value.startswith(" ") else value
+        if name == "event":
+            event = value
+        elif name == "data":
+            data.append(value)
+    if data:
+        yield event, "\n".join(data)
+
+
+async def _stream_openai(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    calls: dict[int, dict[str, Any]] = {}
+    stop = ""
+    usage = {"input": 0, "output": 0}
+    async for _event, data in _sse(response):
+        if data.strip() == "[DONE]":
+            break
+        try:
+            chunk = json.loads(data)
+        except ValueError:
+            continue
+        if chunk.get("error"):
+            raise ModelError(str(chunk["error"].get("message") if isinstance(chunk["error"], dict) else chunk["error"])[:300])
+        if chunk.get("usage"):
+            usage = {"input": int(chunk["usage"].get("prompt_tokens") or 0), "output": int(chunk["usage"].get("completion_tokens") or 0)}
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            thinking = delta.get("reasoning_content") or delta.get("reasoning")
+            if thinking:
+                yield {"type": "reasoning", "text": thinking}
+            if delta.get("content"):
+                yield {"type": "text", "text": delta["content"]}
+            for part in delta.get("tool_calls") or []:
+                slot = calls.setdefault(int(part.get("index", len(calls))), {"id": "", "name": "", "arguments": ""})
+                if part.get("id"):
+                    slot["id"] = part["id"]
+                function = part.get("function") or {}
+                if function.get("name"):
+                    slot["name"] += function["name"]
+                if function.get("arguments"):
+                    slot["arguments"] += function["arguments"] if isinstance(function["arguments"], str) else json.dumps(function["arguments"])
+            if choice.get("finish_reason"):
+                stop = choice["finish_reason"]
+    if calls:
+        yield {"type": "tool_calls", "calls": [
+            {"id": c["id"] or f"call_{uuid.uuid4().hex[:12]}", "name": c["name"], "arguments": parse_arguments(c["arguments"])}
+            for _, c in sorted(calls.items()) if c["name"]
+        ]}
+    yield {"type": "done", "stop": stop or ("tool_calls" if calls else "stop"), "usage": usage}
+
+
+async def _stream_anthropic(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    blocks: dict[int, dict[str, Any]] = {}
+    stop = ""
+    usage = {"input": 0, "output": 0}
+    async for event, data in _sse(response):
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            continue
+        kind = payload.get("type") or event
+        if kind == "message_start":
+            usage["input"] = int(((payload.get("message") or {}).get("usage") or {}).get("input_tokens") or 0)
+        elif kind == "content_block_start":
+            block = payload.get("content_block") or {}
+            blocks[int(payload.get("index", 0))] = {"type": block.get("type"), "id": block.get("id", ""), "name": block.get("name", ""), "json": ""}
+        elif kind == "content_block_delta":
+            delta = payload.get("delta") or {}
+            if delta.get("type") == "text_delta":
+                yield {"type": "text", "text": delta.get("text", "")}
+            elif delta.get("type") == "thinking_delta":
+                yield {"type": "reasoning", "text": delta.get("thinking", "")}
+            elif delta.get("type") == "input_json_delta":
+                blocks.setdefault(int(payload.get("index", 0)), {"type": "tool_use", "id": "", "name": "", "json": ""})["json"] += delta.get("partial_json", "")
+        elif kind == "message_delta":
+            stop = (payload.get("delta") or {}).get("stop_reason") or stop
+            usage["output"] = int((payload.get("usage") or {}).get("output_tokens") or usage["output"])
+        elif kind == "error":
+            raise ModelError(str((payload.get("error") or {}).get("message") or "The model stopped with an error.")[:300])
+    calls = [{"id": b["id"], "name": b["name"], "arguments": parse_arguments(b["json"])} for _, b in sorted(blocks.items()) if b.get("type") == "tool_use"]
+    if calls:
+        yield {"type": "tool_calls", "calls": calls}
+    yield {"type": "done", "stop": stop or "end_turn", "usage": usage}
+
+
+async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    stop = ""
+    usage = {"input": 0, "output": 0}
+    async for line in response.aiter_lines():
+        if not line.strip():
+            continue
+        try:
+            chunk = json.loads(line)
+        except ValueError:
+            continue
+        if chunk.get("error"):
+            raise ModelError(str(chunk["error"])[:300])
+        message = chunk.get("message") or {}
+        if message.get("thinking"):
+            yield {"type": "reasoning", "text": message["thinking"]}
+        if message.get("content"):
+            yield {"type": "text", "text": message["content"]}
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            calls.append({"id": call.get("id") or f"call_{uuid.uuid4().hex[:12]}", "name": function.get("name", ""),
+                          "arguments": parse_arguments(function.get("arguments"))})
+        if chunk.get("done"):
+            stop = chunk.get("done_reason") or "stop"
+            usage = {"input": int(chunk.get("prompt_eval_count") or 0), "output": int(chunk.get("eval_count") or 0)}
+    if calls:
+        yield {"type": "tool_calls", "calls": [c for c in calls if c["name"]]}
+    yield {"type": "done", "stop": stop or "stop", "usage": usage}
+
+
+# Requests.
+
+
+def _request(target: Target, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
+             max_tokens: int, temperature: float | None) -> tuple[str, dict[str, str], dict[str, Any]]:
+    """(path, headers, body) for one streamed chat request."""
+    headers = {"Content-Type": "application/json", **target.extra_headers}
+    if target.dialect == "anthropic":
+        system, wire = anthropic_messages(messages)
+        body: dict[str, Any] = {"model": target.model, "messages": wire, "max_tokens": max_tokens, "stream": True}
+        if system:
+            body["system"] = system
+        if tools:
+            body["tools"] = anthropic_tools(tools)
+        if temperature is not None:
+            body["temperature"] = temperature
+        headers.update({"x-api-key": target.api_key, "anthropic-version": ANTHROPIC_VERSION})
+        return "v1/messages", headers, body
+    if target.dialect == "ollama":
+        body = {"model": target.model, "messages": ollama_messages(messages), "stream": True,
+                "options": {"num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens}}
+        if tools:
+            body["tools"] = openai_tools(tools)
+        if temperature is not None:
+            body["options"]["temperature"] = temperature
+        return "api/chat", headers, body
+    body = {"model": target.model, "messages": openai_messages(messages), "stream": True, "max_tokens": max_tokens}
+    if tools:
+        body["tools"] = openai_tools(tools)
+    if temperature is not None:
+        body["temperature"] = temperature
+    if target.api_key:
+        headers["Authorization"] = f"Bearer {target.api_key}"
+    return "chat/completions", headers, body
+
+
+async def stream_chat(
+    target: Target,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+    *,
+    guard: Guard | None = None,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    temperature: float | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    if not target.model:
+        raise BadRequest("Choose a model first, in the composer or in Settings, Models.")
+    path, headers, body = _request(target, messages, tools or [], max_tokens=max_tokens, temperature=temperature)
+    url = build_url(target.root(), path, guard or Guard(endpoint_enabled=True))
+    decode = {"anthropic": _stream_anthropic, "ollama": _stream_ollama}.get(target.dialect, _stream_openai)
+    with netlog.purpose("chat"):
+        async with _client(transport=transport) as client:
+            try:
+                async with client.stream("POST", url, headers=headers, json=body) as response:
+                    if response.status_code >= 400:
+                        text = (await response.aread()).decode("utf-8", "replace")
+                        raise _error_from(response.status_code, text, target)
+                    async for event in decode(response):
+                        yield event
+            except httpx.TimeoutException as exc:
+                raise NetworkFailure(f"{target.label or target.provider} did not answer in time.") from exc
+            except httpx.HTTPError as exc:
+                raise NetworkFailure(f"Could not reach {target.label or target.provider} at {target.base_url}.") from exc
+
+
+async def list_models(target: Target, *, guard: Guard | None = None,
+                      transport: httpx.AsyncBaseTransport | None = None) -> list[str]:
+    """The model names a provider offers. Empty when it cannot be reached."""
+    guard = guard or Guard(endpoint_enabled=True)
+    headers = dict(target.extra_headers)
+    if target.dialect == "ollama":
+        path = "api/tags"
+    elif target.dialect == "anthropic":
+        path = "v1/models"
+        headers.update({"x-api-key": target.api_key, "anthropic-version": ANTHROPIC_VERSION})
+    else:
+        path = "models"
+        if target.api_key:
+            headers["Authorization"] = f"Bearer {target.api_key}"
+    try:
+        url = build_url(target.root(), path, guard)
+        with netlog.purpose("setup"):
+            async with _client(timeout=8.0, transport=transport) as client:
+                response = await client.get(url, headers=headers)
+        if response.status_code >= 400:
+            return []
+        data = response.json()
+    except (AthenaError, httpx.HTTPError, ValueError):
+        return []
+    if target.dialect == "ollama":
+        names = [str(m.get("name") or m.get("model") or "") for m in data.get("models") or [] if isinstance(m, dict)]
+    else:
+        names = [str(m.get("id") or "") for m in data.get("data") or [] if isinstance(m, dict)]
+        if target.provider == "gemini":
+            names = [n.removeprefix("models/") for n in names]
+    return sorted({n for n in names if n})
