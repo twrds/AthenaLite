@@ -54,6 +54,7 @@ is under the GPL or AGPL.
 | charset-normalizer | MIT | reading text files in any encoding |
 | python-multipart | Apache-2.0 | file uploads |
 | pywin32 | PSF-2.0 | Outlook on this PC: talks to classic Outlook over COM. Windows only |
+| tzdata | Apache-2.0 | time zone data for calendar times. Windows only; macOS and Linux have their own |
 | graphifyy | Apache-2.0 | vault knowledge graph (Graphify), run as a helper process |
 | networkx | BSD-3-Clause | used by graphifyy |
 | numpy | BSD-3-Clause (bundled parts 0BSD, MIT, Zlib, CC0-1.0) | used by graphifyy |

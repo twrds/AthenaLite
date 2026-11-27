@@ -33,6 +33,12 @@ chat can be tried without a real model; its docstring lists the words that trigg
 (no TLS, on this computer only); its file holds the test login. Add it in Settings, Mail with server
 127.0.0.1 and TLS off.
 
+`python tests/fake_caldav_server.py --port 5232` starts a stand-in CalDAV server with a calendar link
+(no TLS, on this computer only); its file holds the test login. Add `http://127.0.0.1:5232` in
+Settings, Calendar, or the link `http://127.0.0.1:5232/feeds/holidays.ics`. Calendar links and CalDAV
+calendars are read again in the background (`src/calendarwork.py`); `ATHENA_LITE_CALENDAR_WORKER=0`
+turns that off, and the tests set it.
+
 `ATHENA_LITE_FAKE_OUTLOOK=1 python app.py` makes "Outlook on this PC" use the stand-in in
 `tests/fake_outlook.py` (an in-memory Outlook object model with a made-up work mailbox), so that
 account type can be tried on a Mac or Linux. The file is loaded by path, and only when the variable

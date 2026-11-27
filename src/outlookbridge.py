@@ -47,6 +47,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from email.message import EmailMessage
 from email.parser import HeaderParser
@@ -1207,6 +1208,18 @@ def check(bridge: OutlookBridge | None = None, out: Callable[[str], None] = prin
         out(f"Date filter: works ({dt.datetime(2026, 11, 27, 14, 5).strftime(form)} style).")
     else:
         out("Date filter: not understood. Athena Lite reads the newest mail instead, which is slower on big folders.")
+    from src import outlookcalendar
+
+    try:
+        calendars = outlookcalendar.calendars(bridge)
+        out(f"Calendars: {', '.join(c['path'] for c in calendars) or 'none'}")
+        main_calendar = next((c for c in calendars if c["default"]), None)
+        if main_calendar is not None:
+            now = int(time.time() * 1000)
+            coming = outlookcalendar.events(bridge, main_calendar["storeId"], main_calendar["id"], now, now + 7 * 86_400_000)
+            out(f"Next 7 days in {main_calendar['name']}: {len(coming)} event{'' if len(coming) == 1 else 's'}")
+    except OutlookError as exc:
+        out(f"Calendar: not readable. {exc.message}")
     return 0
 
 

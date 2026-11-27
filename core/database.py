@@ -527,6 +527,192 @@ class MailNewDraft(Base, JSONMixin):
             "updatedAt": self.updated_at or self.created_at,
         }
 
+
+# Calendar. Calendars ("sources") and their events. A local calendar lives
+# only here; a calendar link (.ics) and a CalDAV calendar are copies of a
+# remote one, kept current by src/calendarsync.py. Passwords are sealed and
+# never serialised.
+
+
+class CalendarSource(Base, JSONMixin):
+    """One calendar.
+
+    `kind` says where its events live:
+
+    - **local**: in this database only. Always editable.
+    - **ics**: a calendar link, read again in the background. Read only.
+    - **caldav**: a collection on a CalDAV server, two-way. `read_only` is
+      set when the server says this account may not write to it.
+
+    - **outlook**: a calendar folder in classic Outlook on this PC
+      (`src/outlookcalsync.py`). `url` is the folder's EntryID, `server` the
+      store's. Two-way through Outlook.
+    """
+
+    __tablename__ = "calendar_sources"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="local")
+    #: Shown on the Calendar page. Hidden calendars keep syncing.
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=True)
+    read_only: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    #: The link (ics) or the collection address (caldav). A calendar link can
+    #: carry a secret token, so `to_dict()` gives only its host.
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    password: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    #: The account's own address on a CalDAV server (calendar-user-address-set),
+    #: written as ORGANIZER when an event with people is saved there.
+    account_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    #: The address that was typed, kept so the calendar can be found again.
+    server: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: For a calendar link: the server's ETag and Last-Modified from the last read.
+    http_etag: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    http_modified: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_sync_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Consecutive failures, for the worker's backoff.
+    fail_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int | None] = mapped_column(Integer, nullable=True, default=now_ms)
+
+    @property
+    def is_remote(self) -> bool:
+        return (self.kind or "local") != "local"
+
+    @property
+    def writable(self) -> bool:
+        kind = self.kind or "local"
+        return kind in ("local", "outlook") or (kind == "caldav" and not self.read_only)
+
+    def host(self) -> str:
+        from urllib.parse import urlsplit
+
+        try:
+            return (urlsplit(self.url or "").hostname or "").lower()
+        except ValueError:
+            return ""
+
+    def to_dict(self) -> dict[str, Any]:
+        kind = self.kind or "local"
+        return {
+            "id": self.id,
+            "name": self.name or "",
+            "kind": kind,
+            "enabled": self.enabled is not False,
+            "readOnly": not self.writable,
+            "host": self.host(),
+            # A CalDAV collection address is not a secret; a calendar link may be.
+            "url": (self.url or "") if kind == "caldav" else "",
+            "server": (self.server or "") if kind == "caldav" else "",
+            "username": self.username or "",
+            "passwordSaved": bool(self.password),
+            "lastSyncAt": self.last_sync_at,
+            "lastError": self.last_error,
+        }
+
+
+class CalendarEvent(Base, JSONMixin):
+    """One event, or one changed occurrence of a repeating event.
+
+    **Times are UTC milliseconds.** An all-day event stores midnight UTC of
+    its date and is shown with UTC getters: a date, not an instant. `tzid`
+    is the zone a repeating event's wall-clock time belongs to, so "every
+    Monday at 9" stays at 9 across a daylight saving change.
+
+    A repeat is kept as its RRULE and expanded when a window is asked for.
+    An occurrence changed on its own is a second row with the same `uid`
+    and `recurrence_at` (the start it replaces), as RECURRENCE-ID does in
+    iCalendar.
+    """
+
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        Index("ix_calendar_events_window", "source_id", "start_at"),
+        Index("ix_calendar_events_uid", "source_id", "uid"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    source_id: Mapped[str] = mapped_column(String(32), index=True)
+    uid: Mapped[str] = mapped_column(String(255), default="")
+    #: Set on an occurrence changed on its own: the start of the occurrence it replaces.
+    recurrence_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True, default="")
+    description: Mapped[str | None] = mapped_column(Text, nullable=True, default="")
+    location: Mapped[str | None] = mapped_column(Text, nullable=True, default="")
+    #: The event's own link (iCalendar URL), if it has one.
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    start_at: Mapped[int] = mapped_column(Integer, default=0)
+    end_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    all_day: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    tzid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: RFC 5545 RRULE without the "RRULE:" prefix. Empty means it happens once.
+    rrule: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Occurrences removed from a series, as UTC millisecond starts.
+    exdates_json: Mapped[str | None] = mapped_column(Text, nullable=True, default="[]")
+    #: confirmed, tentative or cancelled.
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True, default="confirmed")
+    #: {"name", "address"} or empty.
+    organizer_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: [{"name", "address", "kind", "response"}]: kind is required, optional
+    #: or resource; response is none, accepted, declined, tentative or organizer.
+    attendees_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: iCalendar SEQUENCE, raised on every change written back.
+    sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: CalDAV: the event's address on the server and the version last seen.
+    href: Mapped[str | None] = mapped_column(Text, nullable=True)
+    etag: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    #: What the server is still owed: "put", "delete", or empty.
+    pending: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: Meeting notes in the Vault, by occurrence start: {"<ms>": "Meetings/..."}.
+    notes_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int | None] = mapped_column(Integer, nullable=True, default=now_ms)
+
+    @property
+    def attendees(self) -> list[dict[str, Any]]:
+        value = self.loads(self.attendees_json, [])
+        return value if isinstance(value, list) else []
+
+    @property
+    def organizer(self) -> dict[str, Any] | None:
+        value = self.loads(self.organizer_json, None)
+        return value if isinstance(value, dict) and (value.get("address") or value.get("name")) else None
+
+    @property
+    def exdates(self) -> list[int]:
+        value = self.loads(self.exdates_json, [])
+        return [int(v) for v in value if isinstance(v, (int, float))] if isinstance(value, list) else []
+
+    @property
+    def notes(self) -> dict[str, str]:
+        value = self.loads(self.notes_json, {})
+        return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "sourceId": self.source_id,
+            "uid": self.uid or "",
+            "recurrenceAt": self.recurrence_at,
+            "title": self.title or "",
+            "description": self.description or "",
+            "location": self.location or "",
+            "url": self.url or "",
+            "startAt": self.start_at,
+            "endAt": self.end_at,
+            "allDay": bool(self.all_day),
+            "tz": self.tzid or "",
+            "rrule": self.rrule or "",
+            "exdates": self.exdates,
+            "status": self.status or "confirmed",
+            "organizer": self.organizer,
+            "attendees": self.attendees,
+            "pending": self.pending or None,
+        }
+
 _engine: Engine | None = None
 SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False)
 

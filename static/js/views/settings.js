@@ -1,6 +1,6 @@
 /**
- * Settings. Sections built so far: Models, Privacy, General. Later stages add
- * Mail, Calendar, Connections, Claude Desktop and Skills.
+ * Settings. Sections built so far: Models, Mail, Calendar, Privacy, General.
+ * Later stages add Connections, Claude Desktop and Skills.
  */
 
 import { api } from "../api.js";
@@ -13,6 +13,7 @@ import { modelPicker, vaultPicker } from "./pickers.js";
 export const SECTIONS = [
   { name: "models", label: "Models" },
   { name: "mail", label: "Mail" },
+  { name: "calendar", label: "Calendar" },
   { name: "privacy", label: "Privacy" },
   { name: "general", label: "General" },
 ];
@@ -391,6 +392,285 @@ function mailSection() {
   const offLive = store.on("live:mail", () => { if (!adding && !editing) load(); });
   return {
     el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Mail" }), body),
+    dispose: () => { offAdv(); offLive(); },
+  };
+}
+
+/* ---------- Calendar ---------- */
+
+const REFRESH_CHOICES = [5, 15, 30, 60];
+
+function agoText(ms, now = Date.now()) {
+  const minutes = Math.round((now - ms) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** "CalDAV · caldav.nordvik.example · can edit", "Calendar link · read only · updated 5 min ago". */
+export function calendarStatus(calendar, now = Date.now()) {
+  if (calendar.kind === "local") return "On this computer · can edit";
+  const where = calendar.kind === "caldav" ? `CalDAV · ${calendar.host}` : calendar.kind === "outlook" ? "Outlook on this PC" : "Calendar link";
+  if (calendar.lastError) return `${where} · Could not refresh: ${calendar.lastError}`;
+  const updated = calendar.lastSyncAt ? ` · updated ${agoText(calendar.lastSyncAt, now)}` : "";
+  return `${where} · ${calendar.readOnly ? "read only" : "can edit"}${updated}`;
+}
+
+function calendarForm({ calendar, onDone }) {
+  const st = { busy: false, error: "" };
+  const field = (label, input) => h("label", { class: "field" }, h("span", { text: label }), input);
+  const name = h("input", { class: "input", value: calendar.name, "aria-label": "Name", autocomplete: "off" });
+  const username = h("input", { class: "input", value: calendar.username ?? "", "aria-label": "User name", spellcheck: "false", autocomplete: "off" });
+  const password = h("input", { class: "input", type: "password", placeholder: "Leave empty to keep the saved one", "aria-label": "App password", autocomplete: "new-password" });
+  const link = h("input", { class: "input", placeholder: "Paste a new link to replace it", "aria-label": "Calendar link", spellcheck: "false" });
+  const body = h("div");
+
+  const submit = async (event) => {
+    event.preventDefault();
+    st.busy = true;
+    st.error = "";
+    render();
+    const change = { name: name.value.trim() };
+    if (calendar.kind === "caldav") {
+      change.username = username.value.trim();
+      if (password.value) change.password = password.value;
+    }
+    if (calendar.kind === "ics" && link.value.trim()) change.address = link.value.trim();
+    try {
+      const { calendar: saved } = await api.patch(`/api/calendar/calendars/${calendar.id}`, change);
+      onDone?.(saved);
+    } catch (error) {
+      st.error = error.message;
+      st.busy = false;
+      render();
+    }
+  };
+
+  const render = () => mount(body,
+    field("Name", name),
+    calendar.kind === "caldav" ? [field("User name", username), field("App password", password)] : null,
+    calendar.kind === "ics" ? field("Calendar link", link) : null,
+    st.error ? errorLine(st.error) : null,
+    h("div", { class: "actions" },
+      h("button", { class: "btn ghost sm", type: "button", text: "Cancel", onclick: () => onDone?.(null) }),
+      h("button", { class: "btn primary sm", type: "submit", disabled: st.busy || null, text: st.busy ? "Saving..." : "Save" })));
+  render();
+  return h("form", { class: "pad account-form", onsubmit: submit, "aria-label": `Edit ${calendar.name}` }, body);
+}
+
+/** Calendars in classic Outlook on this PC, each with Add until it is added. */
+function outlookCalendarRows({ found, onAdded }) {
+  const st = { busy: "", error: "" };
+  const body = h("div");
+  const add = async (calendar) => {
+    st.busy = calendar.id;
+    st.error = "";
+    render();
+    try {
+      const answer = await api.post("/api/calendar/calendars", { kind: "outlook", storeId: calendar.storeId, folderId: calendar.id });
+      toast(`Added ${answer.calendars?.[0]?.name ?? calendar.name}.`);
+      onAdded?.();
+    } catch (error) {
+      st.error = error.message;
+    }
+    st.busy = "";
+    render();
+  };
+  const render = () => mount(body,
+    found.calendars.map((calendar) => h("div", { class: "srow" },
+      icon("calendar"),
+      h("div", { class: "txt" },
+        h("div", { class: "t", text: calendar.default ? `${calendar.name} (main)` : calendar.name }),
+        h("div", { class: "s", text: calendar.store })),
+      h("span", { class: "sp" }),
+      calendar.added ? h("span", { class: "faint small", text: "Added" })
+        : h("button", { class: "btn sm", type: "button", disabled: st.busy ? true : null, "aria-label": `Add ${calendar.path} from Outlook`,
+          text: st.busy === calendar.id ? "Adding..." : "Add", onclick: () => add(calendar) }))),
+    st.error ? h("div", { class: "pad" }, errorLine(st.error)) : null);
+  render();
+  return body;
+}
+
+function addCalendarCard({ onAdded }) {
+  const st = { needsLogin: false, busy: false, error: "" };
+  const address = h("input", { class: "input", placeholder: "CalDAV address or a calendar link (.ics)", "aria-label": "Calendar address", spellcheck: "false", autocomplete: "off" });
+  const username = h("input", { class: "input", placeholder: "Usually your email address", "aria-label": "User name", spellcheck: "false", autocomplete: "off" });
+  const password = h("input", { class: "input", type: "password", placeholder: "App password", "aria-label": "App password", autocomplete: "new-password" });
+  const body = h("div");
+  const field = (label, input) => h("label", { class: "field" }, h("span", { text: label }), input);
+
+  const added = (calendars) => {
+    address.value = "";
+    username.value = "";
+    password.value = "";
+    st.needsLogin = false;
+    st.busy = false;
+    const names = calendars.map((c) => c.name);
+    toast(names.length === 1 ? `Added ${names[0]}.` : `Added ${names.slice(0, -1).join(", ")} and ${names.at(-1)}.`);
+    onAdded?.();
+    render();
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!address.value.trim()) {
+      st.error = "Type the calendar's address.";
+      render();
+      return;
+    }
+    st.busy = true;
+    st.error = "";
+    render();
+    try {
+      const body = { address: address.value.trim() };
+      if (st.needsLogin) Object.assign(body, { username: username.value.trim(), password: password.value });
+      const answer = await api.post("/api/calendar/calendars", body);
+      if (answer.needsLogin) {
+        st.needsLogin = true;
+        st.busy = false;
+        render();
+        username.focus();
+        return;
+      }
+      added(answer.calendars ?? []);
+    } catch (error) {
+      st.error = error.message;
+      st.busy = false;
+      render();
+    }
+  };
+
+  const keepLocal = async () => {
+    try {
+      const answer = await api.post("/api/calendar/calendars", { kind: "local", name: "My calendar" });
+      added(answer.calendars ?? []);
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+
+  const render = () => mount(body,
+    h("div", { class: "cal-add-t", text: "Add a calendar" }),
+    h("div", { class: "inline" }, address,
+      st.needsLogin ? null : h("button", { class: "btn primary", type: "submit", disabled: st.busy || null, text: st.busy ? "Adding..." : "Add" })),
+    st.needsLogin ? h("div", { class: "cal-login" },
+      h("p", { class: "sub", style: { margin: "8px 0 0" }, text: "This server wants a user name and an app password. Make one in your account's security settings." }),
+      field("User name", username), field("App password", password),
+      h("div", { class: "actions" },
+        h("button", { class: "btn ghost sm", type: "button", text: "Cancel", onclick: () => { st.needsLogin = false; st.error = ""; render(); } }),
+        h("button", { class: "btn primary sm", type: "submit", disabled: st.busy || null, text: st.busy ? "Connecting..." : "Connect" }))) : null,
+    st.error ? errorLine(st.error) : null,
+    h("p", { class: "faint cal-add-local" }, "Or ",
+      h("button", { class: "more cal-local", type: "button", text: "keep a calendar on this computer only", onclick: keepLocal }), "."));
+  render();
+  return h("form", { class: "pad", onsubmit: submit, "aria-label": "Add a calendar" }, body);
+}
+
+function calendarSection() {
+  const body = h("div");
+  let calendars = null;
+  let editing = null;
+  let error = "";
+  const refreshing = new Set();
+  // Shown only when classic Outlook on this PC can be used.
+  let outlook = null;
+
+  const loadOutlook = async () => {
+    try {
+      outlook = await api.get("/api/calendar/outlook");
+    } catch {
+      outlook = null;
+    }
+    render();
+  };
+
+  const load = async () => {
+    try {
+      calendars = (await api.get("/api/calendar/calendars")).calendars ?? [];
+      error = "";
+    } catch (e) {
+      calendars = [];
+      error = e.message;
+    }
+    render();
+  };
+
+  const refresh = async (calendar) => {
+    refreshing.add(calendar.id);
+    render();
+    try {
+      await api.post(`/api/calendar/calendars/${calendar.id}/refresh`);
+      toast(`${calendar.name} is up to date.`);
+    } catch (e) {
+      toast(e.message);
+    }
+    refreshing.delete(calendar.id);
+    await load();
+  };
+
+  const remove = async (calendar) => {
+    const what = calendar.kind === "local" ? "Its events are deleted." : "Its events stay where they came from; the copy here is deleted.";
+    if (!window.confirm(`Remove ${calendar.name}? ${what}`)) return;
+    try {
+      await api.del(`/api/calendar/calendars/${calendar.id}`);
+      toast("Removed.");
+      await load();
+      if (calendar.kind === "outlook") loadOutlook();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const render = () => {
+    const prefs = store.state.boot?.prefs ?? {};
+    const minutes = Number(prefs.calendarRefreshMinutes ?? 15);
+    const choices = REFRESH_CHOICES.includes(minutes) ? REFRESH_CHOICES : [...REFRESH_CHOICES, minutes].sort((a, b) => a - b);
+    mount(body,
+      h("div", { class: "group" }, h("h3", { text: "Calendars" }), h("div", { class: "card" },
+        calendars === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
+          : calendars.length === 0 ? h("p", { class: "pad faint", style: { margin: 0 }, text: "None yet." }) : null,
+        (calendars ?? []).map((calendar) => editing === calendar.id
+          ? calendarForm({ calendar, onDone: async (saved) => { editing = null; if (saved) toast("Saved."); await load(); } })
+          : h("div", { class: "srow" },
+            h("span", { class: `sw${calendar.readOnly ? " ro" : ""}`, "aria-hidden": "true" }),
+            h("div", { class: "txt" },
+              h("div", { class: "t", text: calendar.name }),
+              h("div", { class: "s", text: calendarStatus(calendar) })),
+            h("span", { class: "sp" }),
+            h("button", { class: "btn sm ghost", type: "button", text: "Edit", "aria-label": `Edit ${calendar.name}`, onclick: () => { editing = calendar.id; render(); } }),
+            calendar.kind === "local" ? null : h("button", { class: "btn sm ghost", type: "button", disabled: refreshing.has(calendar.id) || null,
+              text: refreshing.has(calendar.id) ? "Refreshing..." : "Refresh", "aria-label": `Refresh ${calendar.name}`, onclick: () => refresh(calendar) }),
+            h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${calendar.name}`, onclick: () => remove(calendar) }))),
+      )),
+      error ? errorLine(error) : null,
+      outlook?.available && outlook.calendars.length ? h("div", { class: "group" }, h("h3", { text: "Outlook on this PC" }),
+        h("p", { class: "sub", style: { margin: "0 0 8px" }, text: "Read and changed through Outlook. Meetings you send go out from Outlook." }),
+        h("div", { class: "card" }, outlookCalendarRows({ found: outlook, onAdded: () => { load(); loadOutlook(); } }))) : null,
+      h("div", { class: "group" }, h("div", { class: "card" }, addCalendarCard({ onAdded: load }))),
+      advancedOn() ? h("div", { class: "group" }, h("h3", { text: "Refreshing" }), h("div", { class: "card" },
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Read calendars again every" }), h("div", { class: "s", text: "Calendar links, CalDAV and Outlook calendars." })),
+          h("span", { class: "sp" }),
+          h("select", { class: "input", style: { width: "140px" }, "aria-label": "Read calendars again every", onchange: async (event) => {
+            try {
+              await savePrefs({ calendarRefreshMinutes: Number(event.target.value) });
+              toast("Saved.");
+            } catch (e) {
+              toast(e.message);
+            }
+          } }, choices.map((m) => h("option", { value: String(m), selected: m === minutes || null, text: `${m} minutes` })))))) : null,
+    );
+  };
+
+  render();
+  load();
+  loadOutlook();
+  const offAdv = store.on("advanced", render);
+  const offLive = store.on("live:calendar", () => { if (!editing && !refreshing.size) load(); });
+  return {
+    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Calendar" }), body),
     dispose: () => { offAdv(); offLive(); },
   };
 }
@@ -797,7 +1077,7 @@ function webSearchRows(prefs, rerender) {
 
 /* ---------- Page ---------- */
 
-const BUILDERS = { models: modelsSection, mail: mailSection, privacy: privacySection, general: generalSection };
+const BUILDERS = { models: modelsSection, mail: mailSection, calendar: calendarSection, privacy: privacySection, general: generalSection };
 
 export function renderSettings(route) {
   const name = BUILDERS[route.sub] ? route.sub : "models";

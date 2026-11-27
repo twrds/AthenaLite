@@ -15,10 +15,29 @@ let testFails = false;
 let outlookStatus = { available: false, reason: "Outlook on this PC needs Windows and classic Outlook.", stores: [] };
 let servers = [{ id: "e1", label: "Box", provider: "openai-compatible", baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: true, keyHint: "wxyz" }];
 
+let calendars = [];
+let calendarAnswer = null;
+
+let outlookCalendars = { available: false, reason: "Outlook on this PC needs Windows and classic Outlook.", calendars: [] };
+
+const calendarRoutes = {
+  "GET /api/calendar/outlook": () => outlookCalendars,
+  "GET /api/calendar/calendars": () => ({ calendars }),
+  "POST /api/calendar/calendars": (body) => calendarAnswer(body),
+  "PATCH /api/calendar/calendars/c1": (body) => {
+    calendars = calendars.map((c) => (c.id === "c1" ? { ...c, ...(body.name ? { name: body.name } : {}), username: body.username ?? c.username } : c));
+    return { calendar: calendars.find((c) => c.id === "c1") };
+  },
+  "POST /api/calendar/calendars/c1/refresh": () => ({ ok: true, added: 0, updated: 1, removed: 0 }),
+  "POST /api/calendar/calendars/c2/refresh": () => { throw { status: 502, kind: "calendar", message: "The calendar link answered 500." }; },
+  "DELETE /api/calendar/calendars/c2": () => { calendars = calendars.filter((c) => c.id !== "c2"); return { ok: true, events: 2 }; },
+};
+
 let updateData = { status: "unknown", behind: 0, commits: [], checkedAt: null, error: null, busy: null, message: null, local: { git: false }, blocked: null, launcher: false };
 let applyAnswer = null;
 
 const routes = {
+  ...calendarRoutes,
   "GET /api/updates": () => updateData,
   "POST /api/updates/check": () => { updateData = { ...updateData, checkedAt: NOW, status: updateData.status === "unknown" ? "current" : updateData.status }; return updateData; },
   "POST /api/updates/apply": () => applyAnswer(),
@@ -76,7 +95,7 @@ const patches = () => calls.filter((c) => c.method === "PATCH" && c.path === "/a
 
 await test("Settings opens on Models with the current model", () => {
   const nav = [...document.querySelectorAll(".snav .nav")].map(text);
-  assert.deepEqual(nav, ["Models", "Mail", "Privacy", "General"]);
+  assert.deepEqual(nav, ["Models", "Mail", "Calendar", "Privacy", "General"]);
   assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Models");
   assert.match(text(pane()), /qwen3:14bOllama on this computer/);
   assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "settings");
@@ -206,6 +225,106 @@ await test("Mail: Outlook on this PC is offered when Outlook answers, and adds a
   await settle(60);
   assert.equal(asked, "Remove morgan.lee@contoso.example? Mail stays in Outlook; the copy here is deleted.");
   assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/mail/accounts/o1"));
+});
+
+await test("Calendar: CalDAV asks for a user name and app password, then adds what it finds", async () => {
+  calendarAnswer = (body) => {
+    if (!body.username) return { calendars: [], needsLogin: true };
+    calendars = [
+      { id: "c1", name: "Work", kind: "caldav", readOnly: false, host: "caldav.nordvik.example", username: body.username, passwordSaved: true, lastSyncAt: NOW - 60_000, enabled: true },
+      { id: "c3", name: "Team", kind: "caldav", readOnly: true, host: "caldav.nordvik.example", username: body.username, passwordSaved: true, lastSyncAt: NOW - 60_000, enabled: true },
+    ];
+    return { calendars, needsLogin: false };
+  };
+  await goTo("#/settings/calendar");
+  await settle(40);
+  assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Calendar");
+  assert.match(text(pane()), /None yet\./);
+  const form = pane().querySelector('form[aria-label="Add a calendar"]');
+  assert.equal(form.querySelector('[aria-label="Calendar address"]').getAttribute("placeholder"), "CalDAV address or a calendar link (.ics)");
+  assert.match(text(form), /Or keep a calendar on this computer only\./);
+  form.querySelector('[aria-label="Calendar address"]').value = "caldav.nordvik.example";
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(40);
+  assert.match(text(form), /This server wants a user name and an app password/);
+  form.querySelector('[aria-label="User name"]').value = "sara@nordvik.example";
+  form.querySelector('[aria-label="App password"]').value = "test-cal-password-1";
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(60);
+  const sent = calls.filter((c) => c.path === "/api/calendar/calendars" && c.method === "POST").map((c) => c.body);
+  assert.deepEqual(sent, [{ address: "caldav.nordvik.example" },
+    { address: "caldav.nordvik.example", username: "sara@nordvik.example", password: "test-cal-password-1" }]);
+  assert.equal(text(document.querySelector(".toast")), "Added Work and Team.");
+  const rows = [...pane().querySelectorAll(".card .srow")].map(text);
+  assert.match(rows[0], /^Work\s*CalDAV · caldav\.nordvik\.example · can edit · updated 1 min ago/);
+  assert.match(rows[1], /^Team\s*CalDAV · caldav\.nordvik\.example · read only/);
+  assert.ok(pane().querySelector(".srow .sw.ro"), "a read-only calendar has the dashed mark");
+  assert.ok(!document.body.textContent.includes("test-cal-password-1"));
+});
+
+await test("Calendar: a calendar link is added in one step, and a failing one says why", async () => {
+  calendarAnswer = (body) => {
+    const added = { id: "c2", name: "Holidays", kind: "ics", readOnly: true, host: "feeds.example", lastSyncAt: NOW - 5 * 60_000, enabled: true, lastError: null };
+    calendars = [...calendars, added];
+    return { calendars: [added], needsLogin: false, sent: body };
+  };
+  const form = pane().querySelector('form[aria-label="Add a calendar"]');
+  form.querySelector('[aria-label="Calendar address"]').value = "webcal://feeds.example/holidays.ics";
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(60);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/calendar/calendars" && c.method === "POST").at(-1).body, { address: "webcal://feeds.example/holidays.ics" });
+  assert.match(text(pane()), /Holidays\s*Calendar link · read only · updated 5 min ago/);
+  click(pane().querySelector('[aria-label="Refresh Holidays"]'));
+  await settle(60);
+  assert.equal(text(document.querySelector(".toast")), "The calendar link answered 500.");
+  calendars = calendars.map((c) => (c.id === "c2" ? { ...c, lastError: "The calendar link answered 500." } : c));
+  click(pane().querySelector('[aria-label="Refresh Work"]'));
+  await settle(60);
+  assert.match(text(pane()), /Holidays\s*Calendar link · Could not refresh: The calendar link answered 500\./);
+});
+
+await test("Calendar: edit keeps the saved password unless a new one is typed, and remove asks first", async () => {
+  click(pane().querySelector('[aria-label="Edit Work"]'));
+  await settle();
+  const form = pane().querySelector('form[aria-label="Edit Work"]');
+  assert.equal(form.querySelector('[aria-label="User name"]').value, "sara@nordvik.example");
+  assert.equal(form.querySelector('[aria-label="App password"]').getAttribute("placeholder"), "Leave empty to keep the saved one");
+  form.querySelector('[aria-label="Name"]').value = "Work (Nordvik)";
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(60);
+  const patched = calls.filter((c) => c.method === "PATCH" && c.path === "/api/calendar/calendars/c1").at(-1).body;
+  assert.deepEqual(patched, { name: "Work (Nordvik)", username: "sara@nordvik.example" });
+  assert.match(text(pane()), /Work \(Nordvik\)/);
+  let asked = "";
+  window.confirm = (message) => { asked = message; return true; };
+  click(pane().querySelector('[aria-label="Remove Holidays"]'));
+  await settle(60);
+  assert.equal(asked, "Remove Holidays? Its events stay where they came from; the copy here is deleted.");
+  assert.ok(!text(pane()).includes("Holidays"));
+});
+
+await test("Calendar: keep one on this computer, and how often calendars are read again", async () => {
+  calendarAnswer = (body) => {
+    const added = { id: "c4", name: body.name, kind: "local", readOnly: false, host: "", enabled: true };
+    calendars = [...calendars, added];
+    return { calendars: [added], needsLogin: false };
+  };
+  click(pane().querySelector(".cal-local"));
+  await settle(60);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/calendar/calendars" && c.method === "POST").at(-1).body, { kind: "local", name: "My calendar" });
+  assert.match(text(pane()), /My calendar\s*On this computer · can edit/);
+  assert.equal(pane().querySelector('[aria-label="Refresh My calendar"]'), null);
+  localStorage.setItem("athena-lite-advanced", "1");
+  await goTo("#/settings/models");
+  await goTo("#/settings/calendar");
+  await settle(40);
+  const select = pane().querySelector('[aria-label="Read calendars again every"]');
+  assert.equal(select.value, "15");
+  select.value = "60";
+  select.dispatchEvent(new window.Event("change"));
+  await settle();
+  assert.deepEqual(patches().at(-1), { calendarRefreshMinutes: 60 });
+  localStorage.setItem("athena-lite-advanced", "0");
 });
 
 await test("Privacy shows today and the log", async () => {
@@ -383,6 +502,37 @@ await test("Updates: check now, and the daily check can be turned off", async ()
   click(group().querySelector('[aria-label="Check for updates"]'));
   await settle();
   assert.deepEqual(patches().at(-1), { updateCheck: false });
+});
+
+await test("Calendar: Outlook on this PC lists its calendars and adds one, only where Outlook can be used", async () => {
+  await goTo("#/settings/models");
+  await goTo("#/settings/calendar");
+  await settle(40);
+  assert.equal(byText(".spane .group h3", "Outlook on this PC"), null, "hidden without Outlook");
+  outlookCalendars = { available: true, reason: "", calendars: [
+    { id: "f1", storeId: "s1", store: "morgan.lee@contoso.example", name: "Calendar", path: "Calendar", default: true, added: false },
+    { id: "f2", storeId: "s1", store: "morgan.lee@contoso.example", name: "Team holidays", path: "Calendar/Team holidays", default: false, added: false },
+  ] };
+  calendarAnswer = (body) => {
+    const added = { id: "o1", name: "morgan.lee@contoso.example", kind: "outlook", enabled: true, readOnly: false, host: "", url: "", lastSyncAt: NOW, lastError: null };
+    calendars = [...calendars, added];
+    outlookCalendars.calendars[0].added = true;
+    return { calendars: [added], needsLogin: false, sent: body };
+  };
+  await goTo("#/settings/models");
+  await goTo("#/settings/calendar");
+  await settle(40);
+  const group = () => byText(".spane .group h3", "Outlook on this PC").closest(".group");
+  assert.match(text(group()), /Read and changed through Outlook\. Meetings you send go out from Outlook\./);
+  assert.deepEqual([...group().querySelectorAll(".srow .t")].map(text), ["Calendar (main)", "Team holidays"]);
+  click(group().querySelector('[aria-label="Add Calendar from Outlook"]'));
+  await settle(40);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/calendar/calendars" && c.method === "POST").at(-1).body,
+    { kind: "outlook", storeId: "s1", folderId: "f1" });
+  assert.equal(text(document.querySelector(".toast")), "Added morgan.lee@contoso.example.");
+  assert.equal(text(group().querySelector(".srow .faint")), "Added");
+  assert.match(text(pane()), /morgan\.lee@contoso\.example\s*Outlook on this PC · can edit · updated just now/);
+  outlookCalendars = { available: false, reason: "", calendars: [] };
 });
 
 done();

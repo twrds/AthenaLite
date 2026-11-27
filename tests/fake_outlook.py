@@ -21,6 +21,13 @@ Behaviour worth knowing:
 - `Move` gives the item a new EntryID, as Exchange does.
 - `Send` files the item in Sent Items with a Message-ID and threading
   properties, and records it in `Mailbox.sent`.
+- Calendars: `AppointmentItem` with meetings, attendees and recurring series
+  (daily, weekly, monthly) with moved and deleted occurrences. As in Outlook,
+  `Items.IncludeRecurrences = True` after `Sort("[Start]")` makes `Restrict`
+  (which takes two conditions joined by `AND`) return each occurrence, and
+  occurrences share their series' EntryID; `GetOccurrence` wants an
+  occurrence's original start. Sent invites and cancellations are recorded in
+  `Mailbox.invites`.
 - `Mailbox.now()` is the clock (this computer's, in local time); tests move
   it on with `Mailbox.advance()`. The seeded mail has fixed dates in November 2026.
 """
@@ -407,31 +414,268 @@ class MailItem(Item):
         return None
 
 
+# Calendars.
+
+OL_NON_MEETING, OL_MEETING_STATUS, OL_MEETING_RECEIVED, OL_MEETING_CANCELED, OL_MEETING_RECEIVED_CANCELED = 0, 1, 3, 5, 7
+OL_RESPONSE_NONE, OL_RESPONSE_ORGANIZED, OL_RESPONSE_ACCEPTED = 0, 1, 3
+OL_DAILY, OL_WEEKLY, OL_MONTHLY = 0, 1, 2
+#: Outlook's day mask: Sunday 1, Monday 2, ... Saturday 64. Python's weekday() is Monday 0.
+DAY_BITS = {0: 2, 1: 4, 2: 8, 3: 16, 4: 32, 5: 64, 6: 1}
+
+
+class RecurrenceException:
+    def __init__(self, original: dt.datetime, item: AppointmentItem | None) -> None:
+        self.OriginalDate = original
+        self.Deleted = item is None
+        self._item = item
+
+    @property
+    def AppointmentItem(self) -> AppointmentItem:  # noqa: N802
+        if self._item is None:
+            raise FakeComError("The occurrence was deleted.")
+        return self._item
+
+
+class RecurrencePattern:
+    """Daily, weekly (with a day mask) or monthly on a day, from the series'
+    start, until `PatternEndDate` or for `Occurrences` times."""
+
+    def __init__(self, master: AppointmentItem, *, kind: int = OL_WEEKLY, interval: int = 1, days: int = 0,
+                 until: dt.date | None = None, count: int = 0) -> None:
+        self._master = master
+        self.RecurrenceType = kind
+        self.Interval = interval
+        self.DayOfWeekMask = days or DAY_BITS[master.Start.weekday()]
+        self.PatternStartDate = master.Start.date()
+        self.PatternEndDate = until or dt.date(4500, 8, 31)
+        self.NoEndDate = until is None and not count
+        self.Occurrences = count
+        self._changed: dict[dt.datetime, AppointmentItem | None] = {}
+
+    @property
+    def Exceptions(self) -> Collection:  # noqa: N802
+        return Collection([RecurrenceException(original, item) for original, item in sorted(self._changed.items())])
+
+    def _starts(self, low: dt.datetime, high: dt.datetime) -> list[dt.datetime]:
+        first = self._master.Start
+        duration = self._master.End - self._master.Start
+        out: list[dt.datetime] = []
+        seen = 0
+        day = first.date()
+        while day <= self.PatternEndDate and day <= (high + dt.timedelta(days=1)).date():
+            weeks = (day - first.date()).days // 7
+            hit = False
+            if self.RecurrenceType == OL_DAILY:
+                hit = (day - first.date()).days % self.Interval == 0
+            elif self.RecurrenceType == OL_WEEKLY:
+                hit = weeks % self.Interval == 0 and bool(self.DayOfWeekMask & DAY_BITS[day.weekday()])
+            elif self.RecurrenceType == OL_MONTHLY:
+                months = (day.year - first.year) * 12 + day.month - first.month
+                hit = day.day == first.day and months % self.Interval == 0
+            if hit:
+                seen += 1
+                if self.Occurrences and seen > self.Occurrences:
+                    break
+                start = dt.datetime.combine(day, first.time())
+                if start + duration > low and start < high:
+                    out.append(start)
+            day += dt.timedelta(days=1)
+        return out
+
+    def _occurrence(self, original: dt.datetime) -> AppointmentItem:
+        master = self._master
+        item = AppointmentItem.__new__(AppointmentItem)
+        item.__dict__.update({k: v for k, v in master.__dict__.items() if k != "_pattern"})
+        item.Recipients = master.Recipients
+        item._pattern = None
+        item._master = master
+        item._original = original
+        item.Start = original
+        item.End = original + (master.End - master.Start)
+        item.RecurrenceState = 2
+        return item
+
+    def _instances(self, low: dt.datetime, high: dt.datetime) -> list[AppointmentItem]:
+        out = []
+        for original in self._starts(low - dt.timedelta(days=60), high + dt.timedelta(days=60)):
+            if original in self._changed:
+                changed = self._changed[original]
+                if changed is not None and changed.End > low and changed.Start < high:
+                    out.append(changed)
+                continue
+            occurrence = self._occurrence(original)
+            if occurrence.End > low and occurrence.Start < high:
+                out.append(occurrence)
+        return out
+
+    def GetOccurrence(self, start: Any) -> AppointmentItem:  # noqa: N802
+        when = dt.datetime(start.year, start.month, start.day, start.hour, start.minute)
+        if when in self._changed:
+            changed = self._changed[when]
+            if changed is None:
+                raise FakeComError("You changed one of the recurrences of this item, and this instance no longer exists.")
+            return changed
+        if when not in self._starts(when - dt.timedelta(minutes=1), when + dt.timedelta(minutes=1)):
+            raise FakeComError("You changed one of the recurrences of this item, and this instance no longer exists.")
+        return self._occurrence(when)
+
+
+class AppointmentItem(Item):
+    """An appointment or a meeting. `organizer` other than the mailbox owner
+    makes it a meeting received; attendees and the owner as organizer make it
+    one the owner sends."""
+
+    def __init__(self, mailbox: Mailbox, *, subject: str = "", start: dt.datetime, end: dt.datetime, all_day: bool = False,
+                 location: str = "", body: str = "", organizer: str = "", attendees: list[str] | None = None,
+                 optional: list[str] | None = None, private: bool = False, busy: int = 2) -> None:
+        super().__init__(mailbox, klass=OL_APPOINTMENT, subject=subject)
+        self.Start, self.End = start, end
+        self.AllDayEvent = all_day
+        self.Location = location
+        self.Body = body
+        self.BusyStatus = busy
+        self.Sensitivity = 2 if private else 0
+        self.Categories = ""
+        self.ReminderSet = True
+        self.GlobalAppointmentID = f"040000008200E00074C5B7101A82E008{next(_ids):032X}"
+        organizer = organizer or mailbox.owner_address
+        name, smtp = mailbox.person(organizer)
+        self._organizer = AddressEntry(name, smtp, exchange=smtp.endswith("@contoso.example"))
+        self.Organizer = name
+        self.Recipients = Recipients(mailbox)
+        for address in attendees or []:
+            self.Recipients.Add(address).Type = 1
+        for address in optional or []:
+            self.Recipients.Add(address).Type = 2
+        mine = smtp == mailbox.owner_address
+        meeting = bool(attendees or optional)
+        self.MeetingStatus = OL_NON_MEETING if not meeting else (OL_MEETING_STATUS if mine else OL_MEETING_RECEIVED)
+        self.ResponseStatus = OL_RESPONSE_NONE if not meeting else (OL_RESPONSE_ORGANIZED if mine else OL_RESPONSE_ACCEPTED)
+        self.RecurrenceState = 0
+        self._pattern: RecurrencePattern | None = None
+        self._master: AppointmentItem | None = None
+        self._original: dt.datetime | None = None
+        self._home: Folder | None = None
+
+    def repeat(self, **pattern: Any) -> AppointmentItem:
+        """Seed helper: make this a recurring series."""
+        self._pattern = RecurrencePattern(self, **pattern)
+        self.RecurrenceState = 1
+        return self
+
+    @property
+    def IsRecurring(self) -> bool:  # noqa: N802
+        return self._pattern is not None or self._master is not None
+
+    def GetRecurrencePattern(self) -> RecurrencePattern:  # noqa: N802
+        if self._master is not None:
+            return self._master.GetRecurrencePattern()
+        if self._pattern is None:
+            self._pattern = RecurrencePattern(self)
+            self.RecurrenceState = 1
+        return self._pattern
+
+    def GetOrganizer(self) -> AddressEntry:  # noqa: N802
+        return self._organizer
+
+    def Save(self) -> None:  # noqa: N802
+        super().Save()
+        if self._master is not None:
+            self.RecurrenceState = 3
+            self._master._pattern._changed[self._original] = self
+            return
+        if self.Parent is None and self._home is not None:
+            self._home._add(self)
+
+    def Send(self) -> None:  # noqa: N802
+        if self.MeetingStatus not in (OL_MEETING_STATUS, OL_MEETING_CANCELED):
+            raise FakeComError("This item is not a meeting you organize, so it cannot be sent.")
+        if not self.Recipients.Count:
+            raise FakeComError("Outlook does not recognize one or more names.")
+        self.Save()
+        self._mailbox.invites.append((self.Subject, self.MeetingStatus,
+                                      [r.PropertyAccessor.GetProperty(PR_SMTP_ADDRESS) for r in self.Recipients]))
+
+    def Delete(self) -> None:  # noqa: N802
+        if self._master is not None:
+            self._master._pattern._changed[self._original] = None
+            return
+        if self.Parent is not None:
+            self.Parent._remove(self)
+        self._mailbox.purged.append(self.Subject)
+
+
 class Items(Collection):
     """A view of a folder's items: `Sort` and `Restrict` give views, as in
     Outlook, and `GetFirst`/`GetNext` walk one."""
 
-    def __init__(self, items: list[Any], log: list[str] | None = None) -> None:
+    def __init__(self, items: list[Any], log: list[str] | None = None, folder: Folder | None = None) -> None:
         super().__init__(items)
         self._cursor = 0
         self._log = log if log is not None else []
+        self._folder = folder
+        self._sort: tuple[str, bool] | None = None
+        #: As in Outlook: set after `Sort("[Start]")`, it makes `Restrict` and a
+        #: walk return each occurrence of a recurring series.
+        self.IncludeRecurrences = False
 
     def Sort(self, prop: str, descending: bool = False) -> None:  # noqa: N802
         key = prop.strip("[]")
+        self._sort = (key, bool(descending))
         self._items.sort(key=lambda item: getattr(item, key), reverse=bool(descending))
 
+    def Add(self, kind: int = 1) -> Any:  # noqa: N802
+        if kind != APPOINTMENT_ITEM or self._folder is None:
+            raise FakeComError("Only appointments are added through Items here.")
+        start = self._folder._mailbox.now().replace(minute=0, second=0) + dt.timedelta(hours=1)
+        item = AppointmentItem(self._folder._mailbox, start=start, end=start + dt.timedelta(minutes=30))
+        item._home = self._folder
+        return item
+
+    def _expanded(self, low: dt.datetime | None, high: dt.datetime | None) -> list[Any]:
+        if not self.IncludeRecurrences or self._sort is None or self._sort[0] != "Start":
+            return list(self._items)
+        low = low or dt.datetime(1990, 1, 1)
+        high = high or dt.datetime.now() + dt.timedelta(days=5 * 365)
+        out: list[Any] = []
+        for item in self._items:
+            pattern = getattr(item, "_pattern", None)
+            if pattern is None:
+                out.append(item)
+            else:
+                out.extend(pattern._instances(low, high))
+        out.sort(key=lambda item: item.Start, reverse=self._sort[1])
+        return out
+
     def Restrict(self, query: str) -> Items:  # noqa: N802
-        match = re.fullmatch(r"\s*\[(\w+)\]\s*(>=|<=|>|<)\s*'([^']+)'\s*", query)
-        if match is None:
-            raise FakeComError(f"Cannot parse condition {query!r}.")
-        prop, op, raw = match.groups()
-        when = _parse_date(raw)
-        tests = {">": lambda a: a > when, ">=": lambda a: a >= when, "<": lambda a: a < when, "<=": lambda a: a <= when}
+        conditions = []
+        for part in re.split(r"\s+AND\s+", query.strip(), flags=re.IGNORECASE):
+            match = re.fullmatch(r"\s*\[(\w+)\]\s*(>=|<=|>|<)\s*'([^']+)'\s*", part)
+            if match is None:
+                raise FakeComError(f"Cannot parse condition {query!r}.")
+            prop, op, raw = match.groups()
+            conditions.append((prop, op, _parse_date(raw)))
         self._log.append(query)
-        return Items([item for item in self._items if tests[op](getattr(item, prop).replace(second=0, microsecond=0))], self._log)
+        # The window a recurring series is opened over: `[Start] < high` and `[End] > low`.
+        high = min((w for p, o, w in conditions if p == "Start" and o in ("<", "<=")), default=None)
+        low = max((w for p, o, w in conditions if p == "End" and o in (">", ">=")), default=None)
+        tests = {">": lambda a, w: a > w, ">=": lambda a, w: a >= w, "<": lambda a, w: a < w, "<=": lambda a, w: a <= w}
+        kept = [item for item in self._expanded(low, high)
+                if all(tests[op](getattr(item, prop).replace(second=0, microsecond=0), when) for prop, op, when in conditions)]
+        view = Items(kept, self._log, self._folder)
+        view._sort, view.IncludeRecurrences = self._sort, False
+        return view
+
+    @property
+    def Count(self) -> int:  # noqa: N802
+        # Outlook gives a meaningless number while recurrences are included.
+        return 2147483647 if self.IncludeRecurrences else len(self._items)
 
     def GetFirst(self) -> Any:  # noqa: N802
         self._cursor = 0
+        if self.IncludeRecurrences:
+            self._items = self._expanded(None, None)
+            self.IncludeRecurrences = False
         return self.GetNext()
 
     def GetNext(self) -> Any:  # noqa: N802
@@ -496,7 +740,7 @@ class Folder:
 
     @property
     def Items(self) -> Items:  # noqa: N802
-        return Items(self._items, self._mailbox.restricts)
+        return Items(self._items, self._mailbox.restricts, self)
 
     @property
     def UnReadItemCount(self) -> int:  # noqa: N802
@@ -618,6 +862,8 @@ class Mailbox:
         self.stores: list[Store] = []
         self.accounts: list[Account] = []
         self.sent: list[MailItem] = []
+        #: Meeting invites, updates and cancellations sent: (subject, status, [addresses]).
+        self.invites: list[tuple[str, int, list[str]]] = []
         self.purged: list[str] = []
         self.saves = 0
         self.lookups = 0
@@ -659,6 +905,14 @@ class Mailbox:
             for folder in store.GetRootFolder().walk():
                 for item in folder._items:
                     if item.Subject == subject:
+                        return item
+        raise KeyError(subject)
+
+    def find_appointment(self, subject: str) -> AppointmentItem:
+        for store in self.stores:
+            for folder in store.GetRootFolder().walk():
+                for item in folder._items:
+                    if isinstance(item, AppointmentItem) and item.Subject == subject:
                         return item
         raise KeyError(subject)
 
@@ -739,8 +993,27 @@ def seed() -> Mailbox:
         message_id="<weekly-45@contoso.example>", body="Last week's news.")
     put("Archive", subject="2025 planning recap", sender="priya.raman@contoso.example", to=[me], received=_when(2, 9, 0),
         message_id="<recap-2025@contoso.example>", body="A recap of the 2025 planning sessions.")
-    appointment = Item(box, klass=OL_APPOINTMENT, subject="Design review")
-    box.folder("Calendar")._add(appointment)
+    calendar = box.folder("Calendar")
+    team = calendar.Folders.Add("Team holidays", APPOINTMENT_ITEM)
+    standup = AppointmentItem(box, subject="Team standup", start=_when(2, 9, 0), end=_when(2, 9, 15), location="Teams",
+                              organizer="priya.raman@contoso.example",
+                              attendees=[me, "daniel.okafor@contoso.example", "sam.whitfield@contoso.example"])
+    standup.repeat(kind=OL_WEEKLY, days=2 | 4 | 8 | 16 | 32)
+    calendar._add(standup)
+    moved = standup.GetRecurrencePattern().GetOccurrence(_when(25, 9, 0))
+    moved.Start, moved.End = _when(25, 9, 30), _when(25, 9, 45)
+    moved.Save()
+    standup.GetRecurrencePattern().GetOccurrence(_when(26, 9, 0)).Delete()
+    calendar._add(AppointmentItem(box, subject="Design review", start=_when(27, 13, 0), end=_when(27, 14, 0), location="Room 4",
+                                  body="Walk through the new onboarding screens.",
+                                  attendees=["priya.raman@contoso.example", "daniel.okafor@contoso.example"],
+                                  optional=["sam.whitfield@contoso.example"]))
+    calendar._add(AppointmentItem(box, subject="Dentist", start=dt.datetime(2026, 11, 30, 8, 0), end=dt.datetime(2026, 11, 30, 9, 0),
+                                  private=True))
+    calendar._add(AppointmentItem(box, subject="Berlin office", start=dt.datetime(2026, 12, 8), end=dt.datetime(2026, 12, 9),
+                                  all_day=True, busy=3))
+    team._add(AppointmentItem(box, subject="Office closed", start=dt.datetime(2026, 12, 24), end=dt.datetime(2026, 12, 26),
+                              all_day=True, busy=0))
 
     personal = Store(box, "Personal Folders", exchange=False)
     box.stores.append(personal)
@@ -778,7 +1051,9 @@ class Application:
             raise FakeComError("Only MAPI is supported.")
         return self.Session
 
-    def CreateItem(self, kind: int) -> MailItem:  # noqa: N802
+    def CreateItem(self, kind: int) -> Any:  # noqa: N802
+        if kind == APPOINTMENT_ITEM:
+            return self.Session.GetDefaultFolder(9).Items.Add(APPOINTMENT_ITEM)
         if kind != 0:
-            raise FakeComError("Only mail items are made here.")
+            raise FakeComError("Only mail items and appointments are made here.")
         return MailItem(self._mailbox, sent=False)

@@ -379,11 +379,13 @@ def test_the_check_prints_what_outlook_has_and_changes_nothing(bridge, mailbox) 
     lines: list[str] = []
     saves = mailbox.saves
     assert outlookbridge.check(bridge, out=lines.append) == 0
-    assert lines == [
+    assert lines[-1].startswith("Next 7 days in Calendar: ")
+    assert lines[:-1] == [
         "Classic Outlook is reachable (version 16.0.0.0 (stand-in)).", "Mailboxes:",
         "  morgan.lee@contoso.example  morgan.lee@contoso.example", "  Personal Folders  (no address)",
         "Inbox: 9 items", "Newest in the Inbox:", "  Travel approval", "  IT: password expiry notice", "  Lunch on Friday?",
         "Date filter: works (11/27/2026 02:05 PM style).",
+        "Calendars: Calendar, Calendar/Team holidays",
     ]
     assert mailbox.saves == saves and mailbox.sent == []
 

@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault) and 3 (mail) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail) and 4 (calendar) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -130,7 +130,14 @@ Each stage ends with its tests passing on all three platforms.
    shown through the app with tracking pixels removed, compose with reply, reply all and forward,
    drafts, an undo window on send, and Settings, Mail (accounts by address and app password with
    the servers guessed). Chat can search, read and draft mail; sending from chat always asks.
-4. **Calendar.** CalDAV, calendar links, local calendar, views, meeting notes.
+4. **Calendar.** 4a built: calendars on this computer, calendar links (.ics, read only, read again in
+   the background) and CalDAV with an app password (two-way, through the network guard); day, week
+   and month with a mini month, show and hide, and making, changing, dragging and deleting events
+   (all-day and repeating, "this event" or "all events"); meeting notes in `Vault/Meetings`;
+   Settings, Calendar; and chat tools that read, add and change events (an event with people and
+   any delete always ask first). 4b built: Outlook calendars through the Outlook bridge (each
+   occurrence copied for about 3 months back and 13 months ahead; changes go to Outlook first;
+   meetings you organize are sent, updated and cancelled by Outlook; repeats stay in Outlook).
 5. **Agents and workflows.** Engine, Home, Library, Editor, Run, schedules.
 6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
 7. **Settings.** Connections, skills, privacy log, accounts, general.

@@ -9,6 +9,7 @@ import { $, h, mount } from "./dom.js";
 import * as live from "./live.js";
 import { AREAS, renderRail } from "./rail.js";
 import * as store from "./store.js";
+import { renderCalendar } from "./views/calendar.js";
 import { loadSessions, renderChat } from "./views/chat.js";
 import { renderMail } from "./views/mail.js";
 import { renderPlaceholder } from "./views/placeholder.js";
@@ -49,7 +50,8 @@ function showView() {
   const view = route.name === "settings" ? renderSettings(route)
     : route.name === "chat" ? renderChat(route)
       : route.name === "vault" ? renderVault(route)
-        : route.name === "mail" ? renderMail(route) : renderPlaceholder(route);
+        : route.name === "mail" ? renderMail(route)
+          : route.name === "calendar" ? renderCalendar(route) : renderPlaceholder(route);
   mount(main, view.el);
   disposeView = view.dispose ?? null;
   current = { name: route.name, view };

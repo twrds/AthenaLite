@@ -74,6 +74,8 @@ class Fetched:
     cut: bool = False
     #: The body was not read because its type was not accepted.
     skipped: bool = False
+    #: The response headers, lowercased names (ETag and the like).
+    headers: dict[str, str] = dataclasses.field(default_factory=dict)
 
     @property
     def mime(self) -> str:
@@ -94,6 +96,7 @@ async def request(
     guard: Guard | None = None,
     *,
     data: Mapping[str, str] | None = None,
+    content: bytes | None = None,
     headers: Mapping[str, str] | None = None,
     accept: frozenset[str] | None = None,
     max_bytes: int = MAX_BYTES,
@@ -105,6 +108,10 @@ async def request(
     NetworkFailure when the server cannot be reached or redirects too often.
     An HTTP error status is returned, not raised; the caller words it.
     `accept` lists the content types whose body is read; others are skipped.
+    `content` is a raw body (CalDAV's XML and iCalendar), sent again on a
+    redirect that keeps the method. A redirect to another host, or from
+    https to http, drops the headers the caller added (a password must not
+    follow it).
     """
     guard = guard or Guard()
     assert_allowed(url, guard)
@@ -112,14 +119,15 @@ async def request(
     method = method.upper()
     try:
         for _hop in range(MAX_REDIRECTS + 1):
-            async with client.stream(method, url, data=data, headers=headers) as response:
+            async with client.stream(method, url, data=data, content=content, headers=headers) as response:
                 status = response.status_code
                 location = response.headers.get("location", "").strip()
                 if status in _REDIRECTS and location:
                     next_url = str(response.url.join(location))
                 else:
                     content_type = response.headers.get("content-type", "")
-                    fetched = Fetched(url=str(response.url), status=status, content_type=content_type)
+                    fetched = Fetched(url=str(response.url), status=status, content_type=content_type,
+                                      headers={k.lower(): v for k, v in response.headers.items()})
                     if accept is not None and fetched.mime and fetched.mime not in accept:
                         fetched.skipped = True
                         return fetched
@@ -129,9 +137,11 @@ async def request(
             if _host(next_url) != origin:
                 guard = dataclasses.replace(guard, endpoint_enabled=False)
                 headers = None
+            elif url.lower().startswith("https:") and not next_url.lower().startswith("https:"):
+                headers = None
             assert_allowed(next_url, guard)
             if status == 303 or (status in (301, 302) and method == "POST"):
-                method, data = "GET", None
+                method, data, content = "GET", None, None
             url = next_url
     except httpx.TimeoutException as exc:
         raise NetworkFailure(f"Timed out waiting for {label}.") from exc
