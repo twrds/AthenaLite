@@ -1,0 +1,27 @@
+# Private notes, never committed
+.private/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# App data and builds
+data/
+dist/
+build/
+node_modules/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets
+.env
+*.key
+*.p12
+
+# Local Claude settings
+.claude/

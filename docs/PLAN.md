@@ -1,0 +1,132 @@
+# Athena Lite: plan
+
+Status: planned, nothing built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+the folder (the logo is a CSS mask and does not load from `file://`):
+
+```bash
+python3 -m http.server 8765 --directory docs/mockups
+```
+
+Then open http://127.0.0.1:8765. Add `?s=chat|mail|calendar|agents|apps|vault|settings|welcome`
+to pick a screen, `&theme=dark` for dark mode, `&sec=privacy` for a Settings section, and
+`&still=1` to turn off the entry animation.
+
+## What it is
+
+A free, open-source desktop app for office work with AI. It runs on your computer, works with
+local models or cloud APIs, keeps files in an Obsidian vault, and is easy to use for people who
+have never set up an AI tool.
+
+| Rail | What it does |
+|---|---|
+| Chat | Chat with cards (tables, charts, files, sources), web search, files and folders, office documents, code |
+| Mail | A normal IMAP inbox |
+| Calendar | CalDAV calendars, calendar links (.ics) and a local calendar |
+| Agents | Agents, workflows and schedules |
+| Apps | Interfaces you build by describing them: dashboards, tasks, notes, trackers, docs |
+| Vault | Your Obsidian folder, mapped with Graphify |
+| Settings | Models, Mail, Calendar, Connections, Claude Desktop, Skills, Privacy, General |
+
+## Principles
+
+- **Plain and quiet.** The app is monochrome in light and dark. Colour is only for AI answers
+  (highlights, data series, sources) and for data inside apps.
+- **Short text.** A label or one line, never a paragraph.
+- **Works without asking.** The default permission mode is Auto. It always asks before it sends
+  mail or invites, deletes outside the trash, pays or buys, installs software, writes outside the
+  vault and folders you attached, or runs code outside the sandbox.
+- **You can see what leaves.** Every outbound request goes through one guard and is listed in
+  Settings, Privacy.
+- **Your files stay files.** Notes are markdown in your vault. App data lives in `Vault/Apps/`.
+  Obsidian and Graphify see everything.
+
+## Decisions
+
+1. **Stack.** Python 3.11+ with FastAPI and SQLite, a vanilla JS frontend with no framework and no
+   bundler for app code, Tauri for the desktop shell, PyInstaller for the backend. Licence-safe
+   dependencies only (no GPL or AGPL in what ships).
+2. **Vault.** An Obsidian folder. Athena cannot bundle Obsidian (its terms forbid it), so it reads
+   and writes the folder: markdown, YAML front matter, `[[wikilinks]]`, and "Open in Obsidian"
+   through `obsidian://`. First run finds vaults (folders with `.obsidian/`) or makes a new one.
+   Athena has a rendered view and a plain markdown editor. Rich editing stays in Obsidian.
+3. **Graphify.** Installed with the app (PyPI `graphifyy`, Apache-2.0, pinned). A background worker
+   runs `graphify --update` after changes and when the computer is idle. `GRAPHIFY_BACKEND` is
+   always set to the model the user picked for it (default: the local model), its query log is off,
+   and its traffic goes through Athena's egress proxy so it shows in Privacy. The AI can query the
+   graph, find paths and explain nodes. Until Graphify finishes, the graph panel uses the wikilink
+   graph and search uses SQLite full-text search. No embedding index.
+4. **Chat.** One model per chat, picked in the composer. Cards for tables, charts, files, sources,
+   steps and confirmations. Reads and writes docx, xlsx, pptx, pdf, csv, markdown and code. Runs
+   code in a sandbox (Docker if available, else a contained Python environment). Unattended runs
+   never get a shell. Web search: DuckDuckGo by default, SearXNG or Brave optional.
+5. **Mail.** IMAP and SMTP with an app password; server settings are guessed from the address.
+   Three panes. Images shown, tracking pixels removed, attachments kept, "Save to Vault". No
+   automatic sorting or AI summaries in the inbox. Chat can search, read and draft mail; sending
+   asks first.
+6. **Calendar.** Day, week and month views. CalDAV accounts with an app password (two-way), calendar
+   links (.ics, read-only) and a local calendar. "Meeting note" makes a note in `Vault/Meetings` and
+   links it to the event. Agents can read and add events. Sending an invite asks first.
+7. **Agents and workflows.** One page: Home (needs you, working now, finished today, schedule),
+   Library, a canvas editor and a run view. Schedules replace a separate automations page.
+8. **Apps.** Model-written pages in a sandboxed frame with no network access, built from a small
+   kit (stat tiles, charts, tables, lists, forms). Data reaches the page by message passing, and
+   the page saves through `athena:save`, `athena:list` and `athena:delete`. Templates: Dashboard,
+   Tasks, Notes, Tracker, Docs. "Change this app" edits it with AI and keeps a version for undo.
+9. **Models.** Ollama, LM Studio, vLLM, llama.cpp, any OpenAI-compatible server, Anthropic and
+   Gemini. One default model.
+10. **Connections.** One paste box for an MCP link, an MCP command or an API address. Keys are
+    encrypted on disk.
+11. **Skills.** The Agent Skills format: a folder with `SKILL.md`. Stored as folders on disk. Paste a
+    GitHub link in Settings or in chat to install one. Skill scripts run only in the sandbox.
+12. **Privacy.** Outbound traffic is open by default and every request is logged for 7 days.
+    "Only allow places I turned on" is one switch. Cloud metadata addresses and known trackers are
+    always blocked. Helper processes (Graphify, the sandbox, MCP servers) go through a local proxy
+    with the same rules and the same log. No telemetry, no analytics, no remote fonts.
+13. **Claude Desktop.** A small `.mcpb` extension, installed with one click from Settings, relays
+    to Athena on this computer. Claude can create and edit agents, workflows, schedules and app
+    definitions. It never sees mail, calendar, chats, vault files, app data, connections, keys, or
+    run results. Its changes wait under Needs you until the user turns them on. The tool list is
+    fixed in code and pinned by a test.
+14. **Design.** Monochrome tokens for light and dark; colour tokens `--c1` to `--c5` only inside AI
+    output and app content (a test checks this). System fonts: a sans for UI, a serif for page
+    titles, a mono for times and code. A drawn icon set with one stroke weight. Hairlines, 8 and 12 px
+    radii, no shadows, at least 8 px between stacked rows. Explicit hover, active, focus and disabled
+    states.
+15. **Logo.** The owl and profile mark in ink, drawn as a mask so it follows the theme. The current
+    files in `mockups/assets/` are traced from a raster; a clean vector is part of stage 0.
+16. **Nothing private in the repo.** A test and gitleaks in CI fail on personal names, personal
+    emails, LAN addresses, OAuth secrets, key patterns and absolute home paths. Test data uses
+    `.example` domains and invented names. Signing secrets live only in GitHub secrets.
+17. **Platforms.** macOS, Windows and Linux. CI runs the tests on all three from the first stage.
+18. **Licence.** Apache-2.0.
+
+## Stages
+
+Each stage ends with its tests passing on all three platforms.
+
+0. **Foundation.** Repo layout, notices, the public-safety and licence tests, gitleaks, CI, the
+   backend core (config, database, egress guard and log, encrypted secrets, live updates), the
+   shell (rail, routing, tokens, icons, logo, light and dark), first run.
+1. **Chat.** Models, the chat loop, tool calling, Auto mode, cards, web search, file and office
+   tools, code in the sandbox.
+2. **Vault.** Tree, preview, editor, wikilinks, Obsidian links, trash, full-text search, Graphify.
+3. **Mail.** Sync, send, folders, attachments, images, search.
+4. **Calendar.** CalDAV, calendar links, local calendar, views, meeting notes.
+5. **Agents and workflows.** Engine, Home, Library, Editor, Run, schedules.
+6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
+7. **Settings.** Connections, skills, privacy log, accounts, general.
+8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.
+9. **Release.** Desktop shell, installers, release workflow, install guide.
+
+Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
+
+## Known limits
+
+- **Microsoft accounts.** Outlook.com, Hotmail and most Microsoft 365 mailboxes only allow IMAP with
+  a Microsoft sign-in, which Athena Lite does not have. Gmail works with an app password (2-step
+  verification must be on).
+- **Google and Outlook calendars** are read-only through their calendar link. iCloud, Fastmail,
+  Nextcloud and other CalDAV servers can be edited.
+- **Graphify** needs a model pass for markdown, PDF and Office files, so the first map of a large
+  vault takes a while on a small local model. LM Studio and vLLM as Graphify backends wait on an
+  upstream release; Ollama and Anthropic work now.

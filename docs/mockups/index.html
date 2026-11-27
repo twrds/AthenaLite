@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Athena Lite mockups</title>
+<style>
+/* ---------- Tokens ---------- */
+:root{
+  --sans: -apple-system, "SF Pro Text", "Helvetica Neue", "Segoe UI Variable Text", system-ui, sans-serif;
+  --serif: "New York", "Iowan Old Style", Charter, "Sitka Text", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+  --r-sm: 5px; --r: 8px; --r-lg: 12px;
+  --ease: cubic-bezier(.16,1,.3,1);
+}
+[data-theme="light"]{
+  --bg:#FBFBFA; --surface:#FFFFFF; --sunken:#F4F4F2; --line:#EAEAE7; --line-2:#DADAD5;
+  --ink:#191918; --ink-2:#56564F; --ink-3:#8C8C85; --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065);
+  --on-ink:#FFFFFF; --mark:#191918;
+  /* AI colours: only inside model output */
+  --c1:#2F6DB5; --c1-bg:#E8F0FA; --c2:#2E7D4F; --c2-bg:#E7F3EC; --c3:#A86A00; --c3-bg:#FBF2DE;
+  --c4:#B3403A; --c4-bg:#FBE9E8; --c5:#6A4FB0; --c5-bg:#EFEBF8;
+}
+[data-theme="dark"]{
+  --bg:#111111; --surface:#191919; --sunken:#151515; --line:#282827; --line-2:#363634;
+  --ink:#EDEDEA; --ink-2:#B2B2AC; --ink-3:#7D7D77; --hover:rgba(255,255,255,.04); --press:rgba(255,255,255,.08);
+  --on-ink:#111111; --mark:#EDEDEA;
+  --c1:#7DB0EE; --c1-bg:rgba(125,176,238,.13); --c2:#6CC795; --c2-bg:rgba(108,199,149,.13); --c3:#E3B24F; --c3-bg:rgba(227,178,79,.13);
+  --c4:#EE8A83; --c4-bg:rgba(238,138,131,.13); --c5:#AE98EC; --c5-bg:rgba(174,152,236,.14);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.55 var(--sans);color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:var(--r-sm)}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--ink-2)} .faint{color:var(--ink-3)}
+.mark{display:inline-block;background:var(--mark);-webkit-mask:url(assets/mark-512.png) center/contain no-repeat;mask:url(assets/mark-512.png) center/contain no-repeat}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- Mockup switcher (not part of the app) ---------- */
+.mock{position:fixed;top:0;left:0;right:0;height:40px;display:flex;align-items:center;gap:4px;padding:0 12px;background:var(--sunken);border-bottom:1px solid var(--line);z-index:50;font-size:12.5px}
+.mock b{font-weight:600;margin-right:8px}
+.mock button{padding:4px 10px;border-radius:var(--r-sm);color:var(--ink-2)}
+.mock button:hover{background:var(--hover);color:var(--ink)}
+.mock button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.mock .sp{flex:1}
+
+/* ---------- App shell ---------- */
+.app{position:fixed;top:40px;left:0;right:0;bottom:0;display:grid;grid-template-columns:232px 1fr}
+.app.bare{grid-template-columns:1fr} .app.bare .side{display:none}
+.side{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--bg);padding:12px 10px;gap:2px;min-height:0}
+.brand{display:flex;align-items:center;gap:9px;padding:4px 8px 14px}
+.brand .mark{width:22px;height:22px}
+.brand span{font-weight:600;letter-spacing:-.01em}
+.newchat{display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:10px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--surface);transition:background .15s}
+.newchat:hover{background:var(--hover)} .newchat:active{transform:scale(.99)}
+.newchat kbd{margin-left:auto}
+kbd{font:11px var(--mono);border:1px solid var(--line-2);border-radius:4px;padding:0 5px;background:var(--sunken);color:var(--ink-2)}
+.nav{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:var(--r-sm);color:var(--ink-2);text-align:left;width:100%}
+.nav:hover{background:var(--hover);color:var(--ink)}
+.nav[aria-current="page"]{background:var(--press);color:var(--ink);font-weight:500}
+.nav .n{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.side h6{margin:18px 10px 4px;font-size:11.5px;font-weight:500;color:var(--ink-3)}
+.recent{padding:5px 10px;border-radius:var(--r-sm);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
+.recent:hover{background:var(--hover);color:var(--ink)}
+.recent.on{color:var(--ink);background:var(--hover)}
+.side .grow{flex:1}
+.egress{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12.5px;color:var(--ink-3);border-radius:var(--r-sm)}
+.egress:hover{background:var(--hover);color:var(--ink-2)}
+
+main{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
+.screen{display:none;flex:1;min-height:0}
+.screen.on{display:flex}
+.bar{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line)}
+.bar h1{font-size:14.5px;font-weight:600;margin:0}
+.bar .sp{flex:1}
+.title{font-family:var(--serif);font-weight:500;font-size:30px;letter-spacing:-.02em;line-height:1.15;margin:0}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line-2);background:var(--surface);font-size:13.5px;transition:background .15s,transform .1s;white-space:nowrap}
+.btn:hover{background:var(--hover)} .btn:active{transform:scale(.98)}
+.btn.primary{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.btn.primary:hover{opacity:.88}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-2)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink)}
+.btn.sm{height:28px;padding:0 10px;font-size:13px}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.icon-btn{width:30px;height:30px;display:inline-grid;place-items:center;border-radius:6px;color:var(--ink-2)}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border:1px solid var(--line-2);border-radius:999px;font-size:12px;color:var(--ink-2);background:var(--surface)}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;background:var(--sunken);color:var(--ink-2);border:1px solid var(--line)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line-2);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);transition:transform .2s var(--ease)}
+.switch.on{background:var(--ink)} .switch.on::after{transform:translateX(12px)}
+.switch.locked{opacity:.45}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ink);display:inline-block;flex:none}
+.dot.hollow{background:transparent;box-shadow:inset 0 0 0 1.5px var(--ink-3)}
+
+/* ---------- Chat ---------- */
+.chat{flex:1;display:flex;flex-direction:column;min-height:0}
+.thread{flex:1;overflow:auto;padding:28px 24px 12px}
+.col{max-width:760px;margin:0 auto}
+.msg-user{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin:0 0 26px}
+.bubble{background:var(--sunken);border:1px solid var(--line);padding:10px 14px;border-radius:14px 14px 4px 14px;max-width:560px}
+.steps{display:flex;flex-direction:column;gap:2px;margin:0 0 12px;font-size:13px;color:var(--ink-3)}
+.steps div{display:flex;align-items:center;gap:8px}
+.ai p{margin:0 0 12px}
+.hl{padding:0 5px;border-radius:4px;font-weight:500;white-space:nowrap}
+.hl.g{background:var(--c2-bg);color:var(--c2)} .hl.r{background:var(--c4-bg);color:var(--c4)} .hl.b{background:var(--c1-bg);color:var(--c1)} .hl.y{background:var(--c3-bg);color:var(--c3)}
+.aicard{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);margin:14px 0;overflow:hidden}
+.aicard header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:500}
+.aicard header .sp{flex:1}
+.aicard .body{padding:14px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--ink-2)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{text-align:left;font-weight:500;color:var(--ink-3);font-size:12px;padding:8px 14px;border-bottom:1px solid var(--line)}
+table.t td{padding:8px 14px;border-bottom:1px solid var(--line)}
+table.t tr:last-child td{border-bottom:0}
+table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums}
+.file{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.fileicon{width:36px;height:42px;border:1px solid var(--line-2);border-radius:5px;display:grid;place-items:end center;padding-bottom:5px;font:600 9px var(--mono);letter-spacing:.04em;color:var(--ink-2);background:var(--surface);position:relative}
+.fileicon::before{content:"";position:absolute;top:-1px;right:-1px;width:10px;height:10px;background:var(--bg);border-left:1px solid var(--line-2);border-bottom:1px solid var(--line-2);border-radius:0 4px 0 3px}
+.sources{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
+.src{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:6px;background:var(--sunken);color:var(--ink-2);border:1px solid var(--line)}
+.src b{font:600 10.5px var(--mono);color:var(--c1)}
+.guard{border:1px solid var(--ink);border-radius:var(--r-lg);padding:14px 16px;margin:14px 0;background:var(--surface)}
+.guard .acts{display:flex;gap:8px;margin-top:12px}
+.composer-wrap{padding:8px 24px 18px}
+.composer{max-width:760px;margin:0 auto;border:1px solid var(--line-2);border-radius:14px;background:var(--surface);padding:12px 12px 8px 14px;transition:border-color .15s}
+.composer:focus-within{border-color:var(--ink-3)}
+.composer textarea{width:100%;border:0;outline:0;resize:none;background:transparent;min-height:26px;color:var(--ink)}
+.composer textarea::placeholder{color:var(--ink-3)}
+.crow{display:flex;align-items:center;gap:4px;margin-top:4px}
+.crow .sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:6px;font-size:12.5px;color:var(--ink-2)}
+.pill:hover{background:var(--hover);color:var(--ink)}
+.pill.on{color:var(--ink);background:var(--press)}
+.send{width:30px;height:30px;border-radius:7px;background:var(--ink);color:var(--on-ink);display:grid;place-items:center}
+.hint{max-width:760px;margin:8px auto 0;font-size:11.5px;color:var(--ink-3);text-align:center}
+
+/* ---------- Mail ---------- */
+.mail{flex:1;display:grid;grid-template-columns:200px 360px 1fr;min-height:0}
+.mail>*{min-height:0;overflow:auto}
+.folders{border-right:1px solid var(--line);padding:14px 10px}
+.folders .nav{font-size:13.5px}
+.acct{font-size:12px;color:var(--ink-3);padding:4px 10px 8px}
+.list{border-right:1px solid var(--line)}
+.lhead{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg)}
+.search{flex:1;display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink-3);font-size:13px}
+.mitem{display:grid;grid-template-columns:10px 1fr auto;gap:4px 10px;padding:11px 16px;border-bottom:1px solid var(--line);cursor:default}
+.mitem:hover{background:var(--hover)}
+.mitem.on{background:var(--press)}
+.mitem .from{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mitem.read .from{font-weight:400}
+.mitem .time{font-size:12px;color:var(--ink-3)}
+.mitem .subj,.mitem .prev{grid-column:2/4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.mitem .prev{color:var(--ink-3)}
+.mitem .dot{margin-top:7px}
+.reader{padding:0}
+.rtools{display:flex;gap:2px;padding:10px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg)}
+.rbody{padding:24px 32px;max-width:720px}
+.rbody h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0 0 14px}
+.who{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+.av{width:32px;height:32px;border-radius:50%;background:var(--sunken);border:1px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--ink-2)}
+.attach{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;margin-top:18px;background:var(--surface)}
+
+/* ---------- Agents ---------- */
+.page{flex:1;overflow:auto;padding:36px 40px}
+.wrap{max-width:1080px;margin:0 auto}
+.head{display:flex;align-items:flex-end;gap:16px;margin-bottom:28px}
+.head .sp{flex:1}
+.lede{margin:6px 0 0;color:var(--ink-2)}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:7px;padding:2px;background:var(--surface)}
+.seg button{padding:3px 12px;border-radius:5px;font-size:13px;color:var(--ink-2)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--on-ink)}
+.grid2{display:grid;grid-template-columns:1fr 320px;gap:24px;align-items:start}
+.sect{margin-bottom:28px}
+.sect h3{font-size:12.5px;font-weight:500;color:var(--ink-3);margin:0 0 10px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .sp{flex:1}
+.strip{display:flex;gap:3px;margin-top:7px}
+.strip i{height:4px;width:28px;border-radius:2px;background:var(--line-2)}
+.strip i.d{background:var(--ink)} .strip i.w{background:var(--ink);opacity:.45;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.2}}
+.need{border:1px solid var(--ink);border-radius:var(--r-lg);padding:14px 16px;background:var(--surface);display:flex;gap:14px;align-items:center}
+.sched .row{padding:10px 14px}
+.canvas{position:relative;height:480px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);background-image:radial-gradient(var(--line-2) 1px,transparent 1px);background-size:20px 20px;overflow:hidden}
+.node{position:absolute;width:200px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);padding:10px 12px}
+.node small{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
+.node.sel{border-color:var(--ink);box-shadow:0 0 0 3px var(--press)}
+.canvas svg.links{position:absolute;inset:0;width:100%;height:100%}
+.canvas svg.links path{fill:none;stroke:var(--ink-3);stroke-width:1.5}
+.inspector{padding:16px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px;font-size:13px}
+.field label{color:var(--ink-3);font-size:12px}
+.input{height:34px;border:1px solid var(--line-2);border-radius:6px;background:var(--surface);padding:0 10px;display:flex;align-items:center;color:var(--ink)}
+.input.area{height:auto;min-height:74px;align-items:flex-start;padding:8px 10px;line-height:1.5}
+
+/* ---------- Apps ---------- */
+.apps{flex:1;display:grid;grid-template-columns:240px 1fr;min-height:0}
+.apps>*{min-height:0;overflow:auto}
+.applist{border-right:1px solid var(--line);padding:14px 10px}
+.applist .nav{font-size:13.5px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
+.tile{padding:16px 18px}
+.tile small{color:var(--ink-3);font-size:12px}
+.tile .v{font-size:26px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:2px}
+.tile .d{font-size:12px;margin-top:2px}
+.bento{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+.block header{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font-size:13px;font-weight:500}
+.block header .sp{flex:1}
+.task{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:13.5px}
+.task:last-child{border-bottom:0}
+.box{width:15px;height:15px;border:1.5px solid var(--ink-3);border-radius:4px;flex:none}
+.box.x{background:var(--ink);border-color:var(--ink);position:relative}
+.box.x::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--on-ink);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.task.done span{color:var(--ink-3);text-decoration:line-through}
+.askbar{display:flex;align-items:center;gap:10px;border:1px solid var(--line-2);border-radius:10px;padding:8px 8px 8px 14px;background:var(--surface);margin-top:20px;color:var(--ink-3)}
+.askbar .sp{flex:1}
+
+/* ---------- Vault ---------- */
+.vault{flex:1;display:grid;grid-template-columns:250px 1fr 280px;min-height:0}
+.vault>*{min-height:0;overflow:auto}
+.tree{border-right:1px solid var(--line);padding:12px 8px;font-size:13.5px}
+.tn{display:flex;align-items:center;gap:7px;padding:4px 8px;border-radius:var(--r-sm);color:var(--ink-2);white-space:nowrap}
+.tn:hover{background:var(--hover);color:var(--ink)}
+.tn.on{background:var(--press);color:var(--ink)}
+.tn.l2{padding-left:26px} .tn.l3{padding-left:44px}
+.note{padding:28px 44px 60px}
+.note .col{max-width:680px}
+.note h1{font-family:var(--serif);font-weight:500;font-size:32px;letter-spacing:-.02em;margin:6px 0 10px;line-height:1.15}
+.note h2{font-size:16px;margin:26px 0 8px}
+.note p,.note li{color:var(--ink)}
+.wl{color:var(--ink);text-decoration:underline;text-decoration-color:var(--ink-3);text-underline-offset:3px}
+.props{display:grid;grid-template-columns:90px 1fr;gap:6px 12px;font-size:13px;padding:12px 0 16px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.props span:nth-child(odd){color:var(--ink-3)}
+.aside{border-left:1px solid var(--line);padding:16px}
+.aside h3{font-size:12.5px;font-weight:500;color:var(--ink-3);margin:0 0 8px}
+.graph{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);height:200px;margin-bottom:18px}
+.graph circle{fill:var(--surface);stroke:var(--ink-2);stroke-width:1.4}
+.graph circle.me{fill:var(--ink);stroke:var(--ink)}
+.graph line{stroke:var(--line-2);stroke-width:1.2}
+.graph text{font-size:9.5px;fill:var(--ink-3);font-family:var(--sans)}
+.blink{display:block;padding:6px 8px;border-radius:var(--r-sm);font-size:13px;color:var(--ink-2)}
+.blink:hover{background:var(--hover);color:var(--ink)}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);padding:10px 8px 0;border-top:1px solid var(--line);margin-top:16px}
+
+/* ---------- Settings ---------- */
+.settings{flex:1;display:grid;grid-template-columns:220px 1fr;min-height:0}
+.settings>*{min-height:0;overflow:auto}
+.snav{border-right:1px solid var(--line);padding:20px 10px}
+.spane{padding:36px 48px 60px}
+.spane .wrap{max-width:720px;margin:0}
+.spane section{display:none}
+.spane section.on{display:block}
+.group{margin:26px 0 0}
+.group>h3{font-size:12.5px;font-weight:500;color:var(--ink-3);margin:0 0 8px}
+.srow{display:flex;align-items:center;gap:14px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.srow:last-child{border-bottom:0}
+.srow .sp{flex:1}
+.srow .t{font-weight:500}
+.srow .s{font-size:12.5px;color:var(--ink-3)}
+.lock{color:var(--ink-3)}
+.adv{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-2);margin-top:auto;padding:10px}
+.log td{font-size:12.5px}
+.ok{color:var(--ink-2)} .blocked{color:var(--ink);font-weight:500}
+
+/* ---------- Calendar ---------- */
+.calwrap{flex:1;display:grid;grid-template-columns:1fr 300px;min-height:0}
+.calwrap>*{min-height:0;overflow:auto}
+.calmain{display:flex;flex-direction:column;padding:24px 28px}
+.calhead{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.calhead .sp{flex:1}
+.week{display:grid;grid-template-columns:52px repeat(7,1fr);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);overflow:hidden}
+.wd{padding:10px 10px 8px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-3)}
+.wd b{display:block;font-size:18px;font-weight:500;color:var(--ink);letter-spacing:-.01em}
+.wd.today b{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--on-ink);font-size:15px;margin-top:2px}
+.wd.off,.day.off{background:var(--sunken)}
+.gut{border-bottom:1px solid var(--line)}
+.hours{position:relative}
+.hours span{position:absolute;right:8px;font:11px var(--mono);color:var(--ink-3);transform:translateY(-50%)}
+.day{position:relative;height:480px;border-left:1px solid var(--line);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% 48px}
+.ev{position:absolute;left:4px;right:4px;border-radius:6px;padding:4px 7px;font-size:12px;line-height:1.3;background:var(--sunken);border:1px solid var(--line-2);border-left:3px solid var(--ink);overflow:hidden}
+.ev small{display:block;color:var(--ink-3);font:10.5px var(--mono)}
+.ev.ro{border-left:1px dashed var(--ink-3);border-style:dashed;background:transparent}
+.ev.sel{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.ev.sel small{color:var(--on-ink);opacity:.7}
+.now{position:absolute;left:0;right:0;height:0;border-top:1.5px solid var(--ink)}
+.now::before{content:"";position:absolute;left:-4px;top:-4.5px;width:7px;height:7px;border-radius:50%;background:var(--ink)}
+.calside{border-left:1px solid var(--line);padding:24px 18px}
+.calside h3{font-size:12.5px;font-weight:500;color:var(--ink-3);margin:0 0 8px}
+.calrow{display:flex;align-items:center;gap:10px;padding:6px 4px;font-size:13.5px}
+.calrow .sw{width:10px;height:10px;border-radius:3px;background:var(--ink)}
+.calrow .sw.ro{background:transparent;border:1.5px dashed var(--ink-3)}
+.evd{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+.evd h2{font-size:17px;font-weight:600;margin:0 0 4px;letter-spacing:-.01em}
+.evd .meta{display:grid;grid-template-columns:20px 1fr;gap:8px 8px;font-size:13px;color:var(--ink-2);margin:14px 0 16px;align-items:start}
+
+/* ---------- First run ---------- */
+.welcome{flex:1;display:grid;place-items:center;overflow:auto;padding:40px}
+.wcard{width:560px}
+.wcard .mark{width:56px;height:56px;margin-bottom:22px}
+.steprow{display:flex;gap:14px;padding:16px 18px;border-bottom:1px solid var(--line);align-items:flex-start}
+.steprow:last-child{border-bottom:0}
+.stepnum{width:22px;height:22px;border-radius:50%;border:1px solid var(--line-2);display:grid;place-items:center;font-size:12px;color:var(--ink-2);flex:none;margin-top:1px}
+.stepnum.done{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.opt{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r);margin-top:8px;font-size:13.5px}
+.opt.on{border-color:var(--ink)}
+
+@media (prefers-reduced-motion: no-preference){
+  .screen.on .fade{animation:in .5s var(--ease) both;animation-delay:calc(var(--i,0) * 60ms)}
+  @keyframes in{from{opacity:0;transform:translateY(8px)}}
+}
+@media (prefers-reduced-motion: reduce){ .strip i.w{animation:none} }
+html.still *{animation:none!important}
+</style>
+</head>
+<body>
+
+<!-- Mockup controls: not part of the app -->
+<div class="mock" role="toolbar" aria-label="Mockup screens">
+  <b>Athena Lite mockups</b>
+  <button data-go="welcome">First run</button>
+  <button data-go="chat" aria-pressed="true">1 Chat</button>
+  <button data-go="mail">2 Mail</button>
+  <button data-go="calendar">3 Calendar</button>
+  <button data-go="agents">4 Agents</button>
+  <button data-go="apps">5 Apps</button>
+  <button data-go="vault">6 Vault</button>
+  <button data-go="settings">7 Settings</button>
+  <span class="sp"></span>
+  <button id="theme">Dark</button>
+</div>
+
+<div class="app">
+  <!-- ================= Sidebar ================= -->
+  <aside class="side">
+    <div class="brand"><i class="mark"></i><span>Athena Lite</span></div>
+    <button class="newchat" data-go="chat"><svg class="i"><use href="#i-plus"/></svg>New chat<kbd>⌘N</kbd></button>
+    <button class="nav" data-go="chat"><svg class="i"><use href="#i-chat"/></svg>Chat</button>
+    <button class="nav" data-go="mail"><svg class="i"><use href="#i-mail"/></svg>Mail<span class="n">3</span></button>
+    <button class="nav" data-go="calendar"><svg class="i"><use href="#i-cal"/></svg>Calendar</button>
+    <button class="nav" data-go="agents"><svg class="i"><use href="#i-flow"/></svg>Agents<span class="n">2</span></button>
+    <button class="nav" data-go="apps"><svg class="i"><use href="#i-grid"/></svg>Apps</button>
+    <button class="nav" data-go="vault"><svg class="i"><use href="#i-folder"/></svg>Vault</button>
+    <h6>Recent</h6>
+    <a class="recent on">Q3 sales by region</a>
+    <a class="recent">Supplier contract questions</a>
+    <a class="recent">Rewrite the onboarding deck</a>
+    <a class="recent">Budget 2027 formulas</a>
+    <a class="recent">Clean up the CSV export</a>
+    <div class="grow"></div>
+    <button class="egress" data-go="settings" data-sec="privacy"><svg class="i"><use href="#i-shield"/></svg>14 requests out today</button>
+    <button class="nav" data-go="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
+  </aside>
+
+  <main>
+  <!-- ================= First run ================= -->
+  <div class="screen" data-screen="welcome">
+    <div class="welcome">
+      <div class="wcard fade">
+        <i class="mark"></i>
+        <h1 class="title">Welcome to Athena Lite</h1>
+        <p class="lede">Two choices and you are ready.</p>
+        <div class="card" style="margin-top:24px">
+          <div class="steprow">
+            <span class="stepnum done">1</span>
+            <div style="flex:1">
+              <div style="font-weight:500">Your Vault</div>
+              <div class="faint" style="font-size:13px">The folder Athena can read and write.</div>
+              <div class="opt on"><svg class="i"><use href="#i-folder"/></svg>Documents/Work notes<span class="faint" style="margin-left:auto;font-size:12px">Obsidian vault found</span></div>
+              <div class="opt"><svg class="i"><use href="#i-plus"/></svg>Make a new Vault</div>
+            </div>
+          </div>
+          <div class="steprow">
+            <span class="stepnum">2</span>
+            <div style="flex:1">
+              <div style="font-weight:500">A model</div>
+              <div class="faint" style="font-size:13px">Runs on this computer unless you add a cloud one.</div>
+              <div class="opt on"><svg class="i"><use href="#i-chip"/></svg>Ollama<span class="faint" style="margin-left:auto;font-size:12px">qwen3:14b ready</span></div>
+              <div class="opt"><svg class="i"><use href="#i-key"/></svg>Use an API key</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:20px"><button class="btn primary" data-go="chat">Start</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 1 Chat ================= -->
+  <div class="screen on" data-screen="chat">
+    <div class="chat">
+      <div class="bar"><h1>Q3 sales by region</h1><span class="sp"></span>
+        <button class="icon-btn" title="Share as file"><svg class="i"><use href="#i-out"/></svg></button>
+        <button class="icon-btn" title="More"><svg class="i"><use href="#i-more"/></svg></button></div>
+      <div class="thread">
+        <div class="col">
+          <div class="msg-user fade">
+            <span class="chip"><svg class="i" style="width:13px;height:13px"><use href="#i-file"/></svg>Sales 2026.xlsx</span>
+            <div class="bubble">Compare Q3 with Q2 by region and write a one-page summary for Monday.</div>
+          </div>
+
+          <div class="ai fade" style="--i:1">
+            <div class="steps">
+              <div><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg>Read Sales 2026.xlsx, 4 sheets</div>
+              <div><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg>Searched the web, 3 sources</div>
+              <div><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg>Wrote Vault/Reports/Q3 summary.docx</div>
+            </div>
+            <p>Q3 revenue was <span class="hl b">2.41 M</span>, up <span class="hl g">+7.2%</span> on Q2. North carried most of it at <span class="hl g">+18%</span>. South fell <span class="hl r">-6%</span> after the July price change, which matches the regional slowdown reported in August <a class="src" style="padding:0 6px"><b>1</b></a>.</p>
+
+            <div class="aicard">
+              <header>Revenue by region, k<span class="sp"></span>
+                <span class="legend"><span><i style="background:var(--c5)"></i>Q2</span><span><i style="background:var(--c1)"></i>Q3</span></span></header>
+              <div class="body">
+                <svg viewBox="0 0 700 170" width="100%" height="170" role="img" aria-label="Bar chart">
+                  <g font-size="11" fill="var(--ink-3)" font-family="var(--sans)">
+                    <line x1="40" y1="140" x2="690" y2="140" stroke="var(--line)"/>
+                    <line x1="40" y1="90" x2="690" y2="90" stroke="var(--line)" stroke-dasharray="2 4"/>
+                    <line x1="40" y1="40" x2="690" y2="40" stroke="var(--line)" stroke-dasharray="2 4"/>
+                    <text x="30" y="144" text-anchor="end">0</text><text x="30" y="94" text-anchor="end">400</text><text x="30" y="44" text-anchor="end">800</text>
+                    <!-- North 610 / 720 ; South 560 / 526 ; East 590 / 640 ; West 490 / 524 -->
+                    <rect x="90" y="63.8" width="34" height="76.2" rx="3" fill="var(--c5)"/><rect x="128" y="50" width="34" height="90" rx="3" fill="var(--c1)"/>
+                    <rect x="250" y="70" width="34" height="70" rx="3" fill="var(--c5)"/><rect x="288" y="74.3" width="34" height="65.7" rx="3" fill="var(--c1)"/>
+                    <rect x="410" y="66.3" width="34" height="73.7" rx="3" fill="var(--c5)"/><rect x="448" y="60" width="34" height="80" rx="3" fill="var(--c1)"/>
+                    <rect x="570" y="78.8" width="34" height="61.2" rx="3" fill="var(--c5)"/><rect x="608" y="74.5" width="34" height="65.5" rx="3" fill="var(--c1)"/>
+                    <text x="126" y="160" text-anchor="middle">North</text><text x="286" y="160" text-anchor="middle">South</text><text x="446" y="160" text-anchor="middle">East</text><text x="606" y="160" text-anchor="middle">West</text>
+                  </g>
+                </svg>
+              </div>
+            </div>
+
+            <div class="aicard">
+              <table class="t">
+                <thead><tr><th>Region</th><th class="num">Q2</th><th class="num">Q3</th><th class="num">Change</th></tr></thead>
+                <tbody>
+                  <tr><td>North</td><td class="num">610</td><td class="num">720</td><td class="num"><span class="hl g">+18.0%</span></td></tr>
+                  <tr><td>South</td><td class="num">560</td><td class="num">526</td><td class="num"><span class="hl r">-6.1%</span></td></tr>
+                  <tr><td>East</td><td class="num">590</td><td class="num">640</td><td class="num"><span class="hl g">+8.5%</span></td></tr>
+                  <tr><td>West</td><td class="num">490</td><td class="num">524</td><td class="num"><span class="hl g">+6.9%</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="aicard"><div class="file">
+              <span class="fileicon">DOCX</span>
+              <div style="flex:1"><div style="font-weight:500">Q3 summary.docx</div><div class="faint" style="font-size:12.5px">Vault/Reports · 1 page</div></div>
+              <button class="btn sm">Open</button><button class="btn sm ghost">Show in Vault</button>
+            </div></div>
+
+            <div class="sources">
+              <a class="src"><b>1</b>Regional retail index, Aug</a>
+              <a class="src"><b>2</b>Statistics office, Q3 release</a>
+              <a class="src"><b>3</b>Trade association brief</a>
+            </div>
+          </div>
+
+          <div class="msg-user fade" style="--i:2;margin-top:28px">
+            <div class="bubble">Email it to the four regional leads.</div>
+          </div>
+          <div class="ai fade" style="--i:3">
+            <div class="guard">
+              <div style="display:flex;align-items:center;gap:8px;font-weight:500"><svg class="i"><use href="#i-shield"/></svg>Send this email to 4 people?</div>
+              <div class="muted" style="font-size:13px;margin-top:6px">To: Lena Berg, Omar Haddad, Priya Nair, Tom Weller<br>Subject: Q3 summary · Attached: Q3 summary.docx</div>
+              <div class="acts"><button class="btn primary sm">Send</button><button class="btn sm">Edit first</button><button class="btn sm ghost">Cancel</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea rows="1" placeholder="Ask anything. Drop files or a folder."></textarea>
+          <div class="crow">
+            <button class="icon-btn" title="Add files"><svg class="i"><use href="#i-plus"/></svg></button>
+            <button class="pill on"><svg class="i" style="width:14px;height:14px"><use href="#i-globe"/></svg>Web</button>
+            <button class="pill"><svg class="i" style="width:14px;height:14px"><use href="#i-shield"/></svg>Auto</button>
+            <span class="sp"></span>
+            <button class="pill">qwen3:14b<svg class="i" style="width:12px;height:12px"><use href="#i-down"/></svg></button>
+            <button class="send" aria-label="Send"><svg class="i"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+        <div class="hint">qwen3:14b runs on this computer.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 2 Mail ================= -->
+  <div class="screen" data-screen="mail">
+    <div class="mail">
+      <div class="folders">
+        <button class="btn primary" style="width:100%;justify-content:center;margin-bottom:14px"><svg class="i"><use href="#i-pen"/></svg>Write</button>
+        <div class="acct">sara@nordvik.example</div>
+        <button class="nav" aria-current="page"><svg class="i"><use href="#i-inbox"/></svg>Inbox<span class="n">3</span></button>
+        <button class="nav"><svg class="i"><use href="#i-star"/></svg>Starred</button>
+        <button class="nav"><svg class="i"><use href="#i-send"/></svg>Sent</button>
+        <button class="nav"><svg class="i"><use href="#i-file"/></svg>Drafts<span class="n">1</span></button>
+        <button class="nav"><svg class="i"><use href="#i-box"/></svg>Archive</button>
+        <button class="nav"><svg class="i"><use href="#i-trash"/></svg>Trash</button>
+        <h6 style="margin:18px 10px 4px;font-size:11.5px;font-weight:500;color:var(--ink-3)">Folders</h6>
+        <button class="nav"><svg class="i"><use href="#i-folder"/></svg>Suppliers</button>
+        <button class="nav"><svg class="i"><use href="#i-folder"/></svg>Receipts</button>
+      </div>
+      <div class="list">
+        <div class="lhead"><div class="search"><svg class="i" style="width:14px;height:14px"><use href="#i-search"/></svg>Search mail</div><button class="icon-btn" title="Refresh"><svg class="i"><use href="#i-refresh"/></svg></button></div>
+        <div class="mitem on"><span class="dot"></span><span class="from">Lena Berg</span><span class="time">09:42</span><span class="subj">Supplier review before Friday</span><span class="prev">Can you look at the attached figures before we meet the bakery...</span></div>
+        <div class="mitem"><span class="dot"></span><span class="from">Omar Haddad</span><span class="time">08:15</span><span class="subj">South region, July pricing</span><span class="prev">The price change landed badly in two stores. Numbers below.</span></div>
+        <div class="mitem"><span class="dot"></span><span class="from">Facilities</span><span class="time">Yesterday</span><span class="subj">Office closed on Dec 24</span><span class="prev">A reminder that the office is closed from Dec 24 to Dec 26.</span></div>
+        <div class="mitem read"><span></span><span class="from">Priya Nair</span><span class="time">Tue</span><span class="subj">Re: Onboarding deck</span><span class="prev">Slides 4 to 7 look good. I'd cut the timeline slide.</span></div>
+        <div class="mitem read"><span></span><span class="from">Tom Weller</span><span class="time">Mon</span><span class="subj">Budget 2027 draft</span><span class="prev">First pass attached. Formulas in column F still need a check.</span></div>
+        <div class="mitem read"><span></span><span class="from">Nordvik Bakery</span><span class="time">Nov 21</span><span class="subj">Invoice 1042</span><span class="prev">Please find invoice 1042 for November deliveries attached.</span></div>
+      </div>
+      <div class="reader">
+        <div class="rtools">
+          <button class="btn sm"><svg class="i"><use href="#i-reply"/></svg>Reply</button>
+          <button class="btn sm ghost">Reply all</button><button class="btn sm ghost">Forward</button>
+          <span style="flex:1"></span>
+          <button class="icon-btn" title="Archive"><svg class="i"><use href="#i-box"/></svg></button>
+          <button class="icon-btn" title="Delete"><svg class="i"><use href="#i-trash"/></svg></button>
+          <button class="icon-btn" title="More"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="rbody fade">
+          <h2>Supplier review before Friday</h2>
+          <div class="who"><span class="av">LB</span><div><div style="font-weight:500">Lena Berg</div><div class="faint" style="font-size:12.5px">to me · Today 09:42</div></div></div>
+          <p>Hi Sara,</p>
+          <p>Can you look at the attached figures before we meet the bakery on Friday? Delivery times slipped in October and I want us to agree on what we ask for.</p>
+          <p>Mainly the late deliveries in week 41 and 43, and whether the new price holds for Q1.</p>
+          <p>Thanks,<br>Lena</p>
+          <div class="attach"><span class="fileicon" style="width:28px;height:34px;font-size:8px">XLSX</span><div><div style="font-size:13px;font-weight:500">Supplier figures Oct.xlsx</div><div class="faint" style="font-size:12px">48 KB</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 3 Calendar ================= -->
+  <div class="screen" data-screen="calendar">
+    <div class="calwrap">
+      <div class="calmain">
+        <div class="calhead">
+          <h1 class="title" style="font-size:26px">November 2026</h1>
+          <button class="icon-btn" title="Previous week" style="margin-left:8px"><svg class="i" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>
+          <button class="icon-btn" title="Next week"><svg class="i"><use href="#i-chev"/></svg></button>
+          <button class="btn sm">Today</button>
+          <span class="sp"></span>
+          <div class="seg" role="group"><button aria-pressed="false">Day</button><button aria-pressed="true">Week</button><button aria-pressed="false">Month</button></div>
+          <button class="btn primary"><svg class="i"><use href="#i-plus"/></svg>New event</button>
+        </div>
+        <div class="week fade">
+          <div class="gut"></div>
+          <div class="wd">Mon<b>23</b></div><div class="wd">Tue<b>24</b></div><div class="wd">Wed<b>25</b></div><div class="wd">Thu<b>26</b></div>
+          <div class="wd today">Fri<br><b>27</b></div><div class="wd off">Sat<b>28</b></div><div class="wd off">Sun<b>29</b></div>
+          <div class="hours">
+            <span style="top:48px">09</span><span style="top:96px">10</span><span style="top:144px">11</span><span style="top:192px">12</span><span style="top:240px">13</span>
+            <span style="top:288px">14</span><span style="top:336px">15</span><span style="top:384px">16</span><span style="top:432px">17</span>
+          </div>
+          <!-- 08:00 = 0px, 48px per hour -->
+          <div class="day">
+            <div class="ev" style="top:48px;height:24px">Standup</div>
+            <div class="ev" style="top:240px;height:48px"><small>13:00</small>Supplier call</div>
+          </div>
+          <div class="day">
+            <div class="ev" style="top:96px;height:72px"><small>10:00</small>Logistics review</div>
+          </div>
+          <div class="day">
+            <div class="ev" style="top:48px;height:24px">Standup</div>
+            <div class="ev" style="top:288px;height:48px"><small>14:00</small>Budget 2027 with Tom</div>
+          </div>
+          <div class="day">
+            <div class="ev" style="top:144px;height:48px"><small>11:00</small>Onboarding deck review</div>
+          </div>
+          <div class="day">
+            <div class="ev" style="top:48px;height:24px">Standup</div>
+            <div class="ev ro" style="top:192px;height:48px"><small>12:00</small>Team lunch</div>
+            <div class="now" style="top:110px"></div>
+            <div class="ev sel" style="top:336px;height:48px"><small>15:00</small>Q3 summary with leadership</div>
+          </div>
+          <div class="day off"></div>
+          <div class="day off"></div>
+        </div>
+      </div>
+      <div class="calside">
+        <h3>Calendars</h3>
+        <div class="calrow"><span class="sw"></span>Work<span style="flex:1"></span><span class="switch on"></span></div>
+        <div class="calrow"><span class="sw ro"></span>Team<span class="faint" style="font-size:12px">read only</span><span style="flex:1"></span><span class="switch on"></span></div>
+        <div class="evd fade" style="--i:1">
+          <h2>Q3 summary with leadership</h2>
+          <div class="faint" style="font-size:13px">Friday, Nov 27 · 15:00 to 16:00</div>
+          <div class="meta">
+            <svg class="i"><use href="#i-pin"/></svg><span>Room 3 and video call</span>
+            <svg class="i"><use href="#i-people"/></svg><span>Lena Berg, Omar Haddad, Priya Nair, Tom Weller</span>
+            <svg class="i"><use href="#i-file"/></svg><span>Q3 summary.docx</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn sm"><svg class="i"><use href="#i-pen"/></svg>Meeting note</button>
+            <button class="btn sm ghost">Edit</button>
+          </div>
+          <p class="faint" style="font-size:12px;margin-top:12px">The meeting note goes to Vault/Meetings.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 4 Agents ================= -->
+  <div class="screen" data-screen="agents">
+    <div class="page"><div class="wrap">
+      <div class="head">
+        <div><h1 class="title">Agents and workflows</h1><p class="lede">2 working now. 1 needs you.</p></div>
+        <span class="sp"></span>
+        <div class="seg" role="group"><button aria-pressed="true" data-ag="home">Home</button><button aria-pressed="false" data-ag="edit">Editor</button></div>
+        <button class="btn">All agents and workflows</button>
+        <button class="btn primary"><svg class="i"><use href="#i-plus"/></svg>New</button>
+      </div>
+
+      <div data-agview="home">
+        <div class="grid2">
+          <div>
+            <div class="sect fade"><h3>Needs you</h3>
+              <div class="need"><svg class="i"><use href="#i-shield"/></svg>
+                <div style="flex:1"><div style="font-weight:500">Invoice follow-up wants to send 3 emails</div><div class="faint" style="font-size:13px">To suppliers with invoices older than 30 days</div></div>
+                <button class="btn sm">Review</button><button class="btn sm primary">Allow</button></div>
+            </div>
+            <div class="sect fade" style="--i:1"><h3>Working now</h3>
+              <div class="card">
+                <div class="row"><svg class="i"><use href="#i-flow"/></svg>
+                  <div style="flex:1"><div style="font-weight:500">Weekly sales report</div>
+                    <div class="faint" style="font-size:12.5px">Step 3 of 5 · Analyst is reading Sales 2026.xlsx</div>
+                    <div class="strip"><i class="d"></i><i class="d"></i><i class="w"></i><i></i><i></i></div></div>
+                  <span class="faint mono">2:14</span><button class="btn sm ghost">Stop</button></div>
+                <div class="row"><svg class="i"><use href="#i-agent"/></svg>
+                  <div style="flex:1"><div style="font-weight:500">Contract checker</div>
+                    <div class="faint" style="font-size:12.5px">Round 4 · Comparing clause 7 with last year's contract</div></div>
+                  <span class="faint mono">0:48</span><button class="btn sm ghost">Stop</button></div>
+              </div>
+            </div>
+            <div class="sect fade" style="--i:2"><h3>Finished today</h3>
+              <div class="card">
+                <div class="row"><svg class="i"><use href="#i-check"/></svg><div style="flex:1">Meeting notes tidy-up<div class="faint" style="font-size:12.5px">08:02 · 6 notes filed</div></div><button class="btn sm ghost">Open the notes</button></div>
+                <div class="row"><svg class="i"><use href="#i-check"/></svg><div style="flex:1">CSV export cleaner<div class="faint" style="font-size:12.5px">07:30 · 2,140 rows fixed</div></div><button class="btn sm ghost">Open the file</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="card sched fade" style="--i:1">
+            <div class="row" style="padding:12px 14px"><span style="font-weight:500">Schedule</span><span class="sp"></span><button class="icon-btn" title="Add"><svg class="i"><use href="#i-plus"/></svg></button></div>
+            <div class="row"><div style="flex:1">Weekly sales report<div class="faint" style="font-size:12.5px">Mondays 08:00</div></div><span class="switch on"></span></div>
+            <div class="row"><div style="flex:1">Invoice follow-up<div class="faint" style="font-size:12.5px">Weekdays 09:00</div></div><span class="switch on"></span></div>
+            <div class="row"><div style="flex:1">Meeting notes tidy-up<div class="faint" style="font-size:12.5px">Every day 08:00</div></div><span class="switch on"></span></div>
+            <div class="row"><div style="flex:1">Inbox to tasks<div class="faint" style="font-size:12.5px">When an email arrives</div></div><span class="switch"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div data-agview="edit" hidden>
+        <div class="grid2">
+          <div class="canvas">
+            <svg class="links"><path d="M130 82 V150"/><path d="M130 208 V268"/><path d="M130 208 C130 240 370 236 370 268"/><path d="M130 326 C130 362 250 356 250 392"/><path d="M370 326 C370 362 250 356 250 392"/></svg>
+            <div class="node" style="left:30px;top:24px"><small>When</small>Mondays 08:00</div>
+            <div class="node sel" style="left:30px;top:150px"><small>Read</small>Sales 2026.xlsx</div>
+            <div class="node" style="left:30px;top:268px"><small>Agent</small>Analyst: compare regions</div>
+            <div class="node" style="left:270px;top:268px"><small>Search</small>Market news, last 7 days</div>
+            <div class="node" style="left:150px;top:392px"><small>Write</small>Vault/Reports/Week.docx</div>
+          </div>
+          <div class="card inspector">
+            <div style="font-weight:500;margin-bottom:14px">Read</div>
+            <div class="field"><label>File</label><div class="input">Vault/Sales/Sales 2026.xlsx</div></div>
+            <div class="field"><label>Sheets</label><div class="input">All sheets</div></div>
+            <div class="field"><label>Pass on as</label><div class="input">Table</div></div>
+            <div class="field"><label>Note for the next step</label><div class="input area">Only rows from the last full week.</div></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- ================= 4 Apps ================= -->
+  <div class="screen" data-screen="apps">
+    <div class="apps">
+      <div class="applist">
+        <button class="btn" style="width:100%;justify-content:center;margin-bottom:14px"><svg class="i"><use href="#i-plus"/></svg>New app</button>
+        <button class="nav" aria-current="page"><svg class="i"><use href="#i-chart"/></svg>Sales dashboard</button>
+        <button class="nav"><svg class="i"><use href="#i-check"/></svg>Tasks</button>
+        <button class="nav"><svg class="i"><use href="#i-pen"/></svg>Meeting notes</button>
+        <button class="nav"><svg class="i"><use href="#i-file"/></svg>Documents</button>
+        <button class="nav"><svg class="i"><use href="#i-box"/></svg>Supplier orders</button>
+      </div>
+      <div class="page" style="padding:30px 36px">
+        <div class="head" style="margin-bottom:20px">
+          <div><h1 class="title" style="font-size:26px">Sales dashboard</h1><p class="lede" style="font-size:13px">From Vault/Sales/Sales 2026.xlsx · updated 09:10</p></div>
+          <span class="sp"></span><button class="btn">Edit</button><button class="icon-btn" title="More"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="tiles">
+          <div class="card tile fade"><small>Revenue Q3</small><div class="v">2.41 M</div><div class="d" style="color:var(--c2)">+7.2% vs Q2</div></div>
+          <div class="card tile fade" style="--i:1"><small>Orders</small><div class="v">18,302</div><div class="d" style="color:var(--c2)">+4.1%</div></div>
+          <div class="card tile fade" style="--i:2"><small>Avg order</small><div class="v">131.7</div><div class="d" style="color:var(--c4)">-1.3%</div></div>
+          <div class="card tile fade" style="--i:3"><small>Returns</small><div class="v">2.8%</div><div class="d faint">same as Q2</div></div>
+        </div>
+        <div class="bento">
+          <div class="card block fade" style="--i:2"><header>Weekly revenue<span class="sp"></span><span class="legend"><span><i style="background:var(--c1)"></i>2026</span><span><i style="background:var(--ink-3)"></i>2025</span></span></header>
+            <div style="padding:14px 16px">
+              <svg viewBox="0 0 520 180" width="100%" height="180" role="img" aria-label="Line chart">
+                <g stroke="var(--line)"><line x1="0" y1="160" x2="520" y2="160"/><line x1="0" y1="105" x2="520" y2="105" stroke-dasharray="2 4"/><line x1="0" y1="50" x2="520" y2="50" stroke-dasharray="2 4"/></g>
+                <polyline fill="none" stroke="var(--ink-3)" stroke-width="1.6" stroke-dasharray="4 4" points="0,118 40,112 80,120 120,108 160,110 200,102 240,106 280,98 320,104 360,96 400,100 440,94 480,97 520,92"/>
+                <polyline fill="none" stroke="var(--c1)" stroke-width="2.2" points="0,110 40,100 80,104 120,90 160,94 200,80 240,84 280,70 320,76 360,62 400,66 440,52 480,58 520,44"/>
+                <circle cx="520" cy="44" r="3.5" fill="var(--c1)"/>
+              </svg>
+            </div></div>
+          <div class="card block fade" style="--i:3"><header>Follow-ups<span class="sp"></span><span class="faint" style="font-weight:400">from Tasks</span></header>
+            <div class="task"><span class="box"></span><span>Call South store managers</span></div>
+            <div class="task"><span class="box"></span><span>Price test plan for January</span></div>
+            <div class="task"><span class="box"></span><span>Share Q3 summary with finance</span></div>
+            <div class="task done"><span class="box x"></span><span>Fix week 41 data gap</span></div>
+          </div>
+        </div>
+        <div class="card block fade" style="margin-top:16px;--i:4"><header>Top products</header>
+          <table class="t"><thead><tr><th>Product</th><th>Region</th><th class="num">Units</th><th class="num">Revenue</th></tr></thead>
+            <tbody><tr><td>Rye loaf 750 g</td><td>North</td><td class="num">9,410</td><td class="num">61,165</td></tr>
+            <tr><td>Cardamom bun</td><td>East</td><td class="num">8,022</td><td class="num">40,110</td></tr>
+            <tr><td>Oat crispbread</td><td>West</td><td class="num">6,870</td><td class="num">34,350</td></tr></tbody></table></div>
+        <div class="askbar"><svg class="i"><use href="#i-spark"/></svg>Change this app: "add a chart of returns by region"<span class="sp"></span><button class="send" aria-label="Send"><svg class="i"><use href="#i-up"/></svg></button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 5 Vault ================= -->
+  <div class="screen" data-screen="vault">
+    <div class="vault">
+      <div class="tree">
+        <div class="lhead" style="padding:0 0 10px;border:0;background:none"><div class="search"><svg class="i" style="width:14px;height:14px"><use href="#i-search"/></svg>Search the Vault</div></div>
+        <div class="tn"><svg class="i"><use href="#i-chev"/></svg>Inbox</div>
+        <div class="tn"><svg class="i" style="transform:rotate(90deg)"><use href="#i-chev"/></svg>Projects</div>
+        <div class="tn l2"><svg class="i" style="transform:rotate(90deg)"><use href="#i-chev"/></svg>Suppliers</div>
+        <div class="tn l3 on"><svg class="i"><use href="#i-file"/></svg>Supplier review</div>
+        <div class="tn l3"><svg class="i"><use href="#i-file"/></svg>Nordvik Bakery</div>
+        <div class="tn l3"><svg class="i"><use href="#i-sheet"/></svg>Supplier figures Oct.xlsx</div>
+        <div class="tn l2"><svg class="i"><use href="#i-chev"/></svg>Onboarding</div>
+        <div class="tn"><svg class="i"><use href="#i-chev"/></svg>Meetings</div>
+        <div class="tn"><svg class="i"><use href="#i-chev"/></svg>Reports</div>
+        <div class="tn"><svg class="i"><use href="#i-chev"/></svg>Sales</div>
+        <div class="tn"><svg class="i"><use href="#i-chev"/></svg>Attachments</div>
+      </div>
+      <div class="note">
+        <div class="col fade">
+          <div style="display:flex;align-items:center;gap:8px" class="faint"><span style="font-size:12.5px">Projects / Suppliers</span><span style="flex:1"></span>
+            <button class="btn sm ghost"><svg class="i"><use href="#i-out"/></svg>Open in Obsidian</button>
+            <button class="btn sm"><svg class="i"><use href="#i-chat"/></svg>Ask about this</button></div>
+          <h1>Supplier review</h1>
+          <div class="props"><span>Tags</span><span><span class="tag">suppliers</span> <span class="tag">q4</span></span><span>Owner</span><span>Sara</span><span>Due</span><span>Friday, Dec 4</span></div>
+          <p>Review of <a class="wl">Nordvik Bakery</a> before the Friday meeting. Figures from <a class="wl">Supplier figures Oct.xlsx</a>.</p>
+          <h2>Late deliveries</h2>
+          <ul><li>Week 41: 4 of 12 deliveries more than 2 hours late.</li><li>Week 43: 3 of 12, all on Mondays.</li></ul>
+          <h2>What we ask for</h2>
+          <ul><li>Delivery before 06:30 on weekdays.</li><li>The Q1 price stays at the October level. See <a class="wl">Price agreements 2026</a>.</li></ul>
+          <h2>Open questions</h2>
+          <p>Does the Monday problem come from their new route? Ask Lena, see <a class="wl">2026-11-24 Logistics</a>.</p>
+        </div>
+      </div>
+      <div class="aside">
+        <h3>Graph</h3>
+        <svg class="graph" viewBox="0 0 248 200" width="100%">
+          <line x1="124" y1="100" x2="50" y2="52"/><line x1="124" y1="100" x2="200" y2="48"/><line x1="124" y1="100" x2="206" y2="140"/><line x1="124" y1="100" x2="58" y2="160"/><line x1="50" y1="52" x2="200" y2="48"/><line x1="206" y1="140" x2="232" y2="96"/>
+          <circle cx="50" cy="52" r="6"/><circle cx="200" cy="48" r="6"/><circle cx="206" cy="140" r="6"/><circle cx="58" cy="160" r="6"/><circle cx="232" cy="96" r="4"/>
+          <circle class="me" cx="124" cy="100" r="8"/>
+          <text x="50" y="38" text-anchor="middle">Nordvik Bakery</text><text x="200" y="34" text-anchor="middle">Figures Oct</text><text x="206" y="160" text-anchor="middle">Logistics 11-24</text><text x="58" y="180" text-anchor="middle">Price agreements</text>
+        </svg>
+        <h3>Linked here</h3>
+        <a class="blink">Nordvik Bakery</a><a class="blink">Meetings/2026-11-24 Logistics</a><a class="blink">Reports/Q3 summary.docx</a>
+        <h3 style="margin-top:16px">Mentions</h3>
+        <a class="blink">Inbox/Call notes Nov 26</a>
+        <div class="status"><span class="dot"></span>Graph up to date · 1,284 files</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 6 Settings ================= -->
+  <div class="screen" data-screen="settings">
+    <div class="settings">
+      <div class="snav" style="display:flex;flex-direction:column">
+        <button class="nav" data-sec="models" aria-current="page">Models</button>
+        <button class="nav" data-sec="mail">Mail</button>
+        <button class="nav" data-sec="calendar">Calendar</button>
+        <button class="nav" data-sec="connections">Connections</button>
+        <button class="nav" data-sec="claude">Claude Desktop</button>
+        <button class="nav" data-sec="skills">Skills</button>
+        <button class="nav" data-sec="privacy">Privacy</button>
+        <button class="nav" data-sec="general">General</button>
+        <div class="adv"><span class="switch"></span>Show advanced</div>
+      </div>
+      <div class="spane"><div class="wrap">
+
+        <section data-sec="models" class="on">
+          <h1 class="title" style="font-size:26px">Models</h1>
+          <div class="group"><h3>On this computer</h3><div class="card">
+            <div class="srow"><svg class="i"><use href="#i-chip"/></svg><div><div class="t">Ollama</div><div class="s">4 models</div></div><span class="sp"></span><span class="chip"><span class="dot"></span>Connected</span></div>
+            <div class="srow"><svg class="i"><use href="#i-chip"/></svg><div><div class="t">LM Studio</div><div class="s">Not running</div></div><span class="sp"></span><button class="btn sm">Connect</button></div>
+          </div></div>
+          <div class="group"><h3>Cloud</h3><div class="card">
+            <div class="srow"><svg class="i"><use href="#i-key"/></svg><div><div class="t">Anthropic</div><div class="s">Key saved · claude-sonnet-5-5</div></div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><svg class="i"><use href="#i-plus"/></svg><div class="t">Add a provider</div><span class="sp"></span><span class="faint" style="font-size:12.5px">OpenAI-compatible, Gemini, vLLM, llama.cpp</span></div>
+          </div></div>
+          <div class="group"><h3>Default</h3><div class="card">
+            <div class="srow"><div class="t">Chat model</div><span class="sp"></span><div class="input" style="width:220px">qwen3:14b</div></div>
+          </div></div>
+        </section>
+
+        <section data-sec="mail">
+          <h1 class="title" style="font-size:26px">Mail</h1>
+          <div class="group"><h3>Accounts</h3><div class="card">
+            <div class="srow"><span class="av">S</span><div><div class="t">sara@nordvik.example</div><div class="s">IMAP · synced 1 min ago</div></div><span class="sp"></span><button class="btn sm ghost">Edit</button></div>
+            <div class="srow"><svg class="i"><use href="#i-plus"/></svg><div><div class="t">Add an account</div><div class="s">Email and app password. Server settings are found for you.</div></div></div>
+          </div></div>
+          <div class="group"><h3>Reading</h3><div class="card">
+            <div class="srow"><div><div class="t">Show images</div><div class="s">Tracking pixels are always removed.</div></div><span class="sp"></span><span class="switch on"></span></div>
+          </div></div>
+        </section>
+
+        <section data-sec="calendar">
+          <h1 class="title" style="font-size:26px">Calendar</h1>
+          <div class="group"><h3>Calendars</h3><div class="card">
+            <div class="srow"><span class="calrow" style="padding:0"><span class="sw"></span></span><div><div class="t">Work</div><div class="s">CalDAV · caldav.nordvik.example · can edit</div></div><span class="sp"></span><button class="btn sm ghost">Edit</button></div>
+            <div class="srow"><span class="calrow" style="padding:0"><span class="sw ro"></span></span><div><div class="t">Team</div><div class="s">Calendar link · read only · updated 5 min ago</div></div><span class="sp"></span><button class="btn sm ghost">Edit</button></div>
+          </div></div>
+          <div class="group"><div class="card" style="padding:14px 16px">
+            <div style="font-weight:500;margin-bottom:8px">Add a calendar</div>
+            <div style="display:flex;gap:8px"><div class="input" style="flex:1;color:var(--ink-3)">CalDAV address or a calendar link (.ics)</div><button class="btn primary">Add</button></div>
+            <div class="faint" style="font-size:12.5px;margin-top:8px">Or keep a calendar on this computer only.</div>
+          </div></div>
+        </section>
+
+        <section data-sec="connections">
+          <h1 class="title" style="font-size:26px">Connections</h1>
+          <p class="lede">Tools and services Athena can use.</p>
+          <div class="group"><div class="card">
+            <div class="srow"><svg class="i"><use href="#i-plug"/></svg><div><div class="t">GitHub</div><div class="s">MCP server · 26 tools</div></div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><svg class="i"><use href="#i-plug"/></svg><div><div class="t">Weather API</div><div class="s">API · api.weather.example</div></div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><svg class="i"><use href="#i-plug"/></svg><div><div class="t">Postgres reports</div><div class="s">MCP server · local</div></div><span class="sp"></span><span class="switch"></span></div>
+          </div></div>
+          <div class="group"><div class="card" style="padding:14px 16px">
+            <div style="font-weight:500;margin-bottom:8px">Add a connection</div>
+            <div style="display:flex;gap:8px"><div class="input" style="flex:1;color:var(--ink-3)">Paste an MCP link, a command or an API address</div><button class="btn primary">Add</button></div>
+          </div></div>
+        </section>
+
+        <section data-sec="claude">
+          <h1 class="title" style="font-size:26px">Claude Desktop</h1>
+          <p class="lede">Let Claude Desktop build agents, workflows and apps here.</p>
+          <div class="group"><div class="card">
+            <div class="srow"><svg class="i"><use href="#i-plug"/></svg><div><div class="t">Connected to Claude Desktop</div><div class="s">Installed as a local extension</div></div><span class="sp"></span><span class="switch on"></span></div>
+          </div></div>
+          <div class="group"><h3>Claude can</h3><div class="card">
+            <div class="srow"><div class="t">Create and edit agents and workflows</div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><div class="t">Create and edit apps</div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><div><div class="t">Changes wait for your OK</div><div class="s">They show under Needs you in Agents.</div></div><span class="sp"></span><span class="switch on locked"></span></div>
+          </div></div>
+          <div class="group"><h3>Claude never sees</h3><div class="card">
+            <div class="srow lock"><svg class="i"><use href="#i-lock"/></svg>Mail</div>
+            <div class="srow lock"><svg class="i"><use href="#i-lock"/></svg>Calendar</div>
+            <div class="srow lock"><svg class="i"><use href="#i-lock"/></svg>Chats</div>
+            <div class="srow lock"><svg class="i"><use href="#i-lock"/></svg>Files in the Vault</div>
+            <div class="srow lock"><svg class="i"><use href="#i-lock"/></svg>Connections and keys</div>
+          </div></div>
+        </section>
+
+        <section data-sec="skills">
+          <h1 class="title" style="font-size:26px">Skills</h1>
+          <p class="lede">Paste a GitHub link in Settings or in chat.</p>
+          <div class="group"><div class="card" style="padding:14px 16px">
+            <div style="display:flex;gap:8px"><div class="input" style="flex:1;color:var(--ink-3)">github.com/owner/repo/tree/main/skills/...</div><button class="btn primary">Learn</button></div>
+          </div></div>
+          <div class="group"><div class="card">
+            <div class="srow"><svg class="i"><use href="#i-spark"/></svg><div><div class="t">Excel formulas</div><div class="s">Built in</div></div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><svg class="i"><use href="#i-spark"/></svg><div><div class="t">Slide decks</div><div class="s">Built in</div></div><span class="sp"></span><span class="switch on"></span></div>
+            <div class="srow"><svg class="i"><use href="#i-spark"/></svg><div><div class="t">Contract review</div><div class="s">From github.com · added Nov 20</div></div><span class="sp"></span><span class="switch on"></span></div>
+          </div></div>
+        </section>
+
+        <section data-sec="privacy">
+          <h1 class="title" style="font-size:26px">Privacy</h1>
+          <div class="group"><h3>Permissions</h3><div class="card">
+            <div class="srow"><div><div class="t">Auto</div><div class="s">Athena works without asking. It still asks before it sends mail, deletes files, or spends money.</div></div><span class="sp"></span><span class="switch on"></span></div>
+          </div></div>
+          <div class="group"><h3>What left this computer today</h3><div class="card">
+            <table class="t log">
+              <thead><tr><th>Time</th><th>To</th><th>Why</th><th class="num">Sent</th><th>Result</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">09:41</td><td>api.anthropic.com</td><td>Chat</td><td class="num">12 KB</td><td class="ok">Allowed</td></tr>
+                <tr><td class="mono">09:40</td><td>localhost:8888</td><td>Web search</td><td class="num">1 KB</td><td class="ok">Allowed</td></tr>
+                <tr><td class="mono">09:12</td><td>imap.nordvik.example</td><td>Mail sync</td><td class="num">2 KB</td><td class="ok">Allowed</td></tr>
+                <tr><td class="mono">08:55</td><td>stats.unknown.example</td><td>Agent: Contract checker</td><td class="num">0 KB</td><td class="blocked">Blocked</td></tr>
+              </tbody>
+            </table>
+          </div></div>
+          <div class="group"><div class="card">
+            <div class="srow"><div><div class="t">Only allow places I turned on</div><div class="s">Everything else is blocked and listed here.</div></div><span class="sp"></span><span class="switch"></span></div>
+          </div></div>
+        </section>
+
+        <section data-sec="general">
+          <h1 class="title" style="font-size:26px">General</h1>
+          <div class="group"><div class="card">
+            <div class="srow"><div class="t">Vault folder</div><span class="sp"></span><span class="faint">Documents/Work notes</span><button class="btn sm">Change</button></div>
+            <div class="srow"><div class="t">Appearance</div><span class="sp"></span><div class="seg"><button aria-pressed="false">Light</button><button aria-pressed="false">Dark</button><button aria-pressed="true">System</button></div></div>
+            <div class="srow"><div class="t">Web search</div><span class="sp"></span><span class="faint">SearXNG on this computer</span></div>
+          </div></div>
+        </section>
+
+      </div></div>
+    </div>
+  </div>
+  </main>
+</div>
+
+<!-- Icons: one stroke weight, drawn for this file -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/><path d="M6.5 9v3.5a2 2 0 0 0 2 2h8V15"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-8h11l2.5 8v6H4z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.4.7-4 3.7 1 5.4L12 16.3 7.2 18.8l1-5.4-4-3.7 5.4-.7z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M20 4 3 11l7 2 2 7z"/><path d="m10 13 10-9"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 8a8 8 0 1 0 1 6M20 4v4h-4"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></symbol>
+  <symbol id="i-agent" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01" stroke-width="2.4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 6.5a3 3 0 0 1 0 5.5M17.5 14.5a5 5 0 0 1 3 4.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<script>
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const navMap = { chat: 'chat', mail: 'mail', agents: 'agents', apps: 'apps', vault: 'vault', settings: 'settings' };
+function go(name, sec) {
+  $$('.screen').forEach(s => s.classList.toggle('on', s.dataset.screen === name));
+  $$('.mock [data-go]').forEach(b => b.setAttribute('aria-pressed', b.dataset.go === name));
+  $$('.side .nav').forEach(b => { if (b.dataset.go === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelector('.app').classList.toggle('bare', name === 'welcome');
+  if (sec) showSec(sec);
+}
+function showSec(sec) {
+  $$('.snav [data-sec]').forEach(b => { if (b.dataset.sec === sec) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  $$('.spane section').forEach(s => s.classList.toggle('on', s.dataset.sec === sec));
+}
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go, g.dataset.sec);
+  const s = e.target.closest('.snav [data-sec]'); if (s) showSec(s.dataset.sec);
+  const a = e.target.closest('[data-ag]');
+  if (a) { $$('[data-ag]').forEach(b => b.setAttribute('aria-pressed', b === a)); $$('[data-agview]').forEach(v => v.hidden = v.dataset.agview !== a.dataset.ag); }
+  const sw = e.target.closest('.switch:not(.locked)'); if (sw) sw.classList.toggle('on');
+});
+document.getElementById('theme').onclick = e => {
+  const d = document.documentElement, dark = d.dataset.theme === 'light';
+  d.dataset.theme = dark ? 'dark' : 'light'; e.target.textContent = dark ? 'Light' : 'Dark';
+};
+const start = new URLSearchParams(location.search);
+if (start.get('theme')) { document.documentElement.dataset.theme = start.get('theme'); document.getElementById('theme').textContent = start.get('theme') === 'dark' ? 'Light' : 'Dark'; }
+if (start.get('still')) document.documentElement.classList.add('still');
+go(start.get('s') || 'chat', start.get('sec'));
+</script>
+</body>
+</html>

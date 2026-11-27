@@ -1,1 +1,103 @@
-# AthenaLite
+<p align="center"><img src="docs/mockups/assets/icon-light.png" width="96" alt="Athena Lite"></p>
+
+# Athena Lite
+
+An AI workspace for office work that runs on your own computer. Free and open source.
+
+Chat with a local or cloud model, keep your files in an Obsidian vault, read your mail, keep your
+calendar, and let agents and workflows do the repeat work. Every request that leaves your computer
+is listed in Settings, Privacy.
+
+> **Status:** in development. Nothing is released yet. See the [plan](docs/PLAN.md) and the
+> [mockups](docs/mockups/index.html).
+
+## What's inside
+
+- **Chat.** Ask questions, attach files or folders, search the web. Answers come with tables,
+  charts and files you can open. Reads and writes Word, Excel, PowerPoint, PDF, CSV, markdown and
+  code.
+- **Mail.** A normal inbox for any IMAP account.
+- **Calendar.** Your CalDAV calendars, calendar links and a local calendar. Make a meeting note in
+  one click.
+- **Agents.** Agents and workflows that run on a schedule or when you ask. You see what each one is
+  doing and can stop it at any time.
+- **Apps.** Build your own pages by describing them: a dashboard, a task list, a tracker, notes.
+  Their data stays in your vault.
+- **Vault.** Your Obsidian folder. Athena maps it with [Graphify](https://github.com/Graphify-Labs/graphify)
+  so the AI can find related files. Open any note in Obsidian with one click.
+- **Settings.** Models, mail, calendar, connections (MCP servers and APIs), skills, Claude Desktop
+  and privacy.
+
+Athena works without asking for permission. It always asks before it sends mail or invites,
+deletes files, installs software, or spends money.
+
+## Install
+
+Download the installer for your computer from
+[Releases](https://github.com/twrds/AthenaLite/releases):
+
+| System | File |
+|---|---|
+| macOS (Apple silicon) | `Athena-Lite_x.y.z_aarch64.dmg` |
+| Windows 10 and 11 | `Athena-Lite_x.y.z_x64-setup.exe` |
+| Linux | `.AppImage`, `.deb` or `.rpm` |
+
+Open it and follow the two first-run steps: pick your vault and pick a model.
+
+### A model
+
+Athena needs one model. Either:
+
+- Install [Ollama](https://ollama.com), then run `ollama pull qwen3:14b` (or a smaller model if
+  your computer has less than 16 GB of memory). Athena finds it on its own.
+- Or paste an API key from a cloud provider in Settings, Models.
+
+### Optional
+
+- [Obsidian](https://obsidian.md) to edit notes in the vault. Athena works without it.
+- [Docker](https://www.docker.com) or [Colima](https://github.com/abiosoft/colima) to run code in a
+  container. Without it, code runs in a contained Python environment.
+- [SearXNG](https://docs.searxng.org) for private web search. Without it, Athena uses DuckDuckGo.
+
+### Mail and calendar accounts
+
+Use your email address and an app password. Gmail needs 2-step verification turned on to make an
+app password. Outlook.com and most Microsoft 365 mailboxes do not allow app passwords, so they
+cannot be added yet. Google and Outlook calendars can be added read-only with their calendar link.
+
+## Use it from Claude Desktop
+
+Settings, Claude Desktop, **Install in Claude Desktop**. Claude can then create and edit your
+agents, workflows and apps. It cannot see your mail, calendar, chats, vault files or keys, and its
+changes wait for your OK.
+
+## Run from source
+
+Needs Python 3.11 or newer.
+
+```bash
+git clone https://github.com/twrds/AthenaLite.git
+cd AthenaLite
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+Then open http://127.0.0.1:7300.
+
+Tests:
+
+```bash
+python -m pytest
+for f in tests/*.test.mjs; do node "$f" || echo "FAIL $f"; done
+```
+
+## Privacy
+
+- No telemetry, analytics or remote fonts.
+- Every outbound request goes through one guard and is logged in Settings, Privacy.
+- Keys are encrypted on disk.
+
+## Licence
+
+Apache-2.0. Third-party licences are listed in `THIRD-PARTY-NOTICES.md`.
