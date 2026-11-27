@@ -67,6 +67,23 @@ def publish(topic: str, payload: dict[str, Any] | None = None) -> int:
     return seq
 
 
+def close_all() -> None:
+    """End every open stream, so the server can stop without waiting on them.
+    The page reconnects to whatever server answers next."""
+    with _lock:
+        targets = list(_subscribers)
+    loop = _loop
+    if not targets or loop is None or loop.is_closed():
+        return
+
+    def end() -> None:
+        for target in targets:
+            with contextlib.suppress(asyncio.QueueFull):
+                target.put_nowait(None)
+
+    loop.call_soon_threadsafe(end)
+
+
 def _replay(after: int) -> list[str]:
     with _lock:
         return [frame for seq, frame in _ring if seq > after]
@@ -88,6 +105,8 @@ async def subscribe(*, last_id: int = 0) -> AsyncIterator[str]:
             except TimeoutError:
                 yield ": keepalive\n\n"
                 continue
+            if frame is None:  # the server is stopping
+                return
             yield frame
     finally:
         with _lock:

@@ -309,8 +309,29 @@ def restrict(items: Any, field: str, op: str, ms: int) -> Any | None:
     return None
 
 
+def _text(value: Any) -> str:
+    """Text from Outlook, safe to write out. Outlook can hold half of an emoji
+    (a lone UTF-16 surrogate), which no encoder accepts; it becomes the
+    unknown-character mark, and whole pairs stay as they are."""
+    text = str(value or "")
+    if any("\ud800" <= ch <= "\udfff" for ch in text):
+        text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text
+
+
 def _clean_header(value: Any) -> str:
-    return " ".join(str(value or "").split())
+    return " ".join(_text(value).split())
+
+
+def _address(name: str, address: str) -> str:
+    """One address for a header. `formataddr` refuses letters like å in the
+    address itself, which work mail has; the message is built in UTF-8 mode,
+    so those are written as they are."""
+    try:
+        return formataddr((name, address))
+    except UnicodeEncodeError:
+        name = name.replace("\\", "").replace('"', "")
+        return f'"{name}" <{address}>' if name else f"<{address}>"
 
 
 def _safe_name(name: str) -> str:
@@ -367,7 +388,7 @@ def recipients_of(item: Any) -> dict[int, list[tuple[str, str]]]:
 
 
 def _address_line(people: list[tuple[str, str]]) -> str:
-    return ", ".join(formataddr((name, address)) if address else name for name, address in people if address or name)
+    return ", ".join(_address(name, address) if address else name for name, address in people if address or name)
 
 
 def threading_headers(item: Any) -> dict[str, str]:
@@ -431,8 +452,9 @@ def build_message(item: Any, *, with_files: bool, folder: Path) -> tuple[bytes, 
     given here)."""
     name, address = sender_of(item)
     people = recipients_of(item)
-    message = EmailMessage()
-    message["From"] = formataddr((name, address)) if address else (name or "unknown")
+    # UTF-8 mode: the app's own parser reads it, and addresses may hold any letter.
+    message = EmailMessage(policy=email.policy.SMTPUTF8)
+    message["From"] = _address(name, address) if address else (name or "unknown")
     if people.get(OL_TO):
         message["To"] = _address_line(people[OL_TO])
     if people.get(OL_CC):
@@ -446,8 +468,8 @@ def build_message(item: Any, *, with_files: bool, folder: Path) -> tuple[bytes, 
 
     html = ""
     if int(attr(item, "BodyFormat", 2) or 2) != OL_FORMAT_PLAIN:
-        html = str(attr(item, "HTMLBody", "") or "")
-    text = str(attr(item, "Body", "") or "")
+        html = _text(attr(item, "HTMLBody", ""))
+    text = _text(attr(item, "Body", ""))
     message.set_content(text.replace("\r\n", "\n") or " ")
     if html.strip():
         message.add_alternative(html, subtype="html")
@@ -466,7 +488,7 @@ def build_message(item: Any, *, with_files: bool, folder: Path) -> tuple[bytes, 
         total += len(data)
         maintype, _, subtype = entry["mime"].partition("/")
         html_part.add_related(data, maintype=maintype, subtype=subtype or "octet-stream", cid=f"<{entry['cid']}>",
-                              filename=entry["name"], disposition="inline")
+                              filename=_text(entry["name"]), disposition="inline")
     sizes: list[int] = []
     for entry in parts:
         if entry["inline"] and html_part is not None:
@@ -478,7 +500,7 @@ def build_message(item: Any, *, with_files: bool, folder: Path) -> tuple[bytes, 
                 data = b""
         maintype, _, subtype = entry["mime"].partition("/")
         message.add_attachment(data, maintype=maintype or "application", subtype=subtype or "octet-stream",
-                               filename=entry["name"])
+                               filename=_text(entry["name"]))
         sizes.append(len(data) if data else max(0, entry["size"]))
     return message.as_bytes(), sizes
 
@@ -795,7 +817,7 @@ class OutlookBridge:
                 try:
                     raw, sizes = build_message(item, with_files=with_files, folder=temp)
                 except Exception as exc:  # noqa: BLE001  one odd item must not cost the others
-                    log.info("an Outlook item could not be read: %s", type(exc).__name__)
+                    log.warning("an Outlook item could not be read: %s: %s", type(exc).__name__, str(exc)[:200])
                     continue
                 out[entry_id] = {"raw": raw, "sizes": sizes, **brief(item)}
         finally:

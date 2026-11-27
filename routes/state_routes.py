@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from core import config, netlog
 from core.database import get_db, get_pref
 from routes.prefs_routes import public_prefs
-from src import firstrun
+from src import firstrun, updates
 
 router = APIRouter(tags=["state"])
 
@@ -30,4 +30,5 @@ def state(db: Session = Depends(get_db)) -> dict[str, Any]:
         "vault": firstrun.vault_info(get_pref(db, "vaultPath")),
         "model": firstrun.model_info(db),
         "egress": netlog.summary(db),
+        "update": updates.summary(),
     }

@@ -14,6 +14,7 @@ import asyncio
 import logging
 import os
 import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -65,7 +66,7 @@ def _startup() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
-    from src import live, vaultservice
+    from src import live, updates, vaultservice
 
     _startup()
     live.attach(asyncio.get_running_loop())
@@ -75,9 +76,12 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
         from src import mailwork
 
         await mailwork.start_worker()
+    update_task = asyncio.create_task(updates.loop()) if os.environ.get("ATHENA_LITE_UPDATE_CHECK", "1") != "0" else None
     try:
         yield
     finally:
+        if update_task is not None:
+            update_task.cancel()
         if mail_worker:
             from src import mailwork
 
@@ -133,6 +137,19 @@ def _open_when_ready(url: str, port: int) -> None:
     threading.Thread(target=wait, daemon=True).start()
 
 
+#: Seconds open requests get to finish when the server stops. The page's live
+#: stream never finishes by itself, so without a limit the server would stop
+#: listening but never exit: Ctrl+C would hang and an update would not restart.
+SHUTDOWN_GRACE = 3
+
+
+def server_config(port: int) -> Any:
+    import uvicorn
+
+    return uvicorn.Config(create_app(), host=config.HOST, port=port, log_level="warning", reload=False,
+                          timeout_graceful_shutdown=SHUTDOWN_GRACE)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Athena Lite")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
@@ -151,7 +168,26 @@ def main() -> None:
     print(f"Data: {config.settings.data_dir}")
     if not args.no_open:
         _open_when_ready(url, port)
-    uvicorn.run(create_app(), host=config.HOST, port=port, log_level="warning", reload=False)
+    from src import live, updates
+
+    class Server(uvicorn.Server):
+        """Ends the page's live stream first, so stopping (Ctrl+C, or a restart
+        after an update) does not wait on it."""
+
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            live.close_all()
+            super().handle_exit(sig, frame)
+
+    server = Server(server_config(port))
+
+    def stop() -> None:
+        live.close_all()
+        server.should_exit = True
+
+    updates.on_exit(stop)
+    server.run()
+    # 75 or 76 after an update: the launcher starts the app again.
+    sys.exit(updates.exit_code())
 
 
 if __name__ == "__main__":

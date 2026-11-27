@@ -15,7 +15,13 @@ let testFails = false;
 let outlookStatus = { available: false, reason: "Outlook on this PC needs Windows and classic Outlook.", stores: [] };
 let servers = [{ id: "e1", label: "Box", provider: "openai-compatible", baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: true, keyHint: "wxyz" }];
 
+let updateData = { status: "unknown", behind: 0, commits: [], checkedAt: null, error: null, busy: null, message: null, local: { git: false }, blocked: null, launcher: false };
+let applyAnswer = null;
+
 const routes = {
+  "GET /api/updates": () => updateData,
+  "POST /api/updates/check": () => { updateData = { ...updateData, checkedAt: NOW, status: updateData.status === "unknown" ? "current" : updateData.status }; return updateData; },
+  "POST /api/updates/apply": () => applyAnswer(),
   "GET /api/state": () => state,
   "GET /api/egress/summary": () => state.egress,
   "GET /api/egress/log": () => ({ entries, ...state.egress }),
@@ -317,6 +323,66 @@ await test("a missing Vault folder is pointed out", async () => {
   await goTo("#/settings/models");
   await goTo("#/settings/general");
   assert.match(text(pane().querySelector(".error")), /This folder is missing/);
+});
+
+await test("Updates: the version, what is new, and the Update button", async () => {
+  updateData = {
+    status: "available", behind: 7, checkedAt: NOW, error: null, busy: null, message: null, blocked: null, launcher: true,
+    commits: ["Mail: folders nest", "Outlook: odd text arrives", "Updates: one click", "Docs: Windows steps", "Tests: more", "Six"].map((title, i) => ({ sha: `abc000${i}`, title })),
+    local: { git: true, branch: "main", short: "5b9f5d5", dateMs: new Date(2026, 10, 27, 12).getTime(), repo: "twrds/AthenaLite" },
+  };
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  await settle(40);
+  const group = () => byText(".spane .group h3", "Updates").closest(".group");
+  assert.equal(text(group().querySelector(".update-version")), "main · 5b9f5d5 · Nov 27, 2026");
+  assert.equal(text(group().querySelector(".update-state")), "7 updates available.");
+  assert.deepEqual([...group().querySelectorAll(".update-list li")].map(text),
+    ["Mail: folders nest", "Outlook: odd text arrives", "Updates: one click", "Docs: Windows steps", "Tests: more", "and 2 more"]);
+  applyAnswer = () => ({ ...updateData, status: "current", behind: 0, commits: [], busy: "restarting", restarting: true });
+  click(byText(".spane .group button", "Update"));
+  await settle(40);
+  assert.ok(calls.some((c) => c.path === "/api/updates/apply" && c.method === "POST"));
+  assert.equal(text(group().querySelector(".update-state")), "Restarting with the new version...");
+  assert.equal(byText(".spane .group button", "Updating...").disabled, true);
+  await goTo("#/settings/models");
+});
+
+await test("Updates: hand changes block it, and without the launcher it says to start again", async () => {
+  updateData = { ...updateData, status: "available", behind: 1, busy: null, commits: [{ sha: "a", title: "Mail: folders nest" }],
+    blocked: "Files here were changed by hand (app.py). Updating would overwrite them." };
+  await goTo("#/settings/general");
+  await settle(40);
+  const group = () => byText(".spane .group h3", "Updates").closest(".group");
+  assert.equal(text(group().querySelector(".update-state")), "1 update available.");
+  assert.equal(byText(".spane .group button", "Update").disabled, true);
+  assert.match(text(group().querySelector(".error")), /changed by hand \(app\.py\)/);
+  updateData = { ...updateData, blocked: null, launcher: false };
+  applyAnswer = () => ({ ...updateData, status: "current", behind: 0, commits: [], busy: null, restarting: false,
+    message: "Updated. Close Athena Lite and start it again." });
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  await settle(40);
+  click(byText(".spane .group button", "Update"));
+  await settle(40);
+  assert.equal(text(group().querySelector(".update-message")), "Updated. Close Athena Lite and start it again.");
+  assert.match(text(group().querySelector(".update-state")), /^Up to date\./);
+});
+
+await test("Updates: check now, and the daily check can be turned off", async () => {
+  updateData = { ...updateData, status: "unknown", checkedAt: null, message: null };
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  await settle(40);
+  const group = () => byText(".spane .group h3", "Updates").closest(".group");
+  assert.equal(text(group().querySelector(".update-state")), "Not checked yet.");
+  click(byText(".spane .group button", "Check now"));
+  await settle(40);
+  assert.match(text(group().querySelector(".update-state")), /^Up to date\. Checked today at /);
+  assert.match(text(group()), /Asks GitHub once a day\. Each check is listed in Privacy\./);
+  click(group().querySelector('[aria-label="Check for updates"]'));
+  await settle();
+  assert.deepEqual(patches().at(-1), { updateCheck: false });
 });
 
 done();

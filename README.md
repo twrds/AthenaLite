@@ -77,9 +77,9 @@ If your work mail is Microsoft 365 and IMAP is switched off, Athena can read and
 classic Outlook on the same PC. No password and no extra sign-in: it uses the Outlook that is
 already signed in.
 
-1. Install from source on Windows (see [Run from source](#run-from-source)). `pip install -r
-   requirements.txt` adds pywin32, which Athena uses to talk to Outlook.
-2. With Outlook open, run `python -m src.outlookbridge check` in the AthenaLite folder. It shows
+1. Install from source on Windows (see [On Windows](#on-windows)). Installing the requirements
+   adds pywin32, which Athena uses to talk to Outlook.
+2. With Outlook open, run `.\venv\Scripts\python -m src.outlookbridge check` in the AthenaLite folder. It shows
    whether Outlook answers, your mailboxes, the newest mail in your Inbox, and whether Outlook
    understands the date filter used for quick syncs on your Windows date format. It changes nothing.
 3. Start Athena, then Settings, Mail, **Add an account**, **Outlook on this PC**, and pick your
@@ -87,7 +87,8 @@ already signed in.
 
 Classic Outlook must be running. The new Outlook for Windows and Outlook for Mac cannot be used
 this way. On first use Outlook may ask whether to allow a program to access your mail; that
-question comes from Outlook.
+question comes from Outlook. Do not start Athena Lite from a window opened as administrator:
+Windows then keeps it from reaching Outlook.
 
 ## Use it from Claude Desktop
 
@@ -111,12 +112,37 @@ The app opens in your browser at http://127.0.0.1:7300. `python app.py --no-open
 without opening a browser. Your data is kept in the per-user app data folder (on macOS,
 `~/Library/Application Support/Athena Lite`).
 
+### On Windows
+
+Install [Git](https://git-scm.com/download/win) and Python 3.13 from python.org. On a Windows
+on ARM PC, pick the x64 Python: some packages have no ready-made ARM build. Then, in a
+PowerShell window that is **not** run as administrator:
+
+```powershell
+cd $HOME; git clone https://github.com/twrds/AthenaLite.git
+cd $HOME\AthenaLite; py -3.13 -m venv venv
+.\venv\Scripts\python -m pip install -r requirements.txt
+```
+
+Start it by double-clicking **Athena Lite.cmd** in the AthenaLite folder, and keep its window
+open while you use the app. If `py` is not found, use the full path to python.exe instead.
+
+### Updates
+
+Settings, General, Updates shows the version you run and whether GitHub has newer code. With
+**Update**, Athena Lite downloads it with Git and restarts; started from `Athena Lite.cmd`, it
+also installs new packages first. It refuses when files in the folder were changed by hand. The
+check asks GitHub once a day and can be turned off there. Started with `python app.py`, it
+updates and then asks you to start it again.
+
 To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Privacy
 
 - No telemetry, analytics or remote fonts.
 - Every outbound request goes through one guard and is logged in Settings, Privacy.
+- Once a day Athena Lite asks GitHub whether there is newer code. Turn it off in Settings,
+  General. New packages after an update come from pypi.org.
 - Keys are encrypted on disk.
 
 ## Licence

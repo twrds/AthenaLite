@@ -38,6 +38,12 @@ chat can be tried without a real model; its docstring lists the words that trigg
 account type can be tried on a Mac or Linux. The file is loaded by path, and only when the variable
 is set. `ATHENA_LITE_FAKE_OUTLOOK=1 python -m src.outlookbridge check` shows what the bridge sees.
 
+Updates (`src/updates.py`): the app asks GitHub's compare API once a day and pulls with
+`git pull --ff-only` behind the egress proxy. After an update it exits with 75 (or 76 when
+requirements.txt changed) and `Athena Lite.cmd` installs packages and starts it again. Keep the
+launcher's codes and `updates.RESTART*` in step (a test checks). `ATHENA_LITE_UPDATE_CHECK=0` turns
+the daily check off; the tests set it.
+
 For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
 `ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
 

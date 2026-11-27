@@ -19,7 +19,7 @@ import { errorLine, toast } from "../ui.js";
 import { createComposer } from "./mailparts/compose.js";
 import { micon } from "./mailparts/icons.js";
 import {
-  SPECIAL, ago, foldersOf, fullTime, initials, listTime, otherFolders, previewText, roleFolder, senderName, size,
+  SPECIAL, ago, folderTree, foldersOf, fullTime, initials, listTime, previewText, roleFolder, senderName, size, specialPaths,
 } from "./mailparts/util.js";
 
 export function mailHash(id) {
@@ -27,6 +27,24 @@ export function mailHash(id) {
 }
 
 const ACCOUNT_KEY = "athena-lite.mail.account";
+const OPEN_KEY = "athena-lite.mail.openFolders";
+
+/** Folders with subfolders start folded; the ones opened are remembered here. */
+function readOpen() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeOpen(open) {
+  try {
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...open]));
+  } catch {
+    /* only a convenience */
+  }
+}
 
 function readStored() {
   try {
@@ -583,13 +601,67 @@ export function renderMail(route) {
     return account.unread?.[folder] ?? 0;
   };
 
-  function boxRow({ box, iconName, label, count, title, onDelete }) {
-    const active = sameBox(box, st.box);
-    return h("div", { class: `mail-box-row${active ? " on" : ""}` },
+  /* -- the folder tree -- */
+
+  const openFolders = readOpen();
+
+  const nodeKey = (account, node) => `${account.id}:${node.key}`;
+
+  /** Open when opened before, or when the box on screen is inside it. */
+  function isOpen(key, children) {
+    if (openFolders.has(key)) return true;
+    const inside = (nodes) => nodes.some((n) => (n.folder && st.box.kind === "folder" && st.box.folder === n.folder.name) || inside(n.children));
+    return st.box.kind === "folder" && inside(children);
+  }
+
+  function toggleOpen(key) {
+    if (openFolders.has(key)) openFolders.delete(key);
+    else openFolders.add(key);
+    writeOpen(openFolders);
+    renderFolders();
+  }
+
+  /** Unread mail in folded subfolders, shown on the folded row. */
+  function hiddenUnread(account, nodes) {
+    return nodes.reduce((n, node) => n + (node.folder ? unreadIn(account, node.folder.name) : 0) + hiddenUnread(account, node.children), 0);
+  }
+
+  function treeRows(account, nodes, depth) {
+    return nodes.map((node) => {
+      const key = nodeKey(account, node);
+      const open = node.children.length > 0 && isOpen(key, node.children);
+      const folder = node.folder;
+      const own = folder ? unreadIn(account, folder.name) : 0;
+      const row = boxRow({
+        box: folder ? { kind: "folder", accountId: account.id, folder: folder.name } : null,
+        iconName: "folder",
+        label: node.name,
+        title: folder && folder.label !== node.name ? folder.label : null,
+        count: own + (node.children.length && !open ? hiddenUnread(account, node.children) : 0),
+        onDelete: folder ? () => deleteFolder(account, folder) : null,
+        depth,
+        twisty: node.children.length ? { open, onToggle: () => toggleOpen(key) } : null,
+      });
+      return open ? [row, treeRows(account, node.children, depth + 1)] : row;
+    });
+  }
+
+  /** One row of the folder pane. `twisty` folds the row's subfolders:
+   *  { open, onToggle }. A row with no `box` only folds. Every row keeps
+   *  the twisty's space so icons line up at each depth. */
+  function boxRow({ box, iconName, label, count, title, onDelete, depth = 0, twisty = null }) {
+    const active = box ? sameBox(box, st.box) : false;
+    const fold = twisty ? h("button", {
+      class: "mail-twisty", type: "button", "aria-expanded": String(twisty.open),
+      "aria-label": `${twisty.open ? "Hide" : "Show"} folders in ${label}`, title: twisty.open ? "Hide subfolders" : "Show subfolders",
+      onclick: twisty.onToggle,
+    }, micon(twisty.open ? "down" : "chevron", { size: 12 })) : h("span", { class: "mail-twisty", "aria-hidden": "true" });
+    return h("div", { class: `mail-box-row${active ? " on" : ""}`, style: depth ? `--depth: ${depth}` : null },
+      fold,
       h("button", {
         class: "mail-box", type: "button", "aria-current": active ? "page" : null, title: title || null,
-        dataset: { box: box.kind === "special" ? box.id : `${box.accountId}:${box.folder}` },
-        onclick: () => pickBox(box),
+        dataset: box ? { box: box.kind === "special" ? box.id : `${box.accountId}:${box.folder}` } : null,
+        onclick: box ? () => pickBox(box) : twisty?.onToggle,
       }, micon(iconName), h("span", { class: "mail-box-name", text: label }), count ? h("span", { class: "n", text: count.toLocaleString("en-US") }) : null),
       onDelete ? h("button", { class: "icon-btn mail-box-del", type: "button", "aria-label": `Delete folder ${label}`, title: `Delete folder ${label}`, onclick: onDelete }, micon("trash", { size: 14 })) : null);
   }
@@ -643,19 +715,16 @@ export function renderMail(route) {
       inbox: list.reduce((n, a) => n + unreadIn(a, "INBOX"), 0),
       drafts: st.drafts.length,
     };
+    // One account shown: subfolders of Inbox, Sent and the like sit under
+    // those boxes, as in Outlook. Several: under each account's own copy.
+    const single = list.length === 1 ? list[0] : null;
+    const trees = new Map(list.map((account) => [account.id, folderTree(account, account === single ? specialPaths(account) : {})]));
     const groups = list.map((account) => {
-      const rest = otherFolders(account);
+      const { roots } = trees.get(account.id);
       const head = h("div", { class: "mail-group-head" },
         h("h6", { text: list.length > 1 ? account.name || account.address : "Folders" }),
         h("button", { class: "icon-btn", type: "button", "aria-label": `New folder in ${account.name}`, title: "New folder", onclick: () => addFolder(account) }, micon("plus", { size: 14 })));
-      return h("div", { class: "mail-group" }, head, rest.map((folder) => boxRow({
-        box: { kind: "folder", accountId: account.id, folder: folder.name },
-        iconName: "folder",
-        label: folder.label,
-        title: folder.label === folder.name ? null : folder.name,
-        count: unreadIn(account, folder.name),
-        onDelete: () => deleteFolder(account, folder),
-      })));
+      return h("div", { class: "mail-group" }, head, treeRows(account, roots, 0));
     });
     mount(foldersPane,
       h("button", {
@@ -664,9 +733,17 @@ export function renderMail(route) {
         onclick: () => write("new"),
       }, micon("pen"), "Write"),
       accountSwitcher(),
-      h("nav", { class: "mail-boxes", "aria-label": "Mailboxes" }, specials.map((s) => boxRow({
-        box: { kind: "special", id: s.id }, iconName: s.icon, label: s.label, count: counts[s.id] ?? 0,
-      }))),
+      h("nav", { class: "mail-boxes", "aria-label": "Mailboxes" }, specials.map((s) => {
+        const children = single ? trees.get(single.id).under[s.id] ?? [] : [];
+        const key = `${single?.id}:${s.id}`;
+        const open = children.length > 0 && isOpen(key, children);
+        const row = boxRow({
+          box: { kind: "special", id: s.id }, iconName: s.icon, label: s.label,
+          count: (counts[s.id] ?? 0) + (children.length && !open ? hiddenUnread(single, children) : 0),
+          twisty: children.length ? { open, onToggle: () => toggleOpen(key) } : null,
+        });
+        return open ? [row, treeRows(single, children, 1)] : row;
+      })),
       groups,
       syncFoot());
     renderSyncState();

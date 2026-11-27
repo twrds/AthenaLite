@@ -53,6 +53,71 @@ export function otherFolders(account) {
     .map((f) => (f.name === drafts ? { ...f, label: `${f.label} on server` } : f));
 }
 
+/** A folder's path parts from its label ("Reports/Sales"), with a leading
+ *  INBOX read as Inbox so IMAP and Outlook nest the same way. */
+export function folderPath(folder) {
+  const parts = String(folder.label || folder.name).split("/").map((p) => p.trim()).filter(Boolean);
+  if (parts.length && parts[0].toUpperCase() === "INBOX") parts[0] = "Inbox";
+  return parts.join("/");
+}
+
+/** The folders after the special ones as a tree: each subfolder under its
+ *  parent, siblings in the server's order. A parent that is not listed itself
+ *  (a special folder, or one that holds no mail) is still a node, so nothing
+ *  floats loose. `tops` maps the path of a special folder to the special box
+ *  that shows it; children of those go to `under[box id]` instead, so they
+ *  can sit under that box. Nodes: { key, name, folder, children }, where
+ *  `folder` is null for a parent that cannot be opened. */
+export function folderTree(account, tops = {}) {
+  const listed = foldersOf(account);
+  const all = new Map(listed.map((f) => [folderPath(f), f]));
+  const pathOf = new Map(listed.map((f) => [f.name, folderPath(f)]));
+  const nameOf = (key, folder) => (folder ? String(folder.label).split("/").pop().trim() : "") || key.split("/").pop();
+  const nodes = new Map();
+  const roots = [];
+  const under = {};
+  const nodeFor = (key, folder) => {
+    if (nodes.has(key)) {
+      const known = nodes.get(key);
+      if (folder && !known.folder) Object.assign(known, { folder, name: nameOf(key, folder) });
+      return known;
+    }
+    const node = { key, name: nameOf(key, folder), folder, children: [] };
+    nodes.set(key, node);
+    const cut = key.lastIndexOf("/");
+    if (cut < 0) {
+      roots.push(node);
+    } else {
+      const parentKey = key.slice(0, cut);
+      if (tops[parentKey]) {
+        (under[tops[parentKey]] ??= []).push(node);
+      } else {
+        const parent = all.get(parentKey);
+        nodeFor(parentKey, parent && parent.selectable !== false ? parent : null).children.push(node);
+      }
+    }
+    return node;
+  };
+  for (const folder of otherFolders(account)) {
+    const key = pathOf.get(folder.name) ?? folderPath(folder);
+    if (key && !tops[key]) nodeFor(key, folder);
+  }
+  return { roots, under };
+}
+
+/** The special boxes whose folder on this account can hold subfolders,
+ *  as { folder path: box id }, for `folderTree`. */
+export function specialPaths(account) {
+  const out = { Inbox: "inbox" };
+  const all = foldersOf(account);
+  for (const role of ["sent", "archive", "trash", "flagged"]) {
+    const name = roleFolder(account, role);
+    const folder = name && all.find((f) => f.name === name);
+    if (folder) out[folderPath(folder)] = role === "flagged" ? "starred" : role;
+  }
+  return out;
+}
+
 /** "09:42", "Yesterday", "Tue", "Nov 21", "Nov 21, 2025". */
 export function listTime(ms, now = Date.now()) {
   if (!ms) return "";

@@ -680,4 +680,88 @@ await test("an account that cannot send has Reply turned off", async () => {
   assert.equal(folders().querySelector(".mail-group-head h6").textContent, "Folders");
 });
 
+await test("subfolders sit under their parent, folded until opened, and the choice is kept", async () => {
+  const outlook = structuredClone(WORK);
+  outlook.folders = [
+    { name: "INBOX", label: "Inbox", role: "inbox", depth: 0, selectable: true },
+    { name: "INBOX/Projects", label: "Inbox/Projects", role: "", depth: 1, selectable: true },
+    { name: "Sent", label: "Sent", role: "sent", depth: 0, selectable: true },
+    { name: "Sent/2024", label: "Sent/2024", role: "", depth: 1, selectable: true },
+    { name: "Reports", label: "Reports", role: "", depth: 0, selectable: true },
+    { name: "Reports-old", label: "Reports-old", role: "", depth: 0, selectable: true },
+    { name: "Reports/Sales", label: "Reports/Sales", role: "", depth: 1, selectable: true },
+    { name: "Reports/Sales/2026", label: "Reports/Sales/2026", role: "", depth: 2, selectable: true },
+    { name: "Reports/HR", label: "Reports/HR", role: "", depth: 1, selectable: true },
+    { name: "Clients/Fabrikam", label: "Clients/Fabrikam", role: "", depth: 1, selectable: true },
+  ];
+  outlook.special = { sent: "Sent" };
+  outlook.unread = { "Reports/Sales": 3, "Reports/Sales/2026": 1, "INBOX/Projects": 2 };
+  accounts = [outlook];
+  localStorage.removeItem("athena-lite.mail.openFolders");
+  sources[0].emit("mail", { changed: "accounts" }, "40");
+  await tick(500);
+  const group = () => folders().querySelector(".mail-group");
+  const names = () => [...group().querySelectorAll(".mail-box-name")].map(text);
+  assert.deepEqual(names(), ["Reports", "Reports-old", "Clients"], "only the top level, a look-alike name is not a child");
+  const reports = group().querySelector('[data-box="a1:Reports"]').closest(".mail-box-row");
+  assert.equal(text(reports.querySelector(".n")), "4", "a folded folder shows the unread mail inside it");
+  assert.equal(group().querySelector('[data-box="a1:Clients"]'), null, "a parent with no mail of its own only folds");
+  const twisty = reports.querySelector(".mail-twisty");
+  assert.equal(twisty.getAttribute("aria-expanded"), "false");
+  assert.equal(twisty.getAttribute("aria-label"), "Show folders in Reports");
+  click(twisty);
+  await tick();
+  assert.deepEqual(names(), ["Reports", "Sales", "HR", "Reports-old", "Clients"], "children by their own name, in the server's order");
+  const sales = group().querySelector('[data-box="a1:Reports/Sales"]').closest(".mail-box-row");
+  assert.equal(sales.style.getPropertyValue("--depth").trim(), "1");
+  assert.equal(text(sales.querySelector(".n")), "4", "its own 3 and 1 folded inside");
+  assert.equal(group().querySelector('[data-box="a1:Reports/Sales"]').getAttribute("title"), "Reports/Sales");
+  assert.equal(text(group().querySelector('[data-box="a1:Reports"]').closest(".mail-box-row").querySelector(".n") ?? { textContent: "" }), "", "unfolded: only its own count");
+  assert.deepEqual(JSON.parse(localStorage.getItem("athena-lite.mail.openFolders")), ["a1:Reports"]);
+  // One account: subfolders of Inbox and Sent sit under those boxes.
+  const boxes = () => folders().querySelector(".mail-boxes");
+  const inboxRow = boxes().querySelector('[data-box="inbox"]').closest(".mail-box-row");
+  assert.equal(inboxRow.querySelector(".mail-twisty").getAttribute("aria-label"), "Show folders in Inbox");
+  click(inboxRow.querySelector(".mail-twisty"));
+  await tick();
+  const projects = boxes().querySelector('[data-box="a1:INBOX/Projects"]');
+  assert.equal(text(projects.querySelector(".mail-box-name")), "Projects");
+  assert.ok(boxes().querySelector('[data-box="a1:INBOX/Projects"]').closest(".mail-box-row").previousElementSibling.querySelector('[data-box="inbox"]'), "right under Inbox");
+  assert.ok(boxes().querySelector('[data-box="sent"]').closest(".mail-box-row").querySelector("button.mail-twisty"), "Sent has its own subfolder");
+  // Opening a folder inside a folded one keeps it in view; the choice survives a reload.
+  click(group().querySelector('[data-box="a1:Reports"]').closest(".mail-box-row").querySelector(".mail-twisty"));
+  await tick();
+  assert.deepEqual(names(), ["Reports", "Reports-old", "Clients"]);
+  click(group().querySelector('[data-box="a1:Reports"]').closest(".mail-box-row").querySelector(".mail-twisty"));
+  await tick();
+  click(group().querySelector('[data-box="a1:Reports/Sales"]'));
+  await tick();
+  assert.equal(group().querySelector('[data-box="a1:Reports/Sales"]').getAttribute("aria-current"), "page");
+  assert.deepEqual(JSON.parse(localStorage.getItem("athena-lite.mail.openFolders")).sort(), ["a1:Reports", "a1:inbox"]);
+});
+
+await test("with several accounts, each keeps its Inbox subfolders in its own group", async () => {
+  const outlook = structuredClone(WORK);
+  outlook.folders = [
+    { name: "INBOX", label: "Inbox", role: "inbox", depth: 0, selectable: true },
+    { name: "INBOX/Projects", label: "Inbox/Projects", role: "", depth: 1, selectable: true },
+  ];
+  accounts = [outlook, structuredClone(HOME)];
+  localStorage.setItem("athena-lite.mail.account", "");
+  sources[0].emit("mail", { changed: "accounts" }, "41");
+  await tick(500);
+  click(folders().querySelector(".mail-acct"));
+  click(byText(".mail-acct-menu .menu-item", "All accounts"));
+  await tick();
+  const work = folders().querySelector(".mail-group");
+  assert.deepEqual([...work.querySelectorAll(".mail-box-name")].map(text), ["Inbox"]);
+  assert.equal(folders().querySelector(".mail-boxes button.mail-twisty"), null, "the shared Inbox box does not fold");
+  click(work.querySelector(".mail-twisty"));
+  await tick();
+  assert.deepEqual([...folders().querySelector(".mail-group").querySelectorAll(".mail-box-name")].map(text), ["Inbox", "Projects"]);
+  accounts = [structuredClone(WORK), structuredClone(HOME)];
+  sources[0].emit("mail", { changed: "accounts" }, "42");
+  await tick(500);
+});
+
 done();

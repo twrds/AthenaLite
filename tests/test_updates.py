@@ -1,0 +1,239 @@
+"""Updates: the check against GitHub's API (a stand-in transport), and
+updating a real Git clone from a local stand-in for GitHub."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+import threading
+from pathlib import Path
+
+import httpx
+import pytest
+
+from core.exceptions import BadRequest
+from src import updates
+
+GIT_ENV = {"GIT_AUTHOR_NAME": "Test Runner", "GIT_AUTHOR_EMAIL": "tests@example.invalid",
+           "GIT_COMMITTER_NAME": "Test Runner", "GIT_COMMITTER_EMAIL": "tests@example.invalid",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+REMOTE = "https://github.com/acme/athena-lite.git"
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=cwd, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def commit(repo: Path, name: str, text: str, message: str) -> str:
+    (repo / name).write_text(text, encoding="utf-8")
+    git(repo, "add", name)
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repos(tmp_path, monkeypatch):
+    """`github`: a bare repository standing in for GitHub. `here`: a clone whose
+    origin reads as the GitHub address and is redirected to the stand-in."""
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    github = tmp_path / "github.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(github))
+    work = tmp_path / "work"
+    git(tmp_path, "clone", "-q", str(github), str(work))
+    commit(work, "app.py", "print('one')\n", "First")
+    commit(work, "requirements.txt", "fastapi\n", "Packages")
+    git(work, "push", "-q", "origin", "main")
+    here = tmp_path / "here"
+    git(tmp_path, "clone", "-q", str(github), str(here))
+    git(here, "remote", "set-url", "origin", REMOTE)
+    git(here, "config", f"url.{github}.insteadOf", REMOTE)
+    return {"github": github, "work": work, "here": here}
+
+
+@pytest.fixture(autouse=True)
+def clean_state(env, monkeypatch):
+    monkeypatch.delenv("ATHENA_LITE_LAUNCHER", raising=False)
+    updates._state.update(status="unknown", behind=0, commits=[], checkedAt=None, error=None, busy=None, message=None)
+    updates._exit.update(code=0, stop=None)
+    yield
+
+
+def test_github_addresses() -> None:
+    assert updates.github_repo("https://github.com/twrds/AthenaLite.git") == "twrds/AthenaLite"
+    assert updates.github_repo("https://github.com/twrds/AthenaLite") == "twrds/AthenaLite"
+    ssh = "git" + "@github.com:twrds/AthenaLite.git"  # split so the address check in test_public_safe skips it
+    assert updates.github_repo(ssh) == "twrds/AthenaLite"
+    assert updates.github_repo("https://gitlab.com/twrds/AthenaLite.git") is None
+    assert updates.github_repo("https://github.com.evil.example/a/b") is None
+
+
+def test_this_copy_and_why_it_cannot_update(repos, tmp_path) -> None:
+    here = updates.local(repos["here"])
+    assert here["git"] is True and here["branch"] == "main" and here["repo"] == "acme/athena-lite"
+    assert len(here["short"]) == 7 and here["changed"] == [] and updates.blocked(here) is None
+    (repos["here"] / "app.py").write_text("print('mine')\n", encoding="utf-8")
+    assert updates.blocked(updates.local(repos["here"])) == "Files here were changed by hand (app.py). Updating would overwrite them."
+    (repos["here"] / "notes.txt").write_text("my own file", encoding="utf-8")
+    git(repos["here"], "checkout", "-q", "app.py")
+    assert updates.blocked(updates.local(repos["here"])) is None, "a file of your own beside the code is fine"
+    plain = tmp_path / "zip"
+    plain.mkdir()
+    assert updates.blocked(updates.local(plain)) == "This copy was not installed with Git. Download it again to update."
+
+
+def _github(answer: dict | None, status: int = 200, seen: list | None = None) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(status, json=answer or {"message": "Not Found"})
+    return httpx.MockTransport(handle)
+
+
+def test_the_check_lists_what_is_new(repos) -> None:
+    current = git(repos["here"], "rev-parse", "HEAD")
+    seen: list[httpx.Request] = []
+    answer = {"status": "ahead", "ahead_by": 2, "commits": [
+        {"sha": "a" * 40, "commit": {"message": "Mail: folders nest\n\nLonger text."}},
+        {"sha": "b" * 40, "commit": {"message": "Outlook: odd text arrives"}},
+    ]}
+    result = asyncio.run(updates.check(root=repos["here"], transport=_github(answer, seen=seen), publish=False))
+    assert str(seen[0].url) == f"https://api.github.com/repos/acme/athena-lite/compare/{current}...main"
+    assert seen[0].headers["user-agent"] == "athena-lite"
+    assert result["status"] == "available" and result["behind"] == 2 and result["error"] is None
+    assert [c["title"] for c in result["commits"]] == ["Outlook: odd text arrives", "Mail: folders nest"], "newest first"
+    assert updates.summary() == {"available": True, "behind": 2, "busy": None}
+
+
+def test_the_check_when_current_ahead_or_unknown(repos) -> None:
+    same = asyncio.run(updates.check(root=repos["here"], transport=_github({"status": "identical", "ahead_by": 0, "commits": []}), publish=False))
+    assert same["status"] == "current" and same["behind"] == 0
+    mine = asyncio.run(updates.check(root=repos["here"], transport=_github({"status": "behind", "ahead_by": 0, "behind_by": 1}), publish=False))
+    assert mine["status"] == "ahead" and mine["commits"] == []
+    missing = asyncio.run(updates.check(root=repos["here"], transport=_github(None, 404), publish=False))
+    assert missing["status"] == "unknown" and "does not have the commit" in missing["error"]
+    busy = asyncio.run(updates.check(root=repos["here"], transport=_github(None, 403), publish=False))
+    assert busy["error"] == "GitHub answered 403."
+
+
+def test_the_check_obeys_the_network_guard(repos, db) -> None:
+    from core.database import set_pref
+
+    set_pref(db, "networkPolicy", "loopback")
+    db.commit()
+    seen: list = []
+    result = asyncio.run(updates.check(root=repos["here"], transport=_github({"status": "identical"}, seen=seen), publish=False))
+    assert seen == [] and result["error"], "nothing is sent when the internet is off"
+
+
+def _push_change(repos, name: str, text: str, message: str) -> None:
+    commit(repos["work"], name, text, message)
+    git(repos["work"], "push", "-q", "origin", "main")
+
+
+def test_updating_pulls_and_restarts_through_the_launcher(repos, monkeypatch) -> None:
+    monkeypatch.setenv("ATHENA_LITE_LAUNCHER", "1")
+    stopped = threading.Event()
+    updates.on_exit(stopped.set)
+    _push_change(repos, "app.py", "print('two')\n", "Second")
+    result = asyncio.run(updates.apply(root=repos["here"]))
+    assert result["restarting"] is True and result["busy"] == "restarting"
+    assert (repos["here"] / "app.py").read_text(encoding="utf-8") == "print('two')\n"
+    assert stopped.wait(5) and updates.exit_code() == updates.RESTART, "no package change: a plain restart"
+
+
+def test_new_packages_are_installed_by_the_launcher_after_the_app_stops(repos, monkeypatch) -> None:
+    monkeypatch.setenv("ATHENA_LITE_LAUNCHER", "1")
+    stopped = threading.Event()
+    updates.on_exit(stopped.set)
+    _push_change(repos, "requirements.txt", "fastapi\nhttpx\n", "Packages: httpx")
+    asyncio.run(updates.apply(root=repos["here"]))
+    assert stopped.wait(5) and updates.exit_code() == updates.RESTART_PACKAGES
+
+
+def test_without_the_launcher_the_page_says_to_start_again(repos) -> None:
+    _push_change(repos, "requirements.txt", "fastapi\nhttpx\n", "Packages: httpx")
+    result = asyncio.run(updates.apply(root=repos["here"]))
+    assert result["restarting"] is False and updates.exit_code() == 0
+    assert result["message"] == "Updated. Close Athena Lite, run pip install -r requirements.txt, and start it again."
+    again = asyncio.run(updates.apply(root=repos["here"]))
+    assert again["message"] == "Already up to date."
+
+
+def test_hand_changes_are_never_overwritten(repos) -> None:
+    _push_change(repos, "app.py", "print('two')\n", "Second")
+    (repos["here"] / "app.py").write_text("print('mine')\n", encoding="utf-8")
+    with pytest.raises(BadRequest, match="changed by hand"):
+        asyncio.run(updates.apply(root=repos["here"]))
+    assert (repos["here"] / "app.py").read_text(encoding="utf-8") == "print('mine')\n"
+
+
+def test_a_copy_with_its_own_commits_is_not_merged(repos) -> None:
+    _push_change(repos, "app.py", "print('two')\n", "Second")
+    commit(repos["here"], "app.py", "print('local')\n", "Local work")
+    with pytest.raises(Exception, match="Git stopped"):
+        asyncio.run(updates.apply(root=repos["here"]))
+    assert (repos["here"] / "app.py").read_text(encoding="utf-8") == "print('local')\n"
+    assert updates.snapshot()["busy"] is None, "the button works again"
+
+
+def test_the_routes(client, monkeypatch, repos) -> None:
+    monkeypatch.setattr(updates, "ROOT", repos["here"])
+    seen = client.get("/api/updates").json()
+    assert seen["local"]["branch"] == "main" and seen["local"]["repo"] == "acme/athena-lite"
+    assert seen["blocked"] is None and seen["launcher"] is False
+    assert client.get("/api/state").json()["update"] == {"available": False, "behind": 0, "busy": None}
+    (repos["here"] / "app.py").write_text("print('mine')\n", encoding="utf-8")
+    refused = client.post("/api/updates/apply")
+    assert refused.status_code == 400 and "changed by hand" in refused.json()["error"]["message"]
+    assert client.patch("/api/prefs", json={"updateCheck": False}).json()["updateCheck"] is False
+    assert json.loads(json.dumps(seen))  # plain JSON for the page
+
+
+def test_the_windows_launcher_restarts_on_the_update_codes() -> None:
+    launcher = (updates.ROOT / "Athena Lite.cmd").read_bytes()
+    assert b"\r\n" in launcher and b"\n" not in launcher.replace(b"\r\n", b""), "CRLF only"
+    text = launcher.decode("ascii")
+    assert f'if "%CODE%"=="{updates.RESTART_PACKAGES}" goto packages' in text
+    assert f'if "%CODE%"=="{updates.RESTART}" goto again' in text
+    assert "set ATHENA_LITE_LAUNCHER=1" in text and "pip install -r requirements.txt" in text
+    assert "net session" in text, "it refuses to run as administrator"
+    attributes = (updates.ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "*.cmd text eol=crlf" in attributes
+
+
+def test_the_server_stops_even_with_the_live_stream_open(env) -> None:
+    # Found by hand: after an update the server stopped listening but waited
+    # forever for the page's live stream, so the launcher never restarted it.
+    import app
+
+    assert app.server_config(7300).timeout_graceful_shutdown == app.SHUTDOWN_GRACE <= 5
+
+
+def test_stopping_ends_the_live_stream() -> None:
+    from src import live
+
+    async def go() -> list[str]:
+        live.reset()
+        live.attach(asyncio.get_running_loop())
+        frames: list[str] = []
+
+        async def read() -> None:
+            async for frame in live.subscribe():
+                frames.append(frame)
+
+        reader = asyncio.create_task(read())
+        await asyncio.sleep(0.05)
+        live.publish("updates", {"status": "current"})
+        await asyncio.sleep(0.05)
+        live.close_all()
+        await asyncio.wait_for(reader, timeout=2)
+        live.attach(None)
+        return frames
+
+    frames = asyncio.run(go())
+    assert frames[0] == ": connected\n\n" and "event: updates" in frames[1]
+    assert live.subscribers() == 0

@@ -549,3 +549,29 @@ def test_the_bridge_picks_iso_dates_on_a_swedish_outlook(monkeypatch) -> None:
         assert bridge.check()["dateForm"] == "%Y-%m-%d %H:%M"
     finally:
         bridge.close()
+
+
+def test_odd_text_and_non_english_addresses_still_arrive(bridge, store, mailbox) -> None:
+    # Python's address formatter takes only plain letters, and Outlook can hold
+    # half of an emoji; either used to skip the whole message.
+    import datetime as dt
+
+    mailbox.people["åsa.lind@företag.example"] = "Lind, Åsa"
+    item = fake_outlook.MailItem(
+        mailbox, subject="Fika \ud83d fredag \U0001F600", body="Hej Morgan \ud83d\nVi ses.",
+        html="<p>Hej Morgan \ud83d</p>", sender="åsa.lind@företag.example",
+        to=["morgan.lee@contoso.example", "jörg.ünal@företag.example"], received=dt.datetime(2026, 11, 26, 9, 0))
+    mailbox.folder("Inbox")._add(item)
+    read = bridge.read_folder(store, "INBOX", limit=50)
+    fetched = _parsed(_by_subject_start(read, "Fika"))
+    assert fetched.subject == "Fika � fredag \U0001F600", "a lone half becomes the unknown mark, a whole emoji stays"
+    assert fetched.from_name == "Lind, Åsa" and fetched.from_address == "åsa.lind@företag.example"
+    assert "jörg.ünal@företag.example" in fetched.to
+    assert fetched.body.startswith("Hej Morgan �") and "Hej Morgan �" in fetched.html
+
+
+def _by_subject_start(read, start: str) -> dict:
+    for entry in read["messages"].values():
+        if _parsed(entry).subject.startswith(start):
+            return entry
+    raise AssertionError(f"no message starting {start!r}: it was skipped")

@@ -24,6 +24,8 @@ export function renderRail(root) {
   const egressLabel = h("span", { text: egressText(store.state.boot?.egress?.today) });
   const settings = navLink({ name: "settings", label: "Settings", icon: "settings" });
   const recent = h("nav", { class: "recent-list grow", "aria-label": "Recent chats" });
+  const updateLink = h("a", { class: "update-line", href: "#/settings/general", title: "Settings, General", hidden: !store.state.boot?.update?.available },
+    icon("up"), h("span", { text: "Update available" }));
 
   const renderRecent = () => {
     const chats = store.state.chats ?? [];
@@ -51,6 +53,7 @@ export function renderRail(root) {
     }, icon("plus"), "New chat"),
     h("nav", { "aria-label": "Areas" }, AREAS.map(navLink)),
     recent,
+    updateLink,
     h("a", { class: "egress-line", href: "#/settings/privacy", title: "Settings, Privacy" }, icon("shield"), egressLabel),
     settings,
   );
@@ -66,5 +69,6 @@ export function renderRail(root) {
   const offRoute = store.on("route", (route) => { markCurrent(route); renderRecent(); });
   const offChats = store.on("chats", renderRecent);
   const offEgress = store.on("egress", (summary) => { egressLabel.textContent = egressText(summary.today); });
-  return () => { offRoute(); offEgress(); offChats(); };
+  const offUpdates = store.on("live:updates", (data) => { updateLink.hidden = data?.status !== "available"; });
+  return () => { offRoute(); offEgress(); offChats(); offUpdates(); };
 }

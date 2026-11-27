@@ -554,12 +554,143 @@ function generalSection() {
         ),
         webSearchRows(boot.prefs ?? {}, render),
         graphRows(),
-        h("div", { class: "srow" }, h("div", { class: "t", text: "Version" }), h("span", { class: "sp" }), h("span", { class: "faint mono", text: boot.version ?? "" })),
       )),
+      updates.el,
     );
   };
+  const updates = updateGroup();
   render();
-  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }), body) };
+  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }), body), dispose: updates.dispose };
+}
+
+/* ---------- Updates (in General) ---------- */
+
+/** What is running, whether GitHub has newer code, and the Update button.
+ *  After an update through the launcher the app restarts; the page waits
+ *  for it to answer with the new commit, then reloads. */
+function updateGroup() {
+  const wrap = h("div", { class: "group" });
+  let data = null;
+  let checking = false;
+  let error = "";
+  let waiting = null;
+
+  const version = () => {
+    const here = data?.local ?? {};
+    if (!here.git) return store.state.boot?.version ?? "";
+    const day = here.dateMs ? new Date(here.dateMs).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+    return [here.branch, here.short, day].filter(Boolean).join(" · ");
+  };
+
+  const state = () => {
+    if (!data) return "Loading...";
+    if (data.busy === "restarting") return "Restarting with the new version...";
+    if (data.busy === "updating") return "Updating...";
+    if (data.status === "available") return data.behind === 1 ? "1 update available." : `${data.behind} updates available.`;
+    if (data.status === "current") return data.checkedAt ? `Up to date. Checked ${dayLabel(data.checkedAt).toLowerCase()} at ${clockTime(data.checkedAt)}.` : "Up to date.";
+    if (data.status === "ahead") return "This copy is newer than GitHub.";
+    if (data.status === "diverged") return "This copy and GitHub have different changes.";
+    return "Not checked yet.";
+  };
+
+  const waitForRestart = (before) => {
+    clearInterval(waiting);
+    const started = Date.now();
+    waiting = setInterval(async () => {
+      if (Date.now() - started > 600_000) {
+        clearInterval(waiting);
+        error = "Athena Lite did not come back. Start it again from Athena Lite.cmd.";
+        data = { ...data, busy: null };
+        render();
+        return;
+      }
+      try {
+        const now = await api.get("/api/updates");
+        if (now.local?.short && now.local.short !== before) {
+          clearInterval(waiting);
+          location.reload();
+        }
+      } catch {
+        /* still restarting */
+      }
+    }, 1500);
+  };
+
+  const update = async () => {
+    const before = data?.local?.short;
+    data = { ...data, busy: "updating" };
+    error = "";
+    render();
+    try {
+      data = await api.post("/api/updates/apply");
+      if (data.restarting) waitForRestart(before);
+    } catch (e) {
+      error = e.message;
+      data = { ...data, busy: null };
+    }
+    render();
+  };
+
+  const checkNow = async () => {
+    checking = true;
+    error = "";
+    render();
+    try {
+      data = await api.post("/api/updates/check");
+    } catch (e) {
+      error = e.message;
+    }
+    checking = false;
+    render();
+  };
+
+  const render = () => {
+    const prefs = store.state.boot?.prefs ?? {};
+    const available = data?.status === "available";
+    const busy = Boolean(data?.busy);
+    const commits = data?.commits ?? [];
+    mount(wrap,
+      h("h3", { text: "Updates" }),
+      h("div", { class: "card" },
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Version" }), h("div", { class: "s mono update-version", text: version() })),
+          h("span", { class: "sp" }),
+          h("button", { class: "btn sm", type: "button", text: checking ? "Checking..." : "Check now", disabled: checking || busy || null, onclick: checkNow })),
+        h("div", { class: "srow" },
+          h("div", { class: "txt" },
+            h("div", { class: "t update-state", text: state() }),
+            available && commits.length ? h("ul", { class: "update-list" },
+              commits.slice(0, 5).map((c) => h("li", { text: c.title })),
+              commits.length > 5 || data.behind > 5 ? h("li", { class: "faint", text: `and ${data.behind - 5} more` }) : null) : null),
+          h("span", { class: "sp" }),
+          available || data?.busy ? h("button", {
+            class: "btn sm primary", type: "button", text: busy ? "Updating..." : "Update",
+            disabled: busy || Boolean(data?.blocked) || null, title: data?.blocked || null, onclick: update,
+          }) : null),
+        available && data?.blocked ? h("div", { class: "pad" }, errorLine(data.blocked)) : null,
+        data?.message ? h("div", { class: "pad s update-message", text: data.message }) : null,
+        error || data?.error ? h("div", { class: "pad" }, errorLine(error || data.error)) : null,
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Check for updates" }),
+            h("div", { class: "s", text: "Asks GitHub once a day. Each check is listed in Privacy." })),
+          h("span", { class: "sp" }),
+          switchEl({ on: prefs.updateCheck !== false, label: "Check for updates",
+            onChange: async (on) => { try { await savePrefs({ updateCheck: on }); } catch (e) { toast(e.message); } render(); } })),
+      ));
+  };
+
+  const load = async () => {
+    try {
+      data = await api.get("/api/updates");
+    } catch (e) {
+      error = e.message;
+    }
+    render();
+  };
+  render();
+  load();
+  const off = store.on("live:updates", () => { if (!waiting) load(); });
+  return { el: wrap, dispose: () => { off(); clearInterval(waiting); } };
 }
 
 /* ---------- Knowledge graph (in General) ---------- */

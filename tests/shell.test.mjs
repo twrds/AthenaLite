@@ -71,6 +71,19 @@ await test("a live egress event refreshes the count", async () => {
   assert.equal(text(rail().querySelector(".egress-line")), "1 request out today");
 });
 
+await test("the rail says when an update is available and links to General", async () => {
+  const link = rail().querySelector(".update-line");
+  assert.equal(link.hidden, true, "nothing to say yet");
+  sources[0].emit("updates", { status: "available", busy: null });
+  await settle();
+  assert.equal(link.hidden, false);
+  assert.equal(text(link), "Update available");
+  assert.equal(link.getAttribute("href"), "#/settings/general");
+  sources[0].emit("updates", { status: "current", busy: null });
+  await settle();
+  assert.equal(link.hidden, true);
+});
+
 await test("the live stream listens for its topics", () => {
   assert.equal(sources.length, 1);
   assert.match(sources[0].url, /^\/api\/live\?after=/);

@@ -36,6 +36,8 @@ DEFAULTS: dict[str, Any] = {
     "mailSendDelay": 300,
     "mailMarkRead": True,
     "mailSyncLimit": 50,
+    # Ask GitHub once a day whether there is newer code (src/updates.py).
+    "updateCheck": True,
 }
 
 
@@ -119,7 +121,7 @@ CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "eg
           "mailRender": _choice("always", "blocked", "text"), "mailKeepAttachments": _choice("new", "all", "off"),
           "mailAutoFetch": _bool, "mailPollSeconds": _int_between(60, 3600), "mailIdle": _bool,
           "mailSendMode": _choice("undo", "confirm", "immediate"), "mailSendDelay": _int_between(0, 600),
-          "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500)}
+          "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500), "updateCheck": _bool}
 
 
 def public_prefs(db: Session) -> dict[str, Any]:

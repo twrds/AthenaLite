@@ -23,6 +23,8 @@ os.environ["ATHENA_LITE_OBSIDIAN_CONFIG"] = str(_SESSION / "obsidian.json")
 os.environ["HOME"] = str(_SESSION / "home")
 # Tests start the mail worker themselves where they need it.
 os.environ["ATHENA_LITE_MAIL_WORKER"] = "0"
+# No test asks GitHub for updates unless it says so.
+os.environ["ATHENA_LITE_UPDATE_CHECK"] = "0"
 os.environ["USERPROFILE"] = str(_SESSION / "home")
 (_SESSION / "home").mkdir(parents=True, exist_ok=True)
 

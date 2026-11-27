@@ -13,9 +13,11 @@ from routes import (
     prefs_routes,
     setup_routes,
     state_routes,
+    update_routes,
     vault_routes,
 )
 
 api_router = APIRouter(prefix="/api")
-for _module in (state_routes, prefs_routes, setup_routes, egress_routes, live_routes, chat_routes, endpoint_routes, vault_routes, mail_routes):
+for _module in (state_routes, prefs_routes, setup_routes, egress_routes, live_routes, chat_routes, endpoint_routes, vault_routes, mail_routes,
+                update_routes):
     api_router.include_router(_module.router)
