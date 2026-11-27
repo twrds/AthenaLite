@@ -50,6 +50,11 @@ requirements.txt changed) and `Athena Lite.cmd` installs packages and starts it 
 launcher's codes and `updates.RESTART*` in step (a test checks). `ATHENA_LITE_UPDATE_CHECK=0` turns
 the daily check off; the tests set it.
 
+Schedules (`src/scheduler.py`) start agents and workflows at their times, on new mail and when a run finishes; the
+worker looks every 30 seconds and `ATHENA_LITE_SCHEDULER=0` turns it off (the tests set it). Their Python runs in Docker
+when `docker` answers and `python:3.12-slim` is on this computer (`src/dockerbox.py`), else contained.
+`tests/fake_docker.py` stands in for the `docker` command in the tests.
+
 For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
 `ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
 

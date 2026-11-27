@@ -152,9 +152,20 @@ def sync_folder(
     keep_files: bool = True,
 ) -> SyncResult:
     """Fetch the newest `limit` messages of `folder` and bring the database in
-    line. See `_sync_folder`."""
+    line. See `_sync_folder`. New messages in the inbox are handed to the
+    schedules that wait for mail (src/scheduler.py), except on an account's
+    first sync, which only brings in what was already there."""
     with folder_lock(db, account, folder):
-        return _sync_folder(db, account, folder=folder, limit=limit, guard=guard, client=client, keep_files=keep_files)
+        first = account.last_sync_at is None
+        result = _sync_folder(db, account, folder=folder, limit=limit, guard=guard, client=client, keep_files=keep_files)
+    if result.fresh:
+        from src import scheduler
+
+        try:
+            scheduler.note_mail(folder, result.fresh, first=first)
+        except Exception:  # noqa: BLE001  a schedule never fails a sync
+            log.exception("handing new mail to the schedules failed")
+    return result
 
 
 def _sync_folder(

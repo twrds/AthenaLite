@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents) and 5b (workflows) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows) and 5c (Home and schedules) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -158,8 +158,7 @@ Each stage ends with its tests passing on all three platforms.
    editor (Identity and Abilities), and the run view, live through `GET /api/agents/runs/<id>/events`
    and the `agents` live topic. Templates: Weekly summary, Inbox digest, Meeting prep, each offered
    when what it needs is set up. Export and import as one JSON file, without folders or recipients.
-   Left for stage 7: connections (MCP) and skills as abilities, and "From a skill". Unattended runs
-   (schedules, 5c) still need the Docker sandbox for Python.
+   Left for stage 7: connections (MCP) and skills as abilities, and "From a skill".
    5b built: workflows (`src/workflows.py` for the graph, `src/workflowrun.py` for runs, tables `workflows` and
    `workflow_runs`). A workflow is a graph of steps with a layout. An agent step is a 5a agent run (a hidden chat,
    its agent's abilities and model) given "What to do" with inserts for the request, the previous answer, feedback
@@ -186,8 +185,31 @@ Each stage ends with its tests passing on all three platforms.
    when asks for the words), Basics and Advanced cards, Save (Cmd or Ctrl S), Undo and Redo; and the run view: the
    canvas with each step's state and a card with the step's output, its Python output or its agent run, live. Export
    carries the agents a workflow uses, without their folders; import uses an agent of the same name or makes it.
-   Live updates use the `agents` topic. Left for 5c: schedules and event triggers start runs through
-   `workflowrun.start(..., started_by=...)`.
+   Live updates use the `agents` topic.
+   5c built: Home and schedules. `#/agents` is Home (`views/agentshome.js`, `GET /api/home` from `src/home.py`); the library
+   moved to `#/agents/library` with the Agents | Workflows switch, and `#/agents/<id>`, its edit and run links and
+   `#/agents/workflows/...` still work. Home has one sentence ("2 working now. 1 needs you.") and All agents and workflows;
+   Needs you (moved from the library: OK cards from agent and workflow runs and interrupted runs, answered in place);
+   Working now (agent and workflow runs together: a workflow row has a strip with one segment per step and "Step 2 of 3 ·
+   Write the report", an agent row what it is doing now from its live feed; elapsed time and Stop; a click opens the run);
+   Finished today (outcome, time and a link to the note, answer or Mail, or See why); and the Schedule card, on the right
+   or under the rest on a narrow window. Schedules (`src/scheduler.py`, table `schedules`) run an agent or a workflow at a
+   time (every day, weekdays, one day a week, once a month, or any cron, read in local time by `src/cron.py`, no
+   dependency), when an email arrives (optionally only when it mentions some words; new inbox mail from
+   `mailsync.sync_folder`, IMAP and Outlook, never an account's first sync, never mail older than a day), or when a run of
+   another agent or workflow finishes well (its answer is handed on). Each has what it works on, where results go (as the
+   agent or workflow says, or a Vault note), a switch, and Run now; the card has `+` (a popover form), Pause all and Edit
+   as cron. The worker (started in `app.py`, `ATHENA_LITE_SCHEDULER=0` turns it off, the tests set it) looks every 30 s; a
+   time missed while the app was closed runs once when it opens if it was missed in the last 12 hours, older ones are
+   skipped and the card says so; resuming, switching on or changing a time counts from then. Loop guard: a run-finished
+   schedule cannot wait for its own target, runs that start each other stop after 3 links, and a schedule starts at most 12
+   runs an hour. Scheduled runs are ordinary runs with `started_by="schedule"` (agent runs and workflow runs carry
+   `schedule_id`); an OK they need waits under Needs you. Their Python (a workflow's Python step, an agent's run_python)
+   runs in Docker when it is ready (`src/dockerbox.py`: the `docker` command answers and `python:3.12-slim` is here; no
+   network, read-only system, memory, process and time limits, only the work folder mounted), otherwise in the contained
+   sandbox; never a shell. Settings, General says which, with Get the image when Docker is here without it (the pull is
+   logged with `netlog.note_service` and shows in Privacy). Live updates use the `agents` topic. Left for later: schedules
+   proposed by Claude Desktop under Needs you (stage 8), and showing a workflow's schedules in its library detail.
 6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
 7. **Settings.** Connections, skills, privacy log, accounts, general.
 8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.

@@ -136,12 +136,18 @@ def wait(run_id: str, timeout: float = 30.0) -> bool:
 # Starting, stopping, answering.
 
 
-def start(db: Session, agent_id: str, task: str, *, transport: Any = None, workflow: dict[str, Any] | None = None) -> AgentRun:
+def start(db: Session, agent_id: str, task: str, *, transport: Any = None, workflow: dict[str, Any] | None = None,
+          started_by: str = "person", schedule_id: str | None = None, output: dict[str, Any] | None = None) -> AgentRun:
     """Start a run. With `workflow` it is one step of a workflow run
     (src/workflowrun.py): `{"runId", "step", "prompt", "folder"}`. Its answer
     is handed on to the next step instead of going where the agent says, its
     prompt gets the step's own lines, and it may read and write in the run
-    folder (and nowhere it could not already)."""
+    folder (and nowhere it could not already).
+
+    `started_by` is "person" or "schedule" (src/scheduler.py); a run nobody
+    watches runs its Python in Docker when it is ready. A workflow step takes
+    it from its workflow run. `output` replaces where the result goes, for a
+    schedule that sends it to a note."""
     agent = agents.get(db, agent_id)
     if agent.enabled is False:
         raise BadRequest("Turn this agent on to run it.")
@@ -150,6 +156,14 @@ def start(db: Session, agent_id: str, task: str, *, transport: Any = None, workf
         raise BadRequest("Say what it should work on.")
     config = agents.snapshot(agent)
     folders = list(config["folders"]) if config["abilities"]["folders"] else []
+    if workflow and workflow.get("runId"):
+        from core.database import WorkflowRun
+
+        parent = db.get(WorkflowRun, str(workflow["runId"]))
+        started_by = (parent.started_by if parent is not None else None) or started_by
+    if output and not workflow:
+        config["output"] = {"kind": output.get("kind") or "none", "folder": str(output.get("folder") or ""), "to": list(output.get("to") or [])}
+    config["unattended"] = started_by != "person"
     if workflow:
         config["output"] = {"kind": "none", "folder": "", "to": []}
         config["extra"] = str(workflow.get("prompt") or "")
@@ -160,7 +174,7 @@ def start(db: Session, agent_id: str, task: str, *, transport: Any = None, workf
                           folders_json=json.dumps(folders, ensure_ascii=False))
     run = AgentRun(id=new_id(), agent_id=agent.id, agent_name=agent.name, session_id=session.id, task=task, status="working",
                    created_at=now_ms(), result_json="{}", workflow_run_id=(workflow or {}).get("runId"),
-                   workflow_step=(workflow or {}).get("step"))
+                   workflow_step=(workflow or {}).get("step"), started_by=started_by, schedule_id=schedule_id)
     agent.last_run_at = run.created_at
     db.add_all([session, run])
     db.commit()

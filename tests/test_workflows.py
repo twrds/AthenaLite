@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from core.database import AgentRun, WorkflowRun, set_pref
-from core.exceptions import BadRequest
+from core.exceptions import BadRequest, NotFound
 from src import agentrun, agents, workflowrun, workflows
 from tests.fakemodel import openai_body
 
@@ -195,7 +195,7 @@ def test_then_links_hand_answers_on_and_the_answer_is_saved_in_the_run_folder(db
     writer = agent(db, "Writer")
     made = flow(db, {"nodes": [step("read", reader, label="Read the notes"), step("write", writer, label="Write it", prompt="Write a report.")],
                      "edges": [{"from": "read", "to": "write"}]})
-    model = StepModel({"Read the notes": [[("text", "The plan is to ship the foundation.")]], "Write it": [[("text", "## Report\nShip it.")]]})
+    model = StepModel({"Read the notes": [[("text", "The plan is to ship the foundation.")]], "Write it": [[("text", "## Report\n\n\n\n\nShip it.")]]})
     run = run_to_end(db, made.id, "Sum up the plan", model)
     assert run.status == "done" and run.ended_at
     assert model.prompts("Read the notes") == ["Sum up the plan"]
@@ -207,6 +207,7 @@ def test_then_links_hand_answers_on_and_the_answer_is_saved_in_the_run_folder(db
     answer = vault / result["answer"]["rel"]
     assert answer.parent == vault / run.folder and answer.name == "Answer.md"
     assert answer.read_text(encoding="utf-8").startswith('---\nworkflow: "Weekly report"\nrequest: "Sum up the plan"\n') and "Ship it." in answer.read_text()
+    assert "## Report\n\nShip it." in answer.read_text(encoding="utf-8"), "runs of blank lines are collapsed"
     states = steps_of(run)
     assert [states[n]["status"] for n in ("read", "write")] == ["done", "done"]
     step_runs = db.query(AgentRun).filter(AgentRun.workflow_run_id == run.id).all()
@@ -482,6 +483,66 @@ def test_the_example_makes_its_agents_once(db, vault) -> None:
     assert data["graph"]["sendBack"] == [{"node": "check", "to": "write", "times": 2}]
 
 
+@pytest.mark.parametrize("slug", [e["slug"] for e in workflows.EXAMPLES])
+def test_every_template_builds_without_things_to_fix_and_makes_its_agents_once(db, vault, monkeypatch, slug) -> None:
+    monkeypatch.setattr(agents, "services", lambda db: {"vault": True, "mail": True, "calendar": True})
+    template = next(e for e in workflows.EXAMPLES if e["slug"] == slug)
+    first = workflows.from_example(db, slug)
+    made = sorted(a["name"] for a in agents.listing(db))
+    second = workflows.from_example(db, slug)
+    assert sorted(a["name"] for a in agents.listing(db)) == made
+    data = workflows.to_dict(first, known=workflows.agents_by_id(db))
+    graph = data["graph"]
+    assert data["problems"] == [] and data["template"] == slug and second.name == f"{template['name']} 2"
+    assert len(graph["nodes"]) == len(template["steps"]) and set(graph["layout"]) == {n["id"] for n in graph["nodes"]}
+    assert all(n["kind"] == "agent" and n["agentId"] for n in graph["nodes"])
+    assert set(template["needs"]) <= {"vault", "mail", "calendar", "web"} and "vault" in template["needs"]
+    known = workflows.agents_by_id(db)
+    for node in graph["nodes"]:
+        tools = agents.tools_for(agents.abilities_of(known[node["agentId"]]))
+        named = set(re.findall(r"\b(?:vault_search|list_files|calendar_agenda|calendar_search|mail_search|mail_read|mail_draft|web_search|web_fetch)\b",
+                               known[node["agentId"]].instructions))
+        assert named <= set(tools), f"{node['label']} names tools it does not have: {named - set(tools)}"
+        assert "mail_send" not in tools
+    for back in graph.get("sendBack") or []:
+        check = next(n for n in graph["nodes"] if n["id"] == back["node"])
+        assert check["answer"]["fields"]["decision"] == ["accept", "again"] and back["times"] == 2
+
+
+def test_the_templates_and_what_each_needs(db, vault, monkeypatch) -> None:
+    offered = {e["slug"]: e for e in workflows.examples(db)}
+    assert list(offered) == ["notes-to-report", "meeting-prep", "inbox-digest", "draft-replies", "research-brief", "daily-plan"]
+    assert offered["notes-to-report"]["steps"] == ["Read", "Write", "Check"]
+    assert [n["key"] for n in offered["meeting-prep"]["needs"]] == ["calendar", "vault"]
+    assert offered["notes-to-report"]["ready"] is True and offered["research-brief"]["ready"] is True
+    assert offered["inbox-digest"] == {**offered["inbox-digest"], "ready": False, "setup": "Add a mail account in Settings, Mail."}
+    assert offered["inbox-digest"]["needs"] == [{"key": "mail", "label": "Mail", "ready": False}, {"key": "vault", "label": "Vault", "ready": True}]
+    assert offered["daily-plan"]["setup"] == "Add a calendar in Settings, Calendar."
+    with pytest.raises(BadRequest, match="Add a mail account in Settings, Mail."):
+        workflows.from_example(db, "draft-replies")
+    meeting = next(e for e in workflows.EXAMPLES if e["slug"] == "meeting-prep")["graph"]
+    assert meeting["forEach"] == {"list": "list", "nodes": ["find", "write"], "most": 10}
+    drafts = next(e for e in workflows.EXAMPLES if e["slug"] == "draft-replies")["graph"]
+    assert drafts["forEach"]["list"] == "find" and "mail_draft" in drafts["nodes"][1]["prompt"]
+    # The web: off when Web is off in the chat, or the network is this computer only (unless SearXNG is on this computer).
+    set_pref(db, "chatWeb", False)
+    db.commit()
+    assert workflows.services(db)["web"] is False
+    assert {e["slug"]: e for e in workflows.examples(db)}["research-brief"]["setup"] == "Turn on Web in a chat."
+    set_pref(db, "chatWeb", True)
+    set_pref(db, "networkPolicy", "loopback")
+    db.commit()
+    assert workflows.web_reason(db) == "Turn off This computer only in Settings, Privacy."
+    with pytest.raises(BadRequest, match="This computer only"):
+        workflows.from_example(db, "research-brief")
+    set_pref(db, "searchEngine", "searxng")
+    set_pref(db, "searxngUrl", "http://127.0.0.1:8888")
+    db.commit()
+    assert workflows.services(db)["web"] is True
+    with pytest.raises(NotFound):
+        workflows.from_example(db, "nothing")
+
+
 def test_export_and_import_bring_the_agents_along(db, vault) -> None:
     reader = agent(db, "Reader", instructions="Read carefully.", abilities={"web": True})
     made = flow(db, {"nodes": [step("a", reader, label="Read"), py("b", "print(1)", label="Count")], "edges": [{"from": "a", "to": "b"}],
@@ -537,6 +598,8 @@ def test_the_routes(client, vault, monkeypatch) -> None:
     library = client.get("/api/workflows").json()
     assert [f["name"] for f in library["workflows"]] == ["Reading"] and library["needs"] == []
     assert library["examples"][0]["slug"] == "notes-to-report" and library["inserts"]["request"] == "The request"
+    assert library["examples"][0]["steps"] == ["Read", "Write", "Check"] and library["services"]["web"] is True
+    assert len(library["examples"]) == 6 and library["examples"][2]["ready"] is False
     started = client.post(f"/api/workflows/{made['id']}/run", json={"request": "Read the plan"}).json()["run"]
     assert started["status"] == "working" and started["steps"]["a"]["status"] == "waiting"
     assert workflowrun.wait(started["id"], 20)

@@ -294,7 +294,7 @@ def start(db: Session, flow_id: str, request: str, *, transport: Any = None, sta
     flow.last_run_at = run.created_at
     db.add(run)
     db.commit()
-    walk = _Walk(run.id, flow.name, graph, request, vault, folder, steps, names, transport)
+    walk = _Walk(run.id, flow.name, graph, request, vault, folder, steps, names, transport, started_by=started_by)
     _ended[run.id] = threading.Event()
     _live[run.id] = walk
     asyncio.run_coroutine_threadsafe(walk.go(), _runner_loop())
@@ -368,8 +368,10 @@ def _save(run_id: str, **fields: Any) -> None:
 
 class _Walk:
     def __init__(self, run_id: str, name: str, graph: dict[str, Any], request: str, vault: Path, folder: Path,
-                 steps: dict[str, dict[str, Any]], names: dict[str, str], transport: Any) -> None:
+                 steps: dict[str, dict[str, Any]], names: dict[str, str], transport: Any, *, started_by: str = "person") -> None:
         self.run_id = run_id
+        #: A run nobody watches (a schedule) runs its Python in Docker when it is ready.
+        self.started_by = started_by
         self.name = name
         self.graph = graph
         self.request = request
@@ -763,8 +765,14 @@ class _Walk:
                 count += 1
             (work / INPUT_FILE).write_text(json.dumps(given, ensure_ascii=False, indent=2), encoding="utf-8")
 
-        result = await sandbox.run_python(node.get("code") or "", work_root=work_root, timeout=float(node.get("timeout") or workflows.PYTHON_TIMEOUT),
-                                          prepare=prepare)
+        if self.started_by == "person":
+            runner = sandbox.run_python
+        else:
+            from src import dockerbox
+
+            runner = dockerbox.run_unattended
+        result = await runner(node.get("code") or "", work_root=work_root, timeout=float(node.get("timeout") or workflows.PYTHON_TIMEOUT),
+                              prepare=prepare)
         made: list[dict[str, Any]] = []
         try:
             for path in result["files"]:
@@ -788,7 +796,8 @@ class _Walk:
         found, _rest = _json_object(out)
         values = {name: v for name, v in ((k, _coerce(fields.get(k, "text"), v)) for k, v in (found or {}).items()) if v is not None}
         ok = result["exit"] == 0 and not result["timedOut"]
-        shown = {"seconds": result["seconds"], "exit": result["exit"], "timedOut": result["timedOut"], "stderr": (result["stderr"] or "")[-4000:]}
+        shown = {"seconds": result["seconds"], "exit": result["exit"], "timedOut": result["timedOut"], "stderr": (result["stderr"] or "")[-4000:],
+                 "box": result.get("box") or "contained"}
         if ok:
             self.state[node_id].update(status="done", answer=out or "(no output)", fields=values, files=made, python=shown)
             return
@@ -836,7 +845,9 @@ class _Walk:
         front = "\n".join(["---", f"workflow: {json.dumps(self.name, ensure_ascii=False)}",
                            f"request: {json.dumps(self.request.splitlines()[0][:200], ensure_ascii=False)}",
                            f"ran: {dt.datetime.now():%Y-%m-%d %H:%M}", "---"])
-        path.write_text(f"{front}\n\n{text.strip()}\n", encoding="utf-8")
+        # Text from several rounds (around tool calls) leaves runs of blank lines.
+        body = re.sub(r"\n{3,}", "\n\n", text.strip())
+        path.write_text(f"{front}\n\n{body}\n", encoding="utf-8")
         rel = path.relative_to(self.vault).as_posix()
         vaultservice.touch(rel)
         return {"path": str(path), "rel": rel, "name": path.name, "display": f"Vault/{rel}", "kind": "md"}

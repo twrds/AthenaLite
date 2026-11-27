@@ -1,10 +1,12 @@
 /**
- * Agents: the library, the editor and a run.
+ * Agents: Home, the library, the editor and a run.
  *
- * Routes: #/agents (the library, first agent selected), #/agents/<id>,
- * #/agents/<id>/edit, #/agents/<id>/run/<runId>, and the workflows side under
- * #/agents/workflows (views/workflows.js). Needs you sits at the top of the
- * library while a run waits for an OK or was interrupted.
+ * Routes: #/agents (Home, views/agentshome.js: Needs you, Working now,
+ * Finished today and the schedule), #/agents/library (the library, first
+ * agent selected), #/agents/<id>, #/agents/<id>/edit,
+ * #/agents/<id>/run/<runId>, and the workflows side under #/agents/workflows
+ * (views/workflows.js). Needs you is drawn here (`needsSection`) and shown on
+ * Home while a run waits for an OK or was interrupted.
  *
  * Runs work on the server with no window needed. A live run is watched
  * through GET /api/agents/runs/<id>/events: everything it said so far, then
@@ -17,6 +19,7 @@ import { clockTime, dayLabel, fullDateTime, h, mount, tildePath } from "../dom.j
 import { icon } from "../icons.js";
 import * as store from "../store.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
+import { homeScreen } from "./agentshome.js";
 import { renderAssistant } from "./chat.js";
 import { vaultHash } from "./vault.js";
 import { workflowScreen } from "./workflows.js";
@@ -75,7 +78,7 @@ export { when as whenShort };
 /** The switch at the top of the library sidebar. */
 export function kindSwitch(kind) {
   const item = (id, label, href) => h("a", { class: `ag-kind-btn${kind === id ? " on" : ""}`, href, "aria-current": kind === id ? "page" : null, text: label });
-  return h("nav", { class: "ag-kind", "aria-label": "Show" }, item("agents", "Agents", "#/agents"), item("workflows", "Workflows", "#/agents/workflows"));
+  return h("nav", { class: "ag-kind", "aria-label": "Show" }, item("agents", "Agents", "#/agents/library"), item("workflows", "Workflows", "#/agents/workflows"));
 }
 
 function workflowRunHash(need) {
@@ -395,13 +398,15 @@ export function renderAgents(route) {
     if (same) return;
     screen?.dispose?.();
     screen = null;
-    if (next.what === "edit" && next.id) {
+    if (!next.id) {
+      screen = homeScreen();
+    } else if (next.what === "edit" && next.id) {
       screen = editorScreen(next.id);
     } else if (next.what === "run" && next.runId) {
       screen = runScreen(next.id, next.runId);
     } else {
       if (!data.loaded) await loadLibrary();
-      screen = libraryScreen(next.id);
+      screen = libraryScreen(next.id === "library" ? "" : next.id);
     }
     mount(el, screen.el);
   }
@@ -465,12 +470,7 @@ export function renderAgents(route) {
         return;
       }
       const agent = selected();
-      mount(main, h("div", { class: "ag-wrap" },
-        data.needs.length ? needsSection(data.needs, {
-          onDone: (runId) => { data.needs = data.needs.filter((n) => n.runId !== runId); paint(); },
-          onError: () => refresh(),
-        }) : null,
-        agent ? detail(agent) : emptyMain()));
+      mount(main, h("div", { class: "ag-wrap" }, agent ? detail(agent) : emptyMain()));
     }
 
     function emptyMain() {
@@ -611,7 +611,7 @@ export function renderAgents(route) {
       try {
         await api.del(`/api/agents/${encodeURIComponent(agent.id)}`);
         await loadLibrary();
-        location.hash = "#/agents";
+        location.hash = "#/agents/library";
       } catch (error) {
         toast(error.message);
       }

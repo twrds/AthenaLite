@@ -503,6 +503,7 @@ def run_dict(run: AgentRun) -> dict[str, Any]:
         "error": run.error or "",
         "pending": AgentRun.loads(run.pending_json, None),
         "result": AgentRun.loads(run.result_json, {}),
+        "startedBy": run.started_by or "person",
     }
 
 
@@ -625,6 +626,7 @@ def shaper(config: dict[str, Any]):
         ctx.web = bool(a["web"])
         ctx.mode = config["mode"]
         ctx.allowed = tools
+        ctx.unattended = bool(config.get("unattended"))
 
     return shape
 

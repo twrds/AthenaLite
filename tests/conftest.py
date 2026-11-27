@@ -25,6 +25,8 @@ os.environ["HOME"] = str(_SESSION / "home")
 os.environ["ATHENA_LITE_MAIL_WORKER"] = "0"
 # The calendar worker too: tests refresh calendars by hand.
 os.environ["ATHENA_LITE_CALENDAR_WORKER"] = "0"
+# Schedules run only when a test calls them (src/scheduler.py tick and events).
+os.environ["ATHENA_LITE_SCHEDULER"] = "0"
 # No test asks GitHub for updates unless it says so.
 os.environ["ATHENA_LITE_UPDATE_CHECK"] = "0"
 os.environ["USERPROFILE"] = str(_SESSION / "home")

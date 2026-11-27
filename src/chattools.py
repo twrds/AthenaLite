@@ -64,6 +64,8 @@ class ToolContext:
     allowed: frozenset[str] | None = None
     #: Roots that may be read but not changed (an agent that only reads the Vault).
     read_only: list[Path] = field(default_factory=list)
+    #: Nobody is watching (a scheduled run): Python runs in Docker when it is ready.
+    unattended: bool = False
 
     @property
     def roots(self) -> list[Path]:
@@ -587,7 +589,12 @@ async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     if missing:
         raise ToolError(f"Not found: {', '.join(missing)}")
     work_root = config.settings.data_dir / "work" / (ctx.session_id or "chat")
-    result = await sandbox.run_python(str(args.get("code") or ""), work_root=work_root, inputs=inputs)
+    if ctx.unattended:
+        from src import dockerbox
+
+        result = await dockerbox.run_unattended(str(args.get("code") or ""), work_root=work_root, inputs=inputs)
+    else:
+        result = await sandbox.run_python(str(args.get("code") or ""), work_root=work_root, inputs=inputs)
     files: list[dict[str, Any]] = []
     try:
         if result["files"]:

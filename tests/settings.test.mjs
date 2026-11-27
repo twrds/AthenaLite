@@ -87,7 +87,11 @@ const routes = {
   "DELETE /api/endpoints/e1": () => { servers = []; return { ok: true }; },
   "POST /api/setup/model": (body) => ({ model: { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
   "GET /api/setup/vaults": () => ({ vaults: [], current: state.vault, suggested: "~/Documents/Athena Vault" }),
+  "GET /api/schedules/python": () => python,
+  "POST /api/schedules/python/fetch": () => { python = { ...python, fetching: true }; return python; },
 };
+
+let python = { docker: true, image: false, imageName: "python:3.12-slim", mode: "contained", fetching: false, fetchError: "" };
 
 const { document } = await startPage({ routes, hash: "#/settings" });
 const pane = () => document.querySelector(".spane");
@@ -434,6 +438,26 @@ await test("knowledge graph: links only by default, can be turned off, can be re
   click(byText(".spane button", "Rebuild"));
   await settle();
   assert.ok(calls.some((c) => c.path === "/api/vault/graph/rebuild"));
+});
+
+await test("Python for scheduled runs: contained until Docker has the image, which one button fetches", async () => {
+  const row = pane().querySelector("[data-row='python']");
+  assert.equal(text(row.querySelector(".t")), "Python for scheduled runs: contained");
+  assert.equal(text(row.querySelector(".s")), "Contained. Docker is here; fetch python:3.12-slim to use it.");
+  click(byText("button", "Get the image", row));
+  await settle();
+  assert.ok(calls.some((c) => c.method === "POST" && c.path === "/api/schedules/python/fetch"));
+  const after = pane().querySelector("[data-row='python']");
+  assert.equal(byText("button", "Fetching...", after).disabled, true);
+  assert.equal(text(document.querySelector(".toast")), "Fetching the Python image. It is listed in Privacy.");
+  python = { docker: true, image: true, imageName: "python:3.12-slim", mode: "docker", fetching: false, fetchError: "" };
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  await settle(40);
+  const ready = pane().querySelector("[data-row='python']");
+  assert.equal(text(ready.querySelector(".t")), "Python for scheduled runs: Docker");
+  assert.equal(text(ready.querySelector(".s")), "Docker, with no network. Image python:3.12-slim.");
+  assert.equal(ready.querySelector("button"), null);
 });
 
 await test("a missing Vault folder is pointed out", async () => {

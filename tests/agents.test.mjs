@@ -1,4 +1,4 @@
-/** Agents: the library, Needs you, New agent, the editor, and a run shown live with its OK card. */
+/** Agents: the library (Needs you is on Home, see home.test.mjs), New agent, the editor, and a run shown live with its OK card. */
 
 import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, sources, startPage, test, text } from "./_env.mjs";
@@ -98,7 +98,7 @@ const routes = {
   ], default: baseState().model }),
 };
 
-const { document } = await startPage({ routes, hash: "#/agents" });
+const { document } = await startPage({ routes, hash: "#/agents/library" });
 await settle(60);
 
 await test("the library lists agents, selects the first and says what is working", () => {
@@ -134,31 +134,10 @@ await test("the selected agent shows what it can use and its recent runs", () =>
   assert.equal(byText(".ag-acts a", "Edit").getAttribute("href"), "#/agents/a1/edit");
 });
 
-await test("Needs you sits at the top with the OK card, and Allow answers it", async () => {
-  const section = document.querySelector(".ag-needs");
-  assert.equal(text(section.querySelector("h3")), "Needs you");
-  assert.equal(document.querySelector(".ag-wrap").firstElementChild, section);
-  const card = section.querySelector(".need[data-run='r9']");
-  assert.equal(text(card.querySelector(".need-title")), "Change files outside your Vault?");
-  assert.equal(text(card.querySelector(".faint")), "Weekly summary · Sum up the week");
-  assert.equal(text(card.querySelector(".guard-detail")), "~/Elsewhere/x.md");
-  assert.equal(byText("a", "Open the run", card).getAttribute("href"), "#/agents/a1/run/r9");
-  click(byText("button", "Allow", card));
-  await settle();
-  assert.deepEqual(calls.find((c) => c.path === "/api/agents/runs/r9/answer").body, { allow: true });
-  assert.equal(document.querySelector(".need[data-run='r9']"), null);
-  needs = needs.filter((n) => n.runId !== "r9");
-});
-
-await test("an interrupted run offers Run again", async () => {
-  const card = document.querySelector(".need[data-run='r8']");
-  assert.equal(text(card.querySelector(".need-title")), "Stopped when Athena Lite closed");
-  click(byText("button", "Run again", card));
-  await settle(60);
-  assert.ok(calls.some((c) => c.method === "POST" && c.path === "/api/agents/runs/r8/again"));
-  assert.equal(window.location.hash, "#/agents/a2/run/r10");
+await test("Needs you is on Home, not in the library", async () => {
+  assert.equal(document.querySelector(".ag-needs"), null);
+  assert.equal(document.querySelector(".ag-kind-btn[aria-current='page']").getAttribute("href"), "#/agents/library");
   needs = [];
-  await goTo("#/agents/a1");
 });
 
 await test("search narrows the list", async () => {

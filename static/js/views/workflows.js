@@ -17,7 +17,7 @@ import { fullDateTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { renderMarkdown } from "../markdown.js";
 import { errorLine, toast } from "../ui.js";
-import { kindSwitch, needsSection, runThread, statusChip, took, whenShort } from "./agents.js";
+import { kindSwitch, runThread, statusChip, took, whenShort } from "./agents.js";
 import { STEP_WORDS, createCanvas } from "./flowcanvas.js";
 import { editorScreen, workflowHash } from "./flowedit.js";
 import { fromWorkflow, labelOf, layers, whenWords } from "./flowmodel.js";
@@ -78,6 +78,37 @@ export function stepsPicture(flow, agents = []) {
     words.length ? h("ul", { class: "wf-pic-words" }, words.map((text) => h("li", null, icon("repeat", { size: 13 }), h("span", { text })))) : null);
 }
 
+/** "3 steps: Read, Write, Check" */
+export function stepsWords(steps = []) {
+  return steps.length ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}: ${steps.join(", ")}` : "Add the steps yourself";
+}
+
+/**
+ * The template gallery: a Blank card first, then each template. A template
+ * whose needs are not set up is dimmed, says what to set up, and cannot be used.
+ */
+export function templateGallery(templates, { onBlank, onUse, label = "Templates" }) {
+  const card = ({ slug, name, line, steps, needs, ready, why, use }) => h("li", {
+    class: `wf-tpl${ready ? "" : " off"}`, dataset: { slug }, title: ready ? null : why,
+  },
+  h("h3", { class: "wf-tpl-name", text: name }),
+  h("p", { class: "wf-tpl-line", text: line }),
+  h("p", { class: "wf-tpl-steps", text: steps }),
+  h("p", { class: "wf-tpl-needs", text: needs }),
+  ready ? null : h("p", { class: "wf-tpl-why", text: why }),
+  h("div", { class: "wf-tpl-foot" },
+    h("button", { class: `btn sm${slug === "blank" ? " primary" : ""}`, type: "button", text: "Use", "aria-label": `Use ${name}`,
+      disabled: ready ? null : true, title: ready ? null : why,
+      onclick: async (event) => { const button = event.currentTarget; button.disabled = true; try { await use(); } finally { button.disabled = false; } } })));
+  return h("ul", { class: "wf-gallery", "aria-label": label },
+    card({ slug: "blank", name: "Blank", line: "Start from an empty canvas.", steps: stepsWords([]), needs: "Needs nothing", ready: true, why: "", use: onBlank }),
+    templates.map((t) => card({
+      slug: t.slug, name: t.name, line: t.description, steps: stepsWords(t.steps ?? []),
+      needs: t.needs?.length ? `Needs ${andWords(t.needs.map((n) => n.label))}` : "Needs nothing",
+      ready: t.ready, why: t.setup, use: () => onUse(t.slug),
+    })));
+}
+
 /** One route inside the workflows side. */
 export function workflowScreen(parts, shared) {
   const [id = "", what = "", runId = ""] = parts;
@@ -99,7 +130,7 @@ async function loadAgents(shared) {
 function libraryScreen(selectedId, shared) {
   const data = { workflows: [], needs: [], examples: [], loaded: false, error: "" };
   const runsOf = new Map();
-  const ui = { search: "", pop: "", request: "", busy: false, copySearch: "" };
+  const ui = { search: "", pop: "", request: "", busy: false, copySearch: "", gallery: false };
   const lede = h("span", { class: "faint small ag-lede" });
   const searchInput = h("input", { class: "input ag-search", type: "search", placeholder: "Search workflows", "aria-label": "Search workflows", autocomplete: "off", spellcheck: "false" });
   const newBtn = h("button", { class: "icon-btn", type: "button", title: "New workflow", "aria-label": "New workflow", "aria-haspopup": "menu" }, icon("plus"));
@@ -170,22 +201,30 @@ function libraryScreen(selectedId, shared) {
     if (data.error) { mount(main, h("div", { class: "ag-wrap" }, errorLine(data.error))); return; }
     if (!data.loaded) { mount(main, h("p", { class: "faint small", text: "Loading..." })); return; }
     const flow = selected();
-    mount(main, h("div", { class: "ag-wrap" },
-      data.needs.length ? needsSection(data.needs, {
-        onDone: (rid) => { data.needs = data.needs.filter((n) => n.runId !== rid); paint(); },
-        onError: () => refresh(),
-      }) : null,
-      flow ? detail(flow) : emptyMain()));
+    const wide = ui.gallery || !data.workflows.length;
+    // Needs you lives on Home (#/agents).
+    mount(main, h("div", { class: `ag-wrap${wide ? " wf-wide" : ""}` },
+      ui.gallery && data.workflows.length ? galleryMain() : flow ? detail(flow) : emptyMain()));
   }
+
+  const gallery = (label) => templateGallery(data.examples, { onBlank: () => create({}), onUse: (slug) => create({ example: slug }), label });
 
   function emptyMain() {
     if (data.workflows.length) return h("div", { class: "empty fade" }, h("p", { text: "Pick a workflow on the left to see it here." }));
-    return h("div", { class: "ag-empty fade" },
+    return h("div", { class: "wf-start fade" },
       h("h2", { class: "title", text: "No workflows yet" }),
-      h("p", { class: "lede", text: "A workflow hands a task from one step to the next: your agents, and Python." }),
-      h("div", { class: "acts" },
-        h("button", { class: "btn primary", type: "button", onclick: () => create({}) }, icon("plus"), "New workflow"),
-        data.examples.filter((e) => e.ready).slice(0, 1).map((e) => h("button", { class: "btn", type: "button", text: `Try the ${e.name} example`, onclick: () => create({ example: e.slug }) }))));
+      h("p", { class: "lede", text: "A workflow hands a task from one step to the next: your agents, and Python. Start blank or from a template." }),
+      gallery("Start a workflow"));
+  }
+
+  function galleryMain() {
+    return h("section", { class: "wf-start fade", "aria-labelledby": "wf-gallery-h" },
+      h("div", { class: "wf-start-head" },
+        h("div", null,
+          h("h2", { class: "title", id: "wf-gallery-h", text: "Start from a template" }),
+          h("p", { class: "lede", text: "Each template makes the agents it needs. Change any step after." })),
+        h("button", { class: "icon-btn", type: "button", title: "Close", "aria-label": "Close the templates", onclick: () => { ui.gallery = false; paintMain(); } }, icon("close"))),
+      gallery("Templates"));
   }
 
   function detail(flow) {
@@ -345,12 +384,18 @@ function libraryScreen(selectedId, shared) {
     }
     mount(newMenu,
       option("Blank", "Add the steps yourself.", () => { newMenu.hidden = true; create({}); }),
-      data.examples.length ? h("div", { class: "menu-label", text: "Examples" }) : null,
-      data.examples.map((e) => option(e.name, e.description, () => { newMenu.hidden = true; create({ example: e.slug }); }, e.ready, e.setup)),
+      data.examples.length ? option("From a template", "Start from a ready-made workflow.", () => { newMenu.hidden = true; openGallery(); }) : null,
       h("div", { class: "menu-group" },
         data.workflows.length ? option("Copy an existing workflow", "Start from one you have.", () => openNew("copy")) : null,
         option("Import from a file", "A workflow exported from Athena Lite.", () => { newMenu.hidden = true; fileInput.click(); })));
     newMenu.hidden = false;
+  }
+
+  function openGallery() {
+    ui.pop = "";
+    ui.gallery = true;
+    paintMain();
+    main.querySelector(".wf-gallery button:not([disabled])")?.focus();
   }
 
   fileInput.addEventListener("change", async () => {

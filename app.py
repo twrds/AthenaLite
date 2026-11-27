@@ -48,10 +48,11 @@ class NoCacheStatic(StaticFiles):
 
 
 def _startup() -> None:
-    from src import livehooks
+    from src import livehooks, scheduler
 
     database.init_db()
     livehooks.install()
+    scheduler.install()
     netlog.install()
     db = database.SessionLocal()
     try:
@@ -82,6 +83,10 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
     from src import calendarwork
 
     await calendarwork.start_worker()
+    from src import scheduler
+
+    # Schedules: times that come, and missed ones from while the app was closed.
+    await scheduler.start_worker()
     update_task = asyncio.create_task(updates.loop()) if os.environ.get("ATHENA_LITE_UPDATE_CHECK", "1") != "0" else None
     try:
         yield
@@ -95,6 +100,7 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
         from src import calendarwork
 
         await calendarwork.stop_worker()
+        await scheduler.stop_worker()
         from src import outlookbridge
 
         outlookbridge.shutdown()

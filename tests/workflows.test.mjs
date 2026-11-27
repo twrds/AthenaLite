@@ -1,6 +1,7 @@
 /** Workflows: the pure model, the library switch and side, the canvas editor (tools, linking, cards, save) and the run view. */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { baseState, byText, calls, click, done, goTo, settle, sources, startPage, test, text } from "./_env.mjs";
@@ -32,6 +33,14 @@ let flows = [
   { id: "w2", name: "Inbox sorter", description: "", graph: { nodes: [], edges: [] }, starred: false, enabled: false, template: "",
     createdAt: NOW, updatedAt: NOW, lastRunAt: null, running: false, problems: [{ id: "", text: "Add a first step with +." }] },
 ];
+const BLANK = { id: "w3", name: "New workflow", description: "", graph: { nodes: [], edges: [] }, starred: false, enabled: true, template: "",
+  createdAt: NOW, updatedAt: NOW, lastRunAt: null, running: false, problems: [{ id: "", text: "Add a first step with +." }] };
+const TEMPLATES = [
+  { slug: "notes-to-report", name: "Notes to report", description: "Reads the notes you name.", steps: ["Read", "Write", "Check"],
+    needs: [{ key: "vault", label: "Vault", ready: true }], ready: true, setup: "" },
+  { slug: "inbox-digest", name: "Inbox digest", description: "Reads recent mail and writes a digest.", steps: ["Read", "Write"],
+    needs: [{ key: "mail", label: "Mail", ready: false }, { key: "vault", label: "Vault", ready: true }], ready: false, setup: "Add a mail account in Settings, Mail." },
+];
 let needs = [
   { kind: "ok", runId: "r7", agentId: "a1", agentName: "Reader", task: "Read", title: "Change files outside your Vault?", detail: "~/Elsewhere/x.md", at: NOW,
     workflowId: "w1", workflowRunId: "wr1", workflowName: "Weekly report", step: "Read the notes" },
@@ -49,15 +58,15 @@ const routes = {
   "GET /api/egress/summary": () => baseState().egress,
   "GET /api/chat/sessions": () => ({ sessions: [] }),
   "GET /api/agents": () => ({ agents: AGENTS, needs, templates: [], abilities: [], services: { vault: true } }),
-  "GET /api/workflows": () => ({ workflows: flows, needs, examples: [{ slug: "notes-to-report", name: "Notes to report", description: "Reads the notes you name.", ready: true, setup: "" }],
-    services: { vault: true }, inserts: {} }),
+  "GET /api/workflows": () => ({ workflows: flows, needs, examples: TEMPLATES, services: { vault: true, mail: false, calendar: false, web: true }, inserts: {} }),
   "GET /api/workflows/w1": () => ({ workflow: flows[0], runs: RUNS }),
   "GET /api/workflows/w2": () => ({ workflow: flows[1], runs: [] }),
-  "GET /api/workflows/w3": () => ({ workflow: { ...flows[1], id: "w3", name: "Weekly report copy", enabled: true }, runs: [] }),
+  "GET /api/workflows/w3": () => ({ workflow: BLANK, runs: [] }),
   "PATCH /api/workflows/w1": (body) => { patched = body; flows = flows.map((f) => (f.id === "w1" ? { ...f, ...body } : f)); return { workflow: flows[0] }; },
   "POST /api/workflows/w1/run": () => ({ run: { ...RUNS[0], id: "wr1", status: "working" } }),
   "POST /api/workflows/w1/duplicate": () => ({ workflow: { ...flows[0], id: "w3", name: "Weekly report copy" } }),
-  "POST /api/workflows": (body) => ({ workflow: { ...flows[1], id: body.example ? "w4" : "w3", name: body.example ? "Notes to report" : "New workflow" } }),
+  "POST /api/workflows": (body) => ({ workflow: body.example ? { ...BLANK, id: "w4", name: "Notes to report" } : BLANK }),
+  "GET /api/workflows/w4": () => ({ workflow: { ...BLANK, id: "w4", name: "Notes to report" }, runs: [] }),
   "GET /api/workflows/runs/wr1": () => runDetail,
   "POST /api/workflows/runs/wr1/stop": () => ({ run: runDetail.run }),
   "GET /api/agents/runs/r1": () => ({ run: { id: "r1", agentId: "a2", agentName: "Checker", sessionId: "s1", task: "Check it.", status: "working", createdAt: NOW,
@@ -66,7 +75,7 @@ const routes = {
     { id: "m1", role: "assistant", text: "Looking at the report.", steps: [], files: [], sources: [], notices: [], error: null }], live: false }),
 };
 
-const { document } = await startPage({ routes, hash: "#/agents" });
+const { document } = await startPage({ routes, hash: "#/agents/library" });
 await settle(60);
 const M = await import(pathToFileURL(join(STATIC, "flowmodel.js")).href);
 
@@ -158,10 +167,9 @@ await test("the selected workflow shows its steps, what links them and its recen
   assert.equal(byText(".ag-acts a", "Edit").getAttribute("href"), "#/agents/workflows/w1/edit");
 });
 
-await test("Needs you names the workflow and step, and opens the workflow run", () => {
-  const card = document.querySelector(".need[data-run='r7']");
-  assert.equal(text(card.querySelector(".faint")), "Weekly report · Read the notes");
-  assert.equal(byText("a", "Open the run", card).getAttribute("href"), "#/agents/workflows/w1/run/wr1");
+await test("Needs you is on Home, not in the workflows library", () => {
+  assert.equal(document.querySelector(".need"), null);
+  assert.equal(text(document.querySelector(".ag-lede")), "1 working now. 1 needs you.", "the line still counts it");
   needs = [];
 });
 
@@ -173,10 +181,14 @@ await test("More stars, duplicates, turns off, exports and deletes", () => {
   click(document.querySelector("[aria-label='More for Weekly report']"));
 });
 
-await test("New offers Blank, the example, Copy an existing workflow and Import", async () => {
+const CSS = readFileSync(join(STATIC, "..", "..", "css", "athena.css"), "utf8");
+const rule = (selector) => CSS.split("\n").find((line) => line.startsWith(`${selector} {`)) ?? "";
+const cards = () => [...document.querySelectorAll(".wf-gallery > .wf-tpl")];
+
+await test("New offers Blank, From a template, Copy an existing workflow and Import", async () => {
   click(document.querySelector("[aria-label='New workflow']"));
   const menu = document.querySelector(".ag-new");
-  assert.deepEqual([...menu.querySelectorAll(".ag-new-name")].map(text), ["Blank", "Notes to report", "Copy an existing workflow", "Import from a file"]);
+  assert.deepEqual([...menu.querySelectorAll(".ag-new-name")].map(text), ["Blank", "From a template", "Copy an existing workflow", "Import from a file"]);
   click(byText(".ag-new-item", "Copy an existing workflow", menu));
   assert.equal(text(menu.querySelector(".menu-label")), "Copy which workflow?");
   click(byText(".ag-new-item", "Inbox sorter", menu) && byText(".ag-new-item", "Weekly report", menu));
@@ -185,6 +197,52 @@ await test("New offers Blank, the example, Copy an existing workflow and Import"
   assert.equal(window.location.hash, "#/agents/workflows/w3/edit");
   await goTo("#/agents/workflows/w1");
   await settle(60);
+});
+
+await test("From a template opens the gallery: Blank first, then each template with its steps and needs", async () => {
+  click(document.querySelector("[aria-label='New workflow']"));
+  click(byText(".ag-new-item", "From a template", document.querySelector(".ag-new")));
+  await settle();
+  assert.equal(document.querySelector(".ag-new").hidden, true);
+  assert.equal(document.querySelector(".ag-detail"), null);
+  assert.equal(text(document.querySelector("#wf-gallery-h")), "Start from a template");
+  assert.ok(document.querySelector(".ag-wrap").classList.contains("wf-wide"));
+  assert.deepEqual(cards().map((c) => text(c.querySelector(".wf-tpl-name"))), ["Blank", "Notes to report", "Inbox digest"]);
+  const [blank, notes, inbox] = cards();
+  assert.equal(text(blank.querySelector(".wf-tpl-line")), "Start from an empty canvas.");
+  assert.equal(text(blank.querySelector(".wf-tpl-steps")), "Add the steps yourself");
+  assert.equal(blank.classList.contains("off"), false);
+  assert.equal(text(notes.querySelector(".wf-tpl-steps")), "3 steps: Read, Write, Check");
+  assert.equal(text(notes.querySelector(".wf-tpl-needs")), "Needs Vault");
+  assert.equal(notes.querySelector("button").disabled, false);
+  assert.equal(notes.querySelector(".wf-tpl-why"), null);
+  assert.equal(text(inbox.querySelector(".wf-tpl-needs")), "Needs Mail and Vault");
+  assert.ok(inbox.classList.contains("off"));
+  assert.equal(text(inbox.querySelector(".wf-tpl-why")), "Add a mail account in Settings, Mail.");
+  const use = inbox.querySelector("button[aria-label='Use Inbox digest']");
+  assert.equal(use.disabled, true);
+  assert.equal(use.getAttribute("title"), "Add a mail account in Settings, Mail.");
+  click(document.querySelector("[aria-label='Close the templates']"));
+  assert.equal(document.querySelector(".wf-gallery"), null);
+  assert.ok(document.querySelector(".ag-detail"));
+  click(document.querySelector("[aria-label='New workflow']"));
+  click(byText(".ag-new-item", "From a template", document.querySelector(".ag-new")));
+  click(cards()[1].querySelector("button[aria-label='Use Notes to report']"));
+  await settle(60);
+  assert.deepEqual(calls.findLast((c) => c.method === "POST" && c.path === "/api/workflows").body, { example: "notes-to-report" });
+  assert.equal(window.location.hash, "#/agents/workflows/w4/edit");
+  await goTo("#/agents/workflows/w1");
+  await settle(60);
+});
+
+await test("the gallery is a grid that wraps, with room between cards, rows and buttons", () => {
+  assert.match(rule(".wf-gallery"), /grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, 240px\), 1fr\)\)/);
+  assert.match(rule(".wf-gallery"), /gap: 12px/);
+  assert.match(rule(".wf-tpl"), /flex-direction: column; gap: 8px/);
+  assert.match(rule(".wf-tpl-foot"), /gap: 8px; margin-top: auto; padding-top: 8px/);
+  assert.match(rule(".ag-wrap.wf-wide"), /max-width: 1120px/);
+  assert.match(rule(".wf-empty > *"), /max-width: 64ch/);
+  assert.doesNotMatch(rule(".wf-empty"), /width: \d+px/);
 });
 
 await test("Run asks what to work on, starts the run and opens it", async () => {
@@ -390,6 +448,36 @@ await test("Delete removes the selected step and Workflow settings opens its car
   const card = document.querySelector(".wf-card");
   assert.equal(text(card.querySelector(".faint")), "Workflow settings");
   assert.match(text(card), /Vault\/Workflows\/Weekly report\/<date time>\//);
+});
+
+/* ---------- No workflows yet ---------- */
+
+await test("with no workflows, the library shows the gallery with Blank first, and Blank opens an empty editor", async () => {
+  const kept = flows;
+  flows = [];
+  await goTo("#/agents/workflows");
+  await settle(60);
+  const start = document.querySelector(".wf-start");
+  assert.equal(text(start.querySelector("h2")), "No workflows yet");
+  assert.equal(text(start.querySelector(".lede")), "A workflow hands a task from one step to the next: your agents, and Python. Start blank or from a template.");
+  assert.equal(start.querySelector(".acts"), null);
+  assert.ok(document.querySelector(".ag-wrap").classList.contains("wf-wide"));
+  assert.equal(text(document.querySelector(".ag-list .ag-none")), "No workflows yet.");
+  assert.deepEqual(cards().map((c) => c.dataset.slug), ["blank", "notes-to-report", "inbox-digest"]);
+  assert.equal(document.querySelector(".wf-gallery").getAttribute("aria-label"), "Start a workflow");
+  assert.ok(cards()[2].classList.contains("off"));
+  const before = calls.length;
+  click(cards()[0].querySelector("button[aria-label='Use Blank']"));
+  await settle(80);
+  assert.deepEqual(calls.slice(before).find((c) => c.method === "POST" && c.path === "/api/workflows").body, {});
+  assert.equal(window.location.hash, "#/agents/workflows/w3/edit");
+  const empty = document.querySelector(".wf-canvas > .wf-empty");
+  assert.equal(empty.hidden, false);
+  assert.equal(text(empty.querySelector("h2")), "An empty workflow");
+  assert.equal(text(empty.querySelector(".lede")), "Press + below to add the first step: one of your agents, or Python.");
+  assert.equal(document.querySelector(".wf-world .wf-empty"), null);
+  assert.equal(document.querySelectorAll(".wf-step").length, 0);
+  flows = kept;
 });
 
 done();

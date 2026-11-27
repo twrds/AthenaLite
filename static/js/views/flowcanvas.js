@@ -61,7 +61,12 @@ export function createCanvas(o) {
   const layer = h("div", { class: "wf-layer" });
   const world = h("div", { class: "wf-world" }, lineSvg, layer);
   const zoomBar = h("div", { class: "wf-zoom", role: "group", "aria-label": "Zoom" });
-  const el = h("div", { class: `wf-canvas${o.readOnly ? " read" : ""}`, tabindex: "0", "aria-label": "Workflow canvas" }, world, zoomBar);
+  // The empty canvas's words sit over the canvas, not in the world, so they
+  // keep a readable width at any zoom and window size.
+  const emptyNote = h("div", { class: "wf-empty", hidden: true },
+    h("h2", { class: "title", text: "An empty workflow" }),
+    h("p", { class: "lede", text: "Press + below to add the first step: one of your agents, or Python." }));
+  const el = h("div", { class: `wf-canvas${o.readOnly ? " read" : ""}`, tabindex: "0", "aria-label": "Workflow canvas" }, world, emptyNote, zoomBar);
 
   const model = () => o.model();
   const agents = () => o.agents?.() ?? [];
@@ -89,11 +94,7 @@ export function createCanvas(o) {
       if (hit) lines.append(svg("path", { d, class: "wf-hit", "data-sel": JSON.stringify(hit) }));
     };
 
-    if (!m.nodes.length && !o.readOnly) {
-      items.push(h("div", { class: "wf-empty" },
-        h("h2", { class: "title", text: "An empty workflow" }),
-        h("p", { class: "lede", text: "Press + below to add the first step: one of your agents, or Python." })));
-    }
+    emptyNote.hidden = Boolean(m.nodes.length) || Boolean(o.readOnly);
 
     const each = m.forEach;
     if (each?.nodes.length) {

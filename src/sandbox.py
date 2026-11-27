@@ -7,7 +7,8 @@ proxy points nowhere). Input files are copied in; files the code makes are
 handed back to the caller, which decides where they go.
 
 This is containment, not a virtual machine: the process runs as the same user.
-A Docker sandbox for unattended agents comes in a later stage.
+Runs nobody watches (schedules) use Docker instead when it is ready: see
+src/dockerbox.py.
 """
 
 from __future__ import annotations

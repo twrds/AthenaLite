@@ -834,6 +834,7 @@ function generalSection() {
         ),
         webSearchRows(boot.prefs ?? {}, render),
         graphRows(),
+        pythonRow(),
       )),
       updates.el,
     );
@@ -1020,6 +1021,58 @@ function graphRows() {
         } })));
   api.get("/api/vault/status").then((data) => { status = data; setting = data.graphModel ?? "links"; render(); }, () => render());
   render();
+  return wrap;
+}
+
+/* ---------- Python for scheduled runs (in General) ---------- */
+
+/** Docker when it answers and has the Python image, else contained; a button
+ *  fetches the image when Docker is here without it (src/dockerbox.py). */
+function pythonRow() {
+  const wrap = h("div");
+  let status = null;
+  let error = "";
+  let timer = 0;
+  const words = () => {
+    if (!status) return "Looking for Docker...";
+    if (status.mode === "docker") return `Docker, with no network. Image ${status.imageName}.`;
+    if (status.fetching) return `Contained for now. Fetching ${status.imageName}...`;
+    if (status.docker) return `Contained. Docker is here; fetch ${status.imageName} to use it.`;
+    return "Contained, in a folder of its own. Install Docker to use it instead.";
+  };
+  const render = () => mount(wrap,
+    h("div", { class: "srow", dataset: { row: "python" } },
+      h("div", { class: "txt" },
+        h("div", { class: "t", text: `Python for scheduled runs: ${status?.mode === "docker" ? "Docker" : "contained"}` }),
+        h("div", { class: "s", text: words() })),
+      h("span", { class: "sp" }),
+      status?.docker && !status.image ? h("button", { class: "btn sm", type: "button", text: status.fetching ? "Fetching..." : "Get the image",
+        disabled: status.fetching || null, onclick: fetchImage }) : null),
+    error || status?.fetchError ? h("div", { class: "pad" }, errorLine(error || status.fetchError)) : null);
+  const load = async (refresh = false) => {
+    try {
+      status = await api.get(`/api/schedules/python${refresh ? "?refresh=true" : ""}`);
+    } catch (e) {
+      error = e.message;
+    }
+    render();
+    clearTimeout(timer);
+    if (status?.fetching && wrap.isConnected) timer = setTimeout(() => load(true), 3000);
+  };
+  const fetchImage = async () => {
+    error = "";
+    try {
+      status = await api.post("/api/schedules/python/fetch");
+      toast("Fetching the Python image. It is listed in Privacy.");
+    } catch (e) {
+      error = e.message;
+    }
+    render();
+    clearTimeout(timer);
+    if (status?.fetching) timer = setTimeout(() => load(true), 3000);
+  };
+  render();
+  load();
   return wrap;
 }
 

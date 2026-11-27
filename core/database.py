@@ -771,6 +771,10 @@ class AgentRun(Base, JSONMixin):
     #: Set when the run is one step of a workflow run (src/workflowrun.py).
     workflow_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     workflow_step: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: "person" (or None, for runs from before 5c) or "schedule" (src/scheduler.py).
+    started_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: The schedule that started it, if one did.
+    schedule_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
 
 # Workflows. A workflow is a graph of steps (agents and Python) with a layout;
@@ -817,9 +821,48 @@ class WorkflowRun(Base, JSONMixin):
     tasks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: {"answer": {...}, "folder": {...}, "files": [...], "notes": [...]}.
     result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    #: "person" for Run; stage 5c adds "schedule" and event triggers.
+    #: "person" for Run, "schedule" for a run a schedule started (src/scheduler.py).
     started_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
     dismissed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    #: The schedule that started it, if one did.
+    schedule_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+
+
+class Schedule(Base, JSONMixin):
+    """An agent or workflow that runs on its own: at a time (`cron`), when an
+    email arrives (`words` narrows it), or when a run of another agent or
+    workflow finishes (`after_kind`, `after_id`). See src/scheduler.py."""
+
+    __tablename__ = "schedules"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    #: "agent" or "workflow", and which one.
+    target_kind: Mapped[str] = mapped_column(String(16), default="agent")
+    target_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    #: "time", "mail" or "run".
+    trigger: Mapped[str] = mapped_column(String(8), default="time")
+    cron: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    #: Mail only: it runs only when the email mentions one of these (comma separated).
+    words: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    after_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: What it should work on: the task or request each run gets.
+    task: Mapped[str] = mapped_column(Text, default="")
+    #: "own" (as the agent or workflow says) or "note" (a note in the Vault).
+    output: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    #: The next time is counted from here: set when it runs, is switched on or changed.
+    anchor_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_run_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    last_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: One line about the last time it was due: started, skipped, held back.
+    last_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: When it started runs in the last hour, for the loop guard: a JSON list of ms.
+    fired_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 _engine: Engine | None = None
