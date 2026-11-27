@@ -119,7 +119,7 @@ def resolve(db: Session, references: list[dict[str, str]], *, session_id: str | 
         elif kind == "chat":
             entry = {"kind": kind, "id": ref_id, "label": "A chat"}
             other = db.get(ChatSession, ref_id)
-            if other is None or ref_id == session_id:
+            if other is None or ref_id == session_id or other.kind not in (None, "chat"):
                 out.append({**entry, "missing": True})
                 continue
             rows = db.scalars(select(ChatMessage).where(ChatMessage.session_id == ref_id, ChatMessage.role.in_(("user", "assistant")))
@@ -192,7 +192,7 @@ def suggest(db: Session, q: str, *, session_id: str | None = None) -> dict[str, 
                 groups.append({"kind": "mail", "label": "Mail", "items": mail})
     chats: list[dict[str, Any]] = []
     seen: set[str] = {session_id} if session_id else set()
-    statement = select(ChatSession).order_by(ChatSession.updated_at.desc())
+    statement = select(ChatSession).where(chatindex.shown()).order_by(ChatSession.updated_at.desc())
     if q:
         for word in chatindex.words(q):
             needle = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

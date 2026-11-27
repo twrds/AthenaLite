@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail) and 4 (calendar) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar) and 5a (agents) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -140,7 +140,26 @@ Each stage ends with its tests passing on all three platforms.
    meetings you organize are sent, updated and cancelled by Outlook; repeats stay in Outlook).
    4c built: times and day dividers in chats, search across all chats in the rail, @ to bring a Vault
    file, an email or another chat into a message, and Retry under a failed or stopped answer.
-5. **Agents and workflows.** Engine, Home, Library, Editor, Run, schedules.
+5. **Agents and workflows.** In three parts: 5a agents, 5b workflows (canvas editor and engine), 5c Home
+   and schedules. 5a built: agents run on the chat engine (`src/agentrun.py`), each run on a chat of its
+   own that is kept out of Recent chats, chat search and @ mentions, on a loop of its own so no window is
+   needed and several run at once. An agent (`src/agents.py`, tables `agents` and `agent_runs`) has a
+   name, description, instructions, a model (the default or one from the composer's list), what it can
+   use (Vault read, Vault write, its folders, office files, web, Python, mail read and drafts, mail send,
+   calendar read, calendar add and change), Auto or Ask first, folders, where results go (the run only,
+   a note in `Vault/Agents/<name>/` named with the date and task, or an email draft, never sent), a star
+   and on or off. The tools a run is offered are filtered to its abilities, other calls are refused,
+   an agent that only reads the Vault cannot change it, and every chat consent rule still applies. A
+   step that needs an OK pauses the run under Needs you with the chat's OK card and waits without a
+   time limit until answered or stopped; a run that was working when the app closed shows as
+   interrupted, with Run again. Pages at `#/agents`: the library (search, `+` with Blank, templates and
+   Import, starred first then by last run, a dot while running, what it can use in plain words,
+   recent runs, Run, Edit, More: star, duplicate, on or off, export, delete), Needs you at the top, the
+   editor (Identity and Abilities), and the run view, live through `GET /api/agents/runs/<id>/events`
+   and the `agents` live topic. Templates: Weekly summary, Inbox digest, Meeting prep, each offered
+   when what it needs is set up. Export and import as one JSON file, without folders or recipients.
+   Left for stage 7: connections (MCP) and skills as abilities, and "From a skill". Unattended runs
+   (schedules, 5c) still need the Docker sandbox for Python.
 6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
 7. **Settings.** Connections, skills, privacy log, accounts, general.
 8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.

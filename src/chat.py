@@ -25,7 +25,7 @@ import asyncio
 import datetime as dt
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +36,7 @@ from core import database as dbm
 from core.database import ChatMessage, ChatSession, get_pref, get_secret, now_ms
 from core.egress import Guard, policy_from
 from core.exceptions import AthenaError, BadRequest, NotFound
-from src import chatrefs, chattools, providers
+from src import chatindex, chatrefs, chattools, providers
 
 MAX_ROUNDS = 16
 HISTORY_MESSAGES = 60
@@ -105,7 +105,7 @@ def create_session(db: Session, title: str | None = None) -> ChatSession:
 
 
 def list_sessions(db: Session, limit: int = 60) -> list[dict[str, Any]]:
-    rows = db.scalars(select(ChatSession).order_by(ChatSession.updated_at.desc()).limit(limit))
+    rows = db.scalars(select(ChatSession).where(chatindex.shown()).order_by(ChatSession.updated_at.desc()).limit(limit))
     return [session_summary(s) for s in rows]
 
 
@@ -339,10 +339,18 @@ async def run_turn(
     mode: str = "auto",
     transport: Any = None,
     retry: bool = False,
+    system_extra: str = "",
+    shape: Callable[[chattools.ToolContext], None] | None = None,
+    confirm_timeout: float | None = CONFIRM_TIMEOUT,
 ) -> AsyncIterator[dict[str, Any]]:
     """One turn. With `retry`, the chat's last message is answered again:
     what came after it (a failed or stopped answer, its tool calls) is
-    dropped, and the message itself is not saved twice."""
+    dropped, and the message itself is not saved twice.
+
+    Agent runs (src/agentrun.py) add to the system prompt with
+    `system_extra`, narrow the tools with `shape` (called on the tool
+    context before anything is offered), and wait for an OK without a time
+    limit (`confirm_timeout=None`)."""
     if session_id in _RUNNING:
         raise BadRequest("This chat is still answering. Stop it or wait.")
     text = (text or "").strip()
@@ -356,6 +364,8 @@ async def run_turn(
         session = get_session(db, session_id)
         target = target_for(db, _loads(session.model_json, None))
         ctx = tool_context(db, session, web=web, mode=mode)
+        if shape is not None:
+            shape(ctx)
         if retry:
             user = _last_user(db, session_id)
             saved = _loads(user.meta_json, {})
@@ -375,7 +385,8 @@ async def run_turn(
                "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or [],
                                "references": chatrefs.shown(resolved), "at": user.created_at}}
 
-        messages = [{"role": "system", "content": system_prompt(ctx)}, *_history(db, session_id)]
+        system = system_prompt(ctx) + (f"\n\n{system_extra.strip()}" if system_extra.strip() else "")
+        messages = [{"role": "system", "content": system}, *_history(db, session_id)]
         tools = chattools.definitions(ctx)
         model_guard = guard_for(db, endpoint=True)
         repeats: dict[str, int] = {}
@@ -432,7 +443,7 @@ async def run_turn(
             messages.append({"role": "assistant", "content": answer, "tool_calls": calls})
             for call in calls:
                 holder: dict[str, Any] = {}
-                async for event in _call_events(call, ctx, meta, session_id, holder):
+                async for event in _call_events(call, ctx, meta, session_id, holder, confirm_timeout):
                     yield event
                 result: chattools.Outcome = holder["result"]
                 _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
@@ -474,7 +485,7 @@ async def run_turn(
 
 
 async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], session_id: str,
-                       out: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+                       out: dict[str, Any], timeout: float | None = CONFIRM_TIMEOUT) -> AsyncIterator[dict[str, Any]]:
     """Decide, maybe ask, then run one tool call. Puts the Outcome in `out["result"]`."""
     name, args = call["name"], call.get("arguments") or {}
     step_id = uuid.uuid4().hex[:10]
@@ -495,7 +506,7 @@ async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: d
         yield {"type": "confirm", "id": confirm_id, "title": decision.title, "detail": decision.detail,
                "tool": name, "args": chattools.summarize_args(args)}
         try:
-            allow = await asyncio.wait_for(future, timeout=CONFIRM_TIMEOUT)
+            allow = await asyncio.wait_for(future, timeout=timeout)
         except TimeoutError:
             allow = False
         finally:

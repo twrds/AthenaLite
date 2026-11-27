@@ -128,6 +128,9 @@ class ChatSession(Base):
     model_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Folders attached to this chat: a JSON list of absolute paths.
     folders_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: None for a chat. "agent" for the chat behind an agent run, which is
+    #: kept out of Recent chats, chat search and @ mentions.
+    kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class ChatMessage(Base):
@@ -712,6 +715,60 @@ class CalendarEvent(Base, JSONMixin):
             "attendees": self.attendees,
             "pending": self.pending or None,
         }
+
+
+# Agents. An agent is a saved way of working: instructions, a model, what it
+# may use and where its result goes. Each run is backed by a chat session of
+# kind "agent", so a run is answered by the chat engine and shown like a chat.
+
+
+class Agent(Base, JSONMixin):
+    __tablename__ = "agents"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), default="New agent")
+    description: Mapped[str] = mapped_column(Text, default="")
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    #: {"provider", "model", ...} as the chat composer picks it; None means the default model.
+    model_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: {ability key: bool}, see src/agents.py ABILITIES.
+    abilities_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: "auto" or "ask", as in chat.
+    mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    #: Folders it works in: a JSON list of absolute paths.
+    folders_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Where the result goes: {"kind": "none" | "note" | "draft", "folder", "to"}.
+    output_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    starred: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    template: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    last_run_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class AgentRun(Base, JSONMixin):
+    """One run of an agent. `status` is working, needs_you, done, failed,
+    stopped or interrupted. `pending_json` is the OK card it waits on."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(String(32), index=True)
+    #: The agent's name when it ran, so a run still reads after a rename or delete.
+    agent_name: Mapped[str] = mapped_column(String(120), default="")
+    session_id: Mapped[str] = mapped_column(String(32), default="")
+    task: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="working", index=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms, index=True)
+    ended_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What it made: {"files": [...], "note": {...}, "draft": {...}, "problem": "..."}.
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: An interrupted run the person put away from Needs you.
+    dismissed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
 
 _engine: Engine | None = None
 SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False)

@@ -57,9 +57,11 @@ def _startup() -> None:
     try:
         netlog.configure(database.get_pref(db, "egressLog", "public"))
         netlog.prune(db)
-        from src import endpoints
+        from src import agentrun, endpoints
 
         endpoints.migrate_single_key(db)
+        # Runs that were working or waiting when the app closed.
+        agentrun.recover(db)
     finally:
         db.close()
 

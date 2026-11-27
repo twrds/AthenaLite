@@ -120,6 +120,16 @@ def available() -> bool:
     return bool(_STATE["fts"])
 
 
+def shown() -> Any:
+    """The chats a person made. The chats behind agent runs (kind "agent")
+    are left out of Recent chats, chat search and @ mentions."""
+    from sqlalchemy import or_
+
+    from core.database import ChatSession
+
+    return or_(ChatSession.kind.is_(None), ChatSession.kind == "chat")
+
+
 #: The matching line: this many characters at most, starting a little before the first hit.
 LINE_CHARS = 160
 LEAD_CHARS = 28
@@ -216,7 +226,7 @@ def search(db: Any, q: str, *, limit: int = MAX_CHATS, per_chat: int = PER_CHAT,
         if any(m["messageId"] == turn for m in group["matches"]):
             continue
         group["matches"].append({"messageId": turn, "role": role, "snippet": snippet, "hits": hits, "at": created_at})
-    titles = {s.id: s.title for s in db.query(ChatSession).filter(ChatSession.id.in_(list(groups)))} if groups else {}
+    titles = {s.id: s.title for s in db.query(ChatSession).filter(ChatSession.id.in_(list(groups)), shown())} if groups else {}
     out = []
     for session_id, group in groups.items():
         if session_id not in titles:

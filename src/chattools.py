@@ -15,6 +15,10 @@ Writes that replace a file keep the old version in `<data>/backups/`.
 Deleting moves the file to the Vault's `.trash` folder (as Obsidian does).
 Sending mail always asks. Calendar: adding or changing an event in your own
 calendars runs in Auto; an event with people (invites) and any delete ask.
+
+An agent run narrows this further (src/agents.py): `allowed` names the only
+tools it is offered and may call, and `read_only` lists roots it may read but
+never change. The rules above still apply on top.
 """
 
 from __future__ import annotations
@@ -56,10 +60,21 @@ class ToolContext:
     calendar: bool = False
     searxng_url: str | None = None
     brave_key: str | None = None
+    #: The only tools offered, for an agent run. None offers every tool.
+    allowed: frozenset[str] | None = None
+    #: Roots that may be read but not changed (an agent that only reads the Vault).
+    read_only: list[Path] = field(default_factory=list)
 
     @property
     def roots(self) -> list[Path]:
         return [p for p in [self.vault, *self.folders] if p is not None]
+
+    def may_change(self, path: Path) -> bool:
+        """False inside a read-only root, unless the path is in one of the
+        folders, which can always be changed."""
+        if any(path == f or f in path.parents for f in (p.resolve() for p in self.folders)):
+            return True
+        return not any(path == r or r in path.parents for r in (p.resolve() for p in self.read_only))
 
 
 @dataclass
@@ -182,7 +197,7 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
     """The tools offered to the model for this chat."""
     names = [n for n, t in TOOLS.items()
              if (ctx.web or t["effect"] != "web") and (ctx.mail or not n.startswith("mail_"))
-             and (ctx.calendar or not n.startswith("calendar_"))]
+             and (ctx.calendar or not n.startswith("calendar_")) and (ctx.allowed is None or n in ctx.allowed)]
     return [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
 
 
@@ -208,6 +223,8 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
     spec = TOOLS.get(name)
     if spec is None:
         return Decision("deny", detail=f"There is no tool called {name}.")
+    if ctx.allowed is not None and name not in ctx.allowed:
+        return Decision("deny", detail=f"This agent may not use {name}.")
     effect = spec["effect"]
     if effect == "web" and not ctx.web:
         return Decision("deny", detail="Web search is off for this chat.")
@@ -228,6 +245,10 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
     outside = [p for p in paths if not inside_roots(ctx, p)]
     if effect in ("write", "trash") and any(_protected(ctx, p) for p in paths):
         return Decision("deny", detail="Obsidian's own settings and trash are not changed directly.")
+    if ctx.read_only:
+        changed = paths if effect in ("write", "trash") else [resolve(ctx, args["save_to"])] if name == "run_python" and args.get("save_to") else []
+        if any(not ctx.may_change(p) for p in changed):
+            return Decision("deny", detail="This agent may read the Vault but not change it.")
     what = ", ".join(display(ctx, p) for p in (outside or paths)[:3])
     if outside:
         verb = {"read": "Read", "write": "Change", "trash": "Delete", "run": "Use"}.get(effect, "Use")
@@ -573,6 +594,8 @@ async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
             if ctx.vault is None and not args.get("save_to"):
                 raise ToolError("There is no Vault to save the files in.")
             dest = resolve(ctx, args.get("save_to") or "Athena/Outputs")
+            if not ctx.may_change(dest):
+                raise ToolError("This agent may not save files in the Vault. Give save_to, one of its folders.")
             for made in result["files"]:
                 rel = made.relative_to(result["work"])
                 target = dest / rel

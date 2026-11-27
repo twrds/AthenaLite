@@ -29,6 +29,8 @@ TOPICS: dict[str, str] = {
     "mail_uploads": "mail",
     "calendar_sources": "calendar",
     "calendar_events": "calendar",
+    "agents": "agents",
+    "agent_runs": "agents",
 }
 
 _installed = False

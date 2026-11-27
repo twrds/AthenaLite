@@ -86,19 +86,20 @@ export const api = {
 };
 
 /**
- * POST and read the answer as server-sent events (`data: {json}` frames).
- * Calls `onEvent` for each frame and `onClose` once at the end. `abort()`
- * closes the connection.
+ * POST (or GET, with `method`) and read the answer as server-sent events
+ * (`data: {json}` frames). Calls `onEvent` for each frame and `onClose` once
+ * at the end. `abort()` closes the connection.
  */
-export function streamSSE(path, body, { onEvent, onClose } = {}) {
+export function streamSSE(path, body, { onEvent, onClose, method = "POST" } = {}) {
   const controller = new AbortController();
   (async () => {
     let response;
     try {
+      const sends = method !== "GET";
       response = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body ?? {}),
+        method,
+        headers: sends ? { "Content-Type": "application/json" } : undefined,
+        body: sends ? JSON.stringify(body ?? {}) : undefined,
         credentials: "same-origin",
         signal: controller.signal,
       });

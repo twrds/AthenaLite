@@ -120,7 +120,8 @@ function renderUser(message) {
     stamp(message.at));
 }
 
-function renderAssistant(message, sessionId, { streaming = false, onRetry = null } = {}) {
+/** One answer. Agent runs show theirs with this too, answering the OK card through `onConfirm`. */
+export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null } = {}) {
   const el = h("div", { class: "ai", dataset: message.id ? { id: message.id } : null });
   if (message.steps?.length) el.append(h("div", { class: "steps" }, message.steps.map(stepRow)));
   if (message.reasoning) {
@@ -133,7 +134,9 @@ function renderAssistant(message, sessionId, { streaming = false, onRetry = null
   else if (streaming && !message.steps?.length && !message.reasoning && !message.confirm) el.append(h("div", { class: "typing", "aria-label": "Answering" }, h("span"), h("span"), h("span")));
   for (const file of message.files ?? []) el.append(fileCard(file, sessionId));
   if (message.sources?.length) el.append(sourceChips(message.sources));
-  if (message.confirm) el.append(guardCard(message.confirm, (allow) => answerConfirm(sessionId, message, allow)));
+  if (message.confirm) {
+    el.append(guardCard(message.confirm, (allow) => (onConfirm ? onConfirm(message, allow) : answerConfirm(sessionId, message, allow))));
+  }
   if (message.error) el.append(errorLine(message.error));
   if (message.stopped) el.append(h("p", { class: "notice", text: "Stopped." }));
   const tools = [
