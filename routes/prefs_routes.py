@@ -26,6 +26,16 @@ DEFAULTS: dict[str, Any] = {
     "permissionMode": "auto",
     "searchEngine": "duckduckgo",
     "searxngUrl": "",
+    # Mail. Same names and meanings as the mail backend reads.
+    "mailRender": "always",
+    "mailKeepAttachments": "new",
+    "mailAutoFetch": True,
+    "mailPollSeconds": 300,
+    "mailIdle": True,
+    "mailSendMode": "undo",
+    "mailSendDelay": 300,
+    "mailMarkRead": True,
+    "mailSyncLimit": 50,
 }
 
 
@@ -86,8 +96,30 @@ def _url(value: Any) -> str:
     return text
 
 
+def _choice(*allowed: str):
+    def check(value: Any) -> str:
+        if value not in allowed:
+            raise BadRequest(f"Use one of: {', '.join(allowed)}.")
+        return value
+
+    return check
+
+
+def _int_between(low: int, high: int):
+    def check(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise BadRequest(f"Use a whole number from {low} to {high}.")
+        return value
+
+    return check
+
+
 CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "egressLog": _keep,
-          "chatWeb": _bool, "permissionMode": _mode, "searchEngine": _engine, "searxngUrl": _url}
+          "chatWeb": _bool, "permissionMode": _mode, "searchEngine": _engine, "searxngUrl": _url,
+          "mailRender": _choice("always", "blocked", "text"), "mailKeepAttachments": _choice("new", "all", "off"),
+          "mailAutoFetch": _bool, "mailPollSeconds": _int_between(60, 3600), "mailIdle": _bool,
+          "mailSendMode": _choice("undo", "confirm", "immediate"), "mailSendDelay": _int_between(0, 600),
+          "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500)}
 
 
 def public_prefs(db: Session) -> dict[str, Any]:

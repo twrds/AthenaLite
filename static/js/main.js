@@ -10,6 +10,7 @@ import * as live from "./live.js";
 import { AREAS, renderRail } from "./rail.js";
 import * as store from "./store.js";
 import { loadSessions, renderChat } from "./views/chat.js";
+import { renderMail } from "./views/mail.js";
 import { renderPlaceholder } from "./views/placeholder.js";
 import { renderSettings } from "./views/settings.js";
 import { renderVault } from "./views/vault.js";
@@ -47,7 +48,8 @@ function showView() {
   disposeView?.();
   const view = route.name === "settings" ? renderSettings(route)
     : route.name === "chat" ? renderChat(route)
-      : route.name === "vault" ? renderVault(route) : renderPlaceholder(route);
+      : route.name === "vault" ? renderVault(route)
+        : route.name === "mail" ? renderMail(route) : renderPlaceholder(route);
   mount(main, view.el);
   disposeView = view.dispose ?? null;
   current = { name: route.name, view };

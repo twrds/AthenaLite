@@ -347,3 +347,23 @@ def test_file_search_matches_words_not_the_whole_phrase(db, vault) -> None:
     assert "Supplier review.md" in result.content and "1 match" in result.step
     none = asyncio.run(chattools.run("search_files", {"query": "supplier holidays"}, ctx))
     assert none.content == "Nothing found."
+
+
+def test_sending_mail_always_asks_and_mail_tools_need_an_account(vault) -> None:
+    ctx = chattools.ToolContext(vault=vault)
+    names = {t["name"] for t in chattools.definitions(ctx)}
+    assert not names & {"mail_search", "mail_read", "mail_draft", "mail_send"}
+    ctx.mail = True
+    names = {t["name"] for t in chattools.definitions(ctx)}
+    assert {"mail_search", "mail_read", "mail_draft", "mail_send"} <= names
+    for mode in ("auto", "ask"):
+        ctx.mode = mode
+        decision = chattools.decide("mail_send", {"to": ["lena@nordvik.example", "omar@nordvik.example"], "cc": "priya@nordvik.example",
+                                                  "subject": "Q3 summary", "body": "Hi"}, ctx)
+        assert decision.action == "ask"
+        assert decision.title == "Send this email to 3 people?"
+        assert "lena@nordvik.example, omar@nordvik.example, priya@nordvik.example" in decision.detail and "Q3 summary" in decision.detail
+        assert decision.detail.endswith("\n\nHi"), "the person sees what is sent"
+    ctx.mode = "auto"
+    assert chattools.decide("mail_draft", {"to": ["a@b.example"], "subject": "x", "body": "y"}, ctx).action == "allow"
+    assert chattools.decide("mail_search", {"query": "invoice"}, ctx).action == "allow"

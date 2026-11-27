@@ -20,6 +20,13 @@ log = logging.getLogger("athena.livehooks")
 TOPICS: dict[str, str] = {
     "preferences": "prefs",
     "chat_sessions": "chats",
+    "mail_accounts": "mail",
+    "mail_messages": "mail",
+    "mail_outgoing": "mail",
+    "mail_new_drafts": "mail",
+    "mail_drafts": "mail",
+    "mail_parts": "mail",
+    "mail_uploads": "mail",
 }
 
 _installed = False

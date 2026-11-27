@@ -55,7 +55,9 @@ def test_state_before_setup(client) -> None:
     assert state["setupDone"] is False
     assert state["vault"] is None and state["model"] is None
     assert state["prefs"] == {"theme": "system", "networkPolicy": "open", "allowedHosts": [], "egressLog": "public",
-                              "chatWeb": True, "permissionMode": "auto", "searchEngine": "duckduckgo", "searxngUrl": ""}
+                              "chatWeb": True, "permissionMode": "auto", "searchEngine": "duckduckgo", "searxngUrl": "",
+                              "mailRender": "always", "mailKeepAttachments": "new", "mailAutoFetch": True, "mailPollSeconds": 300,
+                              "mailIdle": True, "mailSendMode": "undo", "mailSendDelay": 300, "mailMarkRead": True, "mailSyncLimit": 50}
     assert state["egress"]["today"] == 0
 
 
@@ -135,3 +137,11 @@ def test_web_search_settings(client) -> None:
     assert client.post("/api/prefs/search-key", json={"key": "test-key-brave-1234"}).json() == {"saved": True}
     assert client.get("/api/prefs/search-key").json() == {"saved": True}
     assert "test-key-brave" not in client.get("/api/state").text
+
+
+def test_mail_preferences_are_checked(client) -> None:
+    assert client.patch("/api/prefs", json={"mailRender": "sometimes"}).status_code == 400
+    assert client.patch("/api/prefs", json={"mailSendDelay": 9999}).status_code == 400
+    assert client.patch("/api/prefs", json={"mailSendDelay": True}).status_code == 400
+    prefs = client.patch("/api/prefs", json={"mailRender": "blocked", "mailSendMode": "immediate", "mailSendDelay": 0}).json()
+    assert (prefs["mailRender"], prefs["mailSendMode"], prefs["mailSendDelay"]) == ("blocked", "immediate", 0)

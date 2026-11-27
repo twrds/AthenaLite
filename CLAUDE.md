@@ -29,6 +29,10 @@ python -m core.egress               # network guard self-test
 `python tests/fake_model_server.py` starts a stand-in model on LM Studio's port (1234), so the
 chat can be tried without a real model; its docstring lists the words that trigger tool calls.
 
+`python tests/fake_mail_server.py --imap-port 1143 --smtp-port 1025` starts a stand-in mail server
+(no TLS, on this computer only); its file holds the test login. Add it in Settings, Mail with server
+127.0.0.1 and TLS off.
+
 For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
 `ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
 

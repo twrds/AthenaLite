@@ -10,8 +10,8 @@ is listed in Settings, Privacy.
 
 > **Status:** in development, nothing released yet. Built so far: first run, the app shell,
 > Chat (with files, office documents, Python, web search and answer cards), the Vault (your
-> Obsidian folder with search, links and a knowledge graph), and Settings for model servers,
-> privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
+> Obsidian folder with search, links and a knowledge graph), Mail (any IMAP account), and
+> Settings for model servers, mail, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
 > [mockups](docs/mockups/index.html).
 
 ## What's inside

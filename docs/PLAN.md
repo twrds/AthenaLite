@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat) and 2 (vault) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault) and 3 (mail) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -125,7 +125,11 @@ Each stage ends with its tests passing on all three platforms.
    search over notes and office files, backlinks and a link graph, Graphify in the background
    behind the egress proxy, and the Vault tools for chat. Model servers by address (any
    OpenAI-compatible server, key optional) also landed here.
-3. **Mail.** Sync, send, folders, attachments, images, search.
+3. **Mail.** Built. IMAP sync with push (IDLE) where the server offers it, folders, search, read and
+   star, move, archive, delete, attachments (download, read as text, save to the Vault), images
+   shown through the app with tracking pixels removed, compose with reply, reply all and forward,
+   drafts, an undo window on send, and Settings, Mail (accounts by address and app password with
+   the servers guessed). Chat can search, read and draft mail; sending from chat always asks.
 4. **Calendar.** CalDAV, calendar links, local calendar, views, meeting notes.
 5. **Agents and workflows.** Engine, Home, Library, Editor, Run, schedules.
 6. **Apps.** Kit, sandbox, saving, templates, "Change this app".

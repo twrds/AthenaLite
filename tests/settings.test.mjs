@@ -10,6 +10,8 @@ let entries = [
   { id: 2, at: NOW - 2000, method: "POST", host: "api.anthropic.com", path: "/v1/messages", scope: "public", purpose: "chat", bytesOut: 12_400, bytesIn: 900, status: 200, ms: 800, result: "sent", reason: "" },
 ];
 
+let mailAccounts = [];
+let testFails = false;
 let servers = [{ id: "e1", label: "Box", provider: "openai-compatible", baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: true, keyHint: "wxyz" }];
 
 const routes = {
@@ -32,6 +34,19 @@ const routes = {
     { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "qwen3:14b", display: "qwen3:14b" },
     { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "llama3:8b", display: "llama3:8b" }] }] }),
   "GET /api/endpoints": () => ({ endpoints: servers }),
+  "GET /api/mail/accounts": () => ({ accounts: mailAccounts, settings: {} }),
+  "GET /api/mail/guess": (_, url) => ({ imapHost: "imap.fastmail.example", imapPort: 993, imapTls: true, smtpHost: "smtp.fastmail.example", smtpPort: 465, smtpTls: true,
+    note: url.searchParams.get("email").endsWith("@outlook.example") ? "Outlook needs a Microsoft sign-in." : "" }),
+  "POST /api/mail/accounts": (body) => {
+    const account = { id: "a1", name: body.address, address: body.address, host: body.host, port: body.port, useTls: body.useTls, smtpHost: body.smtpHost, smtpPort: body.smtpPort, smtpUseTls: body.smtpUseTls, passwordSaved: true };
+    mailAccounts = [account];
+    return { account };
+  },
+  "POST /api/mail/accounts/a1/test": () => {
+    if (testFails) throw { status: 400, kind: "bad-request", message: "The server refused the password." };
+    return { ok: true };
+  },
+  "DELETE /api/mail/accounts/a1": () => { mailAccounts = []; return { ok: true }; },
   "DELETE /api/endpoints/e1": () => { servers = []; return { ok: true }; },
   "POST /api/setup/model": (body) => ({ model: { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
   "GET /api/setup/vaults": () => ({ vaults: [], current: state.vault, suggested: "~/Documents/Athena Vault" }),
@@ -43,7 +58,7 @@ const patches = () => calls.filter((c) => c.method === "PATCH" && c.path === "/a
 
 await test("Settings opens on Models with the current model", () => {
   const nav = [...document.querySelectorAll(".snav .nav")].map(text);
-  assert.deepEqual(nav, ["Models", "Privacy", "General"]);
+  assert.deepEqual(nav, ["Models", "Mail", "Privacy", "General"]);
   assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Models");
   assert.match(text(pane()), /qwen3:14bOllama on this computer/);
   assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "settings");
@@ -69,6 +84,73 @@ await test("model servers are listed and can be removed", async () => {
   await settle(60);
   assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/endpoints/e1"));
   assert.match(text(pane()), /None added\./);
+});
+
+await test("Mail: add an account with the servers guessed from the address", async () => {
+  await goTo("#/settings/mail");
+  await settle(40);
+  assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Mail");
+  click(byText(".spane .add-row", "Add an account"));
+  await settle();
+  const form = pane().querySelector(".account-form");
+  const email = form.querySelector('[aria-label="Email address"]');
+  email.value = "sara@fastmail.example";
+  email.dispatchEvent(new window.Event("change"));
+  // The click lands while the guess is still on its way.
+  click(byText(".account-form .more", "Server settings"));
+  await settle(40);
+  assert.ok(form.querySelector('[aria-label="Incoming server"]'), "server fields stay open after the guess");
+  assert.equal(form.querySelector('[aria-label="Incoming server"]').value, "imap.fastmail.example");
+  assert.equal(form.querySelector('[aria-label="Outgoing server"]').value, "smtp.fastmail.example");
+  form.querySelector('[aria-label="Password"]').value = "test-app-password-1";
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(60);
+  const sent = calls.filter((c) => c.path === "/api/mail/accounts" && c.method === "POST").at(-1).body;
+  assert.equal(sent.address, "sara@fastmail.example");
+  assert.equal(sent.host, "imap.fastmail.example");
+  assert.equal(sent.password, "test-app-password-1");
+  assert.equal(sent.smtpPassword, "test-app-password-1");
+  assert.ok(calls.some((c) => c.path === "/api/mail/accounts/a1/test"));
+  assert.match(text(pane()), /sara@fastmail\.example\s*imap\.fastmail\.example · Not synced yet/);
+  assert.ok(!document.body.textContent.includes("test-app-password-1"));
+});
+
+await test("Mail: a refused sign-in is shown and the account opens for editing", async () => {
+  testFails = true;
+  click(byText(".spane .btn", "Edit"));
+  await settle();
+  const form = pane().querySelector(".account-form");
+  assert.equal(form.querySelector('[aria-label="Email address"]').value, "sara@fastmail.example");
+  assert.equal(form.querySelector('[aria-label="Password"]').getAttribute("placeholder"), "Leave empty to keep the saved one");
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(60);
+  testFails = false;
+});
+
+await test("Mail: images, mark as read, and what Send does", async () => {
+  await goTo("#/settings/general");
+  await goTo("#/settings/mail");
+  await settle(40);
+  click(byText('.spane [aria-label="Images"] button', "On click"));
+  await settle();
+  assert.deepEqual(patches().at(-1), { mailRender: "blocked" });
+  const select = pane().querySelector('[aria-label="When I press Send"]');
+  assert.equal(select.value, "undo:300");
+  select.value = "immediate:0";
+  select.dispatchEvent(new window.Event("change"));
+  await settle();
+  assert.deepEqual(patches().at(-1), { mailSendMode: "immediate", mailSendDelay: 0 });
+  click(pane().querySelector('[aria-label="Mark as read when opened"]'));
+  await settle();
+  assert.deepEqual(patches().at(-1), { mailMarkRead: false });
+});
+
+await test("Mail: an account can be removed", async () => {
+  window.confirm = () => true;
+  click(pane().querySelector('[aria-label="Remove sara@fastmail.example"]'));
+  await settle(60);
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/mail/accounts/a1"));
+  assert.ok(byText(".spane .add-row", "Add an account"));
 });
 
 await test("Privacy shows today and the log", async () => {

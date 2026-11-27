@@ -12,6 +12,7 @@ import { modelPicker, vaultPicker } from "./pickers.js";
 
 export const SECTIONS = [
   { name: "models", label: "Models" },
+  { name: "mail", label: "Mail" },
   { name: "privacy", label: "Privacy" },
   { name: "general", label: "General" },
 ];
@@ -101,6 +102,223 @@ function modelsSection() {
   render();
   loadServers();
   return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Models" }), body) };
+}
+
+/* ---------- Mail ---------- */
+
+const SEND_CHOICES = [
+  { value: "immediate:0", label: "Send at once" },
+  { value: "confirm:0", label: "Ask before sending" },
+  { value: "undo:10", label: "Undo for 10 seconds" },
+  { value: "undo:30", label: "Undo for 30 seconds" },
+  { value: "undo:300", label: "Undo for 5 minutes" },
+];
+
+function accountForm({ onDone, account = null }) {
+  const st = { guessing: false, note: "", error: "", busy: false, servers: Boolean(account) };
+  const field = (label, input) => h("label", { class: "field" }, h("span", { text: label }), input);
+  const email = h("input", { class: "input", type: "email", value: account?.address ?? "", placeholder: "you@example.com", "aria-label": "Email address", autocomplete: "off", spellcheck: "false" });
+  const password = h("input", { class: "input", type: "password", placeholder: account ? "Leave empty to keep the saved one" : "App password", "aria-label": "Password", autocomplete: "new-password" });
+  const imapHost = h("input", { class: "input", type: "text", value: account?.host ?? "", "aria-label": "Incoming server", spellcheck: "false" });
+  const imapPort = h("input", { class: "input", type: "number", value: account?.port ?? 993, "aria-label": "Incoming port" });
+  const smtpHost = h("input", { class: "input", type: "text", value: account?.smtpHost ?? "", "aria-label": "Outgoing server", spellcheck: "false" });
+  const smtpPort = h("input", { class: "input", type: "number", value: account?.smtpPort ?? 465, "aria-label": "Outgoing port" });
+  let imapTls = account?.useTls ?? true;
+  let smtpTls = account?.smtpUseTls ?? true;
+  const username = h("input", { class: "input", type: "text", value: account?.username ?? "", placeholder: "Same as the address", "aria-label": "User name", spellcheck: "false" });
+  const body = h("div");
+  // Updated in place, so a guess that finishes while the person clicks
+  // something never replaces the button under their pointer.
+  const noteEl = h("p", { class: "sub", style: { margin: "6px 0 0" } });
+  let lastGuessed = "";
+
+  const guess = async () => {
+    const address = email.value.trim();
+    if (!address.includes("@") || account || address === lastGuessed) return;
+    lastGuessed = address;
+    st.guessing = true;
+    try {
+      const g = await api.get(`/api/mail/guess?email=${encodeURIComponent(address)}`);
+      imapHost.value = g.imapHost ?? "";
+      imapPort.value = g.imapPort ?? 993;
+      imapTls = g.imapTls ?? true;
+      smtpHost.value = g.smtpHost ?? "";
+      smtpPort.value = g.smtpPort ?? 465;
+      smtpTls = g.smtpTls ?? true;
+      st.note = g.note ?? "";
+    } catch {
+      st.note = "";
+    } finally {
+      st.guessing = false;
+      noteEl.textContent = st.note;
+      noteEl.hidden = !st.note;
+    }
+  };
+  email.addEventListener("change", guess);
+  email.addEventListener("blur", guess);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!imapHost.value.trim()) await guess();
+    st.busy = true;
+    st.error = "";
+    render();
+    const address = email.value.trim();
+    try {
+      const { account: saved } = await api.post("/api/mail/accounts", {
+        id: account?.id, name: address, address, host: imapHost.value.trim(), port: Number(imapPort.value) || null, useTls: imapTls,
+        username: username.value.trim(), password: password.value, smtpHost: smtpHost.value.trim(), smtpPort: Number(smtpPort.value) || null,
+        smtpUseTls: smtpTls, smtpUsername: username.value.trim(), smtpPassword: password.value, enabled: true,
+      });
+      try {
+        await api.post(`/api/mail/accounts/${saved.id}/test`);
+      } catch (error) {
+        st.error = `Saved, but it could not sign in: ${error.message}`;
+        st.busy = false;
+        st.servers = true;
+        render();
+        onDone?.(saved, false);
+        return;
+      }
+      onDone?.(saved, true);
+    } catch (error) {
+      st.error = error.message;
+      st.busy = false;
+      render();
+    }
+  };
+
+  const tlsSwitch = (get, set, label) => switchEl({ on: get(), label, onChange: (on) => set(on) });
+  const render = () => mount(body,
+    field("Email address", email),
+    field("Password", password),
+    h("p", { class: "sub", style: { margin: "6px 0 0" }, text: "Most providers want an app password. Make one in your account's security settings." }),
+    noteEl,
+    h("button", { class: "more", type: "button", text: st.servers ? "Hide server settings" : "Server settings", onclick: () => { st.servers = !st.servers; render(); } }),
+    st.servers ? h("div", { class: "server-fields" },
+      h("div", { class: "field-row" }, field("Incoming server (IMAP)", imapHost), field("Port", imapPort),
+        h("label", { class: "field tls" }, h("span", { text: "TLS" }), tlsSwitch(() => imapTls, (on) => { imapTls = on; }, "Incoming TLS"))),
+      h("div", { class: "field-row" }, field("Outgoing server (SMTP)", smtpHost), field("Port", smtpPort),
+        h("label", { class: "field tls" }, h("span", { text: "TLS" }), tlsSwitch(() => smtpTls, (on) => { smtpTls = on; }, "Outgoing TLS"))),
+      field("User name", username)) : null,
+    st.error ? errorLine(st.error) : null,
+    h("div", { class: "actions" },
+      h("button", { class: "btn ghost sm", type: "button", text: "Cancel", onclick: () => onDone?.(null, false) }),
+      h("button", { class: "btn primary sm", type: "submit", disabled: st.busy || null, text: st.busy ? "Signing in..." : account ? "Save" : "Add account" })));
+  noteEl.hidden = true;
+  render();
+  return h("form", { class: "pad account-form", onsubmit: submit }, body);
+}
+
+function mailSection() {
+  const body = h("div");
+  let accounts = null;
+  let adding = false;
+  let editing = null;
+  let error = "";
+
+  const load = async () => {
+    try {
+      accounts = (await api.get("/api/mail/accounts")).accounts ?? [];
+      error = "";
+    } catch (e) {
+      accounts = [];
+      error = e.message;
+    }
+    render();
+  };
+
+  const remove = async (account) => {
+    if (!window.confirm(`Remove ${account.address || account.name}? Mail stays on the server; the copy here is deleted.`)) return;
+    try {
+      await api.del(`/api/mail/accounts/${account.id}`);
+      await load();
+      toast("Removed.");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const status = (account) => {
+    if (account.lastError) return `Could not sync: ${account.lastError}`;
+    if (account.lastSyncAt) return `Synced ${new Date(account.lastSyncAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+    return "Not synced yet";
+  };
+
+  const render = () => {
+    const prefs = store.state.boot?.prefs ?? {};
+    const sendMode = prefs.mailSendMode ?? "undo";
+    const sendValue = `${sendMode}:${sendMode === "undo" ? prefs.mailSendDelay ?? 300 : 0}`;
+    const sendSelect = h("select", { class: "input", style: { width: "220px" }, "aria-label": "When I press Send", onchange: async (event) => {
+      const [mode, delay] = event.target.value.split(":");
+      try {
+        await savePrefs({ mailSendMode: mode, mailSendDelay: Number(delay) });
+        toast("Saved.");
+      } catch (e) {
+        toast(e.message);
+      }
+    } }, SEND_CHOICES.map((c) => h("option", { value: c.value, selected: c.value === sendValue || null, text: c.label })));
+    if (!SEND_CHOICES.some((c) => c.value === sendValue)) {
+      sendSelect.prepend(h("option", { value: sendValue, selected: true, text: `Undo for ${prefs.mailSendDelay} seconds` }));
+    }
+    mount(body,
+      h("div", { class: "group" }, h("h3", { text: "Accounts" }), h("div", { class: "card" },
+        accounts === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." }) : null,
+        (accounts ?? []).map((account) => editing === account.id
+          ? accountForm({ account, onDone: async () => { editing = null; await load(); } })
+          : h("div", { class: "srow" },
+            h("span", { class: "av", "aria-hidden": "true", text: (account.address || account.name || "?").slice(0, 1).toUpperCase() }),
+            h("div", { class: "txt" },
+              h("div", { class: "t", text: account.address || account.name }),
+              h("div", { class: "s", text: `${account.host} · ${status(account)}` })),
+            h("span", { class: "sp" }),
+            h("button", { class: "btn sm ghost", type: "button", text: "Edit", onclick: () => { editing = account.id; render(); } }),
+            h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${account.address || account.name}`, onclick: () => remove(account) }))),
+        adding
+          ? accountForm({ onDone: async (saved, ok) => {
+            adding = !saved ? false : !ok;
+            if (saved) toast(ok ? "Account added. Fetching mail." : "Saved. Fix the sign-in below.");
+            if (saved && !ok) editing = saved.id;
+            adding = false;
+            await load();
+          } })
+          : h("button", { class: "srow add-row", type: "button", onclick: () => { adding = true; render(); } },
+            icon("plus"), h("div", { class: "txt" }, h("div", { class: "t", text: "Add an account" }), h("div", { class: "s", text: "Any email with IMAP: Gmail, iCloud, Fastmail and most others." }))),
+      )),
+      error ? errorLine(error) : null,
+      h("div", { class: "group" }, h("h3", { text: "Reading" }), h("div", { class: "card" },
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Images" }), h("div", { class: "s", text: "Tracking pixels are always removed." })),
+          h("span", { class: "sp" }),
+          seg([{ value: "always", label: "Show" }, { value: "blocked", label: "On click" }, { value: "text", label: "Text only" }], prefs.mailRender ?? "always",
+            async (value) => { try { await savePrefs({ mailRender: value }); } catch (e) { toast(e.message); } }, "Images")),
+        h("div", { class: "srow" },
+          h("div", { class: "t", text: "Mark as read when opened" }),
+          h("span", { class: "sp" }),
+          switchEl({ on: prefs.mailMarkRead !== false, label: "Mark as read when opened", onChange: (on) => savePrefs({ mailMarkRead: on }) })),
+      )),
+      h("div", { class: "group" }, h("h3", { text: "Sending" }), h("div", { class: "card" },
+        h("div", { class: "srow" }, h("div", { class: "t", text: "When I press Send" }), h("span", { class: "sp" }), sendSelect))),
+      advancedOn() ? h("div", { class: "group" }, h("h3", { text: "Fetching" }), h("div", { class: "card" },
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Fetch mail in the background" }), h("div", { class: "s", text: "Also while no window is open." })),
+          h("span", { class: "sp" }),
+          switchEl({ on: prefs.mailAutoFetch !== false, label: "Fetch mail in the background", onChange: (on) => savePrefs({ mailAutoFetch: on }) })),
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Push mail (IDLE)" }), h("div", { class: "s", text: "New mail arrives at once where the server allows it." })),
+          h("span", { class: "sp" }),
+          switchEl({ on: prefs.mailIdle !== false, label: "Push mail", onChange: (on) => savePrefs({ mailIdle: on }) })))) : null,
+    );
+  };
+
+  render();
+  load();
+  const offAdv = store.on("advanced", render);
+  const offLive = store.on("live:mail", () => { if (!adding && !editing) load(); });
+  return {
+    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Mail" }), body),
+    dispose: () => { offAdv(); offLive(); },
+  };
 }
 
 /* ---------- Privacy ---------- */
@@ -374,7 +592,7 @@ function webSearchRows(prefs, rerender) {
 
 /* ---------- Page ---------- */
 
-const BUILDERS = { models: modelsSection, privacy: privacySection, general: generalSection };
+const BUILDERS = { models: modelsSection, mail: mailSection, privacy: privacySection, general: generalSection };
 
 export function renderSettings(route) {
   const name = BUILDERS[route.sub] ? route.sub : "models";

@@ -21,6 +21,8 @@ _SESSION = Path(tempfile.mkdtemp(prefix="athena-lite-tests-"))
 os.environ["ATHENA_LITE_DATA_DIR"] = str(_SESSION / "data")
 os.environ["ATHENA_LITE_OBSIDIAN_CONFIG"] = str(_SESSION / "obsidian.json")
 os.environ["HOME"] = str(_SESSION / "home")
+# Tests start the mail worker themselves where they need it.
+os.environ["ATHENA_LITE_MAIL_WORKER"] = "0"
 os.environ["USERPROFILE"] = str(_SESSION / "home")
 (_SESSION / "home").mkdir(parents=True, exist_ok=True)
 

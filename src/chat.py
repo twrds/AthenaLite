@@ -197,7 +197,16 @@ def tool_context(db: Session, session: ChatSession, *, web: bool, mode: str) -> 
         vault=vault, folders=folders, guard=guard_for(db), mode="ask" if mode == "ask" else "auto", web=web,
         session_id=session.id, search_engine=str(get_pref(db, "searchEngine", "duckduckgo") or "duckduckgo"),
         searxng_url=get_pref(db, "searxngUrl"), brave_key=get_secret(db, "search.braveKey") or None,
+        mail=_has_mail(db),
     )
+
+
+def _has_mail(db: Session) -> bool:
+    try:
+        from core.database import MailAccount
+    except ImportError:
+        return False
+    return db.query(MailAccount).count() > 0
 
 
 def _cards_prompt() -> str:
@@ -287,7 +296,9 @@ def _running_label(name: str, args: dict[str, Any]) -> str:
     verbs = {"web_search": "Searching the web", "web_fetch": "Reading a page", "list_files": "Listing files",
              "search_files": "Searching files", "read_file": "Reading", "write_file": "Writing", "edit_file": "Editing",
              "create_word": "Writing", "edit_word": "Editing", "create_spreadsheet": "Writing", "edit_spreadsheet": "Editing",
-             "create_slides": "Writing", "edit_slides": "Editing", "move_to_trash": "Moving to the trash", "run_python": "Running Python"}
+             "create_slides": "Writing", "edit_slides": "Editing", "move_to_trash": "Moving to the trash", "run_python": "Running Python",
+             "vault_search": "Searching the Vault for", "mail_search": "Searching mail for", "mail_read": "Reading an email",
+             "mail_draft": "Writing a draft", "mail_send": "Sending an email"}
     verb = verbs.get(name, name)
     return f"{verb} {Path(str(target)).name if name not in ('web_search', 'web_fetch') else target}".strip()
 

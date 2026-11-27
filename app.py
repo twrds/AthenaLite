@@ -70,9 +70,18 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
     _startup()
     live.attach(asyncio.get_running_loop())
     await vaultservice.start(asyncio.get_running_loop())
+    mail_worker = os.environ.get("ATHENA_LITE_MAIL_WORKER", "1") != "0"
+    if mail_worker:
+        from src import mailwork
+
+        await mailwork.start_worker()
     try:
         yield
     finally:
+        if mail_worker:
+            from src import mailwork
+
+            await mailwork.stop_worker()
         await vaultservice.stop()
         netlog.flush(timeout=2)
         live.attach(None)
