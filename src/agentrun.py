@@ -136,7 +136,12 @@ def wait(run_id: str, timeout: float = 30.0) -> bool:
 # Starting, stopping, answering.
 
 
-def start(db: Session, agent_id: str, task: str, *, transport: Any = None) -> AgentRun:
+def start(db: Session, agent_id: str, task: str, *, transport: Any = None, workflow: dict[str, Any] | None = None) -> AgentRun:
+    """Start a run. With `workflow` it is one step of a workflow run
+    (src/workflowrun.py): `{"runId", "step", "prompt", "folder"}`. Its answer
+    is handed on to the next step instead of going where the agent says, its
+    prompt gets the step's own lines, and it may read and write in the run
+    folder (and nowhere it could not already)."""
     agent = agents.get(db, agent_id)
     if agent.enabled is False:
         raise BadRequest("Turn this agent on to run it.")
@@ -144,11 +149,18 @@ def start(db: Session, agent_id: str, task: str, *, transport: Any = None) -> Ag
     if not task:
         raise BadRequest("Say what it should work on.")
     config = agents.snapshot(agent)
-    folders = config["folders"] if config["abilities"]["folders"] else []
+    folders = list(config["folders"]) if config["abilities"]["folders"] else []
+    if workflow:
+        config["output"] = {"kind": "none", "folder": "", "to": []}
+        config["extra"] = str(workflow.get("prompt") or "")
+        if workflow.get("folder"):
+            config["runFolder"] = str(workflow["folder"])
+            folders.append(config["runFolder"])
     session = ChatSession(id=new_id(), title=task.splitlines()[0][:60], kind="agent", model_json=agent.model_json,
                           folders_json=json.dumps(folders, ensure_ascii=False))
     run = AgentRun(id=new_id(), agent_id=agent.id, agent_name=agent.name, session_id=session.id, task=task, status="working",
-                   created_at=now_ms(), result_json="{}")
+                   created_at=now_ms(), result_json="{}", workflow_run_id=(workflow or {}).get("runId"),
+                   workflow_step=(workflow or {}).get("step"))
     agent.last_run_at = run.created_at
     db.add_all([session, run])
     db.commit()

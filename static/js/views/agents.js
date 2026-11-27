@@ -2,8 +2,9 @@
  * Agents: the library, the editor and a run.
  *
  * Routes: #/agents (the library, first agent selected), #/agents/<id>,
- * #/agents/<id>/edit, #/agents/<id>/run/<runId>. Needs you sits at the top of
- * the library while a run waits for an OK or was interrupted.
+ * #/agents/<id>/edit, #/agents/<id>/run/<runId>, and the workflows side under
+ * #/agents/workflows (views/workflows.js). Needs you sits at the top of the
+ * library while a run waits for an OK or was interrupted.
  *
  * Runs work on the server with no window needed. A live run is watched
  * through GET /api/agents/runs/<id>/events: everything it said so far, then
@@ -18,6 +19,7 @@ import * as store from "../store.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { renderAssistant } from "./chat.js";
 import { vaultHash } from "./vault.js";
+import { workflowScreen } from "./workflows.js";
 
 export const STATUS_WORDS = {
   working: "Working",
@@ -62,10 +64,283 @@ function modelWords(model) {
   return model.display || model.model;
 }
 
-function statusChip(status) {
+export function statusChip(status) {
   return h("span", { class: `chip ag-status ag-status-${status}` },
     LIVE.has(status) ? h("span", { class: "dot", "aria-hidden": "true" }) : null,
     STATUS_WORDS[status] ?? status);
+}
+
+export { when as whenShort };
+
+/** The switch at the top of the library sidebar. */
+export function kindSwitch(kind) {
+  const item = (id, label, href) => h("a", { class: `ag-kind-btn${kind === id ? " on" : ""}`, href, "aria-current": kind === id ? "page" : null, text: label });
+  return h("nav", { class: "ag-kind", "aria-label": "Show" }, item("agents", "Agents", "#/agents"), item("workflows", "Workflows", "#/agents/workflows"));
+}
+
+function workflowRunHash(need) {
+  return `#/agents/workflows/${encodeURIComponent(need.workflowId)}/run/${encodeURIComponent(need.workflowRunId)}`;
+}
+
+/**
+ * Needs you: OK cards answered in place, interrupted runs with Run again.
+ * A workflow's entries name the workflow and open its run. `onDone(runId)`
+ * after an answer, `onError()` after a failed one.
+ */
+export function needsSection(needs, { onDone, onError }) {
+  async function answerNeed(need, allow) {
+    try {
+      await api.post(`/api/agents/runs/${encodeURIComponent(need.runId)}/answer`, { allow });
+      onDone(need.runId);
+      toast(allow ? "Allowed. The run goes on." : "Not allowed. The run goes on without it.");
+    } catch (error) {
+      toast(error.message);
+      onError();
+    }
+  }
+  async function runAgain(need) {
+    try {
+      if (need.workflowRunId) {
+        const { run } = await api.post(`/api/workflows/runs/${encodeURIComponent(need.workflowRunId)}/again`, {});
+        location.hash = `#/agents/workflows/${encodeURIComponent(run.workflowId)}/run/${encodeURIComponent(run.id)}`;
+      } else {
+        const { run } = await api.post(`/api/agents/runs/${encodeURIComponent(need.runId)}/again`, {});
+        location.hash = `#/agents/${encodeURIComponent(run.agentId)}/run/${encodeURIComponent(run.id)}`;
+      }
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+  async function dismiss(need) {
+    try {
+      await api.post(need.workflowRunId ? `/api/workflows/runs/${encodeURIComponent(need.workflowRunId)}/dismiss`
+        : `/api/agents/runs/${encodeURIComponent(need.runId)}/dismiss`, {});
+      onDone(need.runId);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+  function needCard(need) {
+    const href = need.workflowRunId ? workflowRunHash(need) : `#/agents/${encodeURIComponent(need.agentId)}/run/${encodeURIComponent(need.runId)}`;
+    const open = h("a", { class: "btn sm ghost", href, text: "Open the run" });
+    const acts = need.kind === "ok"
+      ? [h("button", { class: "btn sm primary", type: "button", text: "Allow", onclick: () => answerNeed(need, true) }),
+        h("button", { class: "btn sm", type: "button", text: "Don't allow", onclick: () => answerNeed(need, false) }), open]
+      : [h("button", { class: "btn sm primary", type: "button", text: "Run again", onclick: () => runAgain(need) }),
+        h("button", { class: "btn sm ghost", type: "button", text: "Put away", onclick: () => dismiss(need) }), open];
+    const line = need.workflowRunId && need.kind === "ok" ? `${need.workflowName} · ${need.step}`
+      : `${need.agentName} · ${String(need.task || "").split("\n")[0]}`;
+    return h("div", { class: "need", dataset: { run: need.runId, kind: need.kind }, role: "group", "aria-label": need.title },
+      icon(need.kind === "ok" ? "shield" : "clock"),
+      h("div", { class: "need-body" },
+        h("div", { class: "need-title", text: need.title }),
+        h("div", { class: "faint small", text: line }),
+        need.kind === "ok" && need.detail ? h("div", { class: "guard-detail", text: need.detail }) : null,
+        h("div", { class: "acts" }, acts)));
+  }
+  return h("section", { class: "ag-sect ag-needs", "aria-labelledby": "ag-needs-h" },
+    h("h3", { id: "ag-needs-h", text: "Needs you" }),
+    needs.map((need) => needCard(need)));
+}
+
+async function stopRun(runId) {
+  try {
+    await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/stop`, {});
+    toast("Stopping...");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function againRun(runId) {
+  try {
+    const { run } = await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/again`, {});
+    location.hash = `#/agents/${encodeURIComponent(run.agentId)}/run/${encodeURIComponent(run.id)}`;
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/**
+ * One agent run as a thread: the task, the answer with its steps, files,
+ * sources and OK card, and where the result went. A live run streams from
+ * GET /api/agents/runs/<id>/events. `onRun(run)` hears each change of the
+ * run, for a header. The workflow run view shows a step's run with this too.
+ */
+export function runThread(runId, { onRun = () => {} } = {}) {
+  const st = { run: null, user: null, turn: null, stream: null, error: "", live: false };
+  const column = h("div", { class: "col" });
+  const thread = h("div", { class: "thread", role: "log", "aria-live": "polite" }, column);
+  let disposed = false;
+
+  const blankTurn = () => ({ role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at: Date.now() });
+
+  function apply(event) {
+    const turn = st.turn;
+    switch (event.type) {
+      case "start":
+        st.user = { ...event.userMessage };
+        st.turn = { ...blankTurn(), at: event.userMessage?.at ?? Date.now() };
+        break;
+      case "text":
+        if (turn.afterTools && turn.text) turn.text += "\n\n";
+        turn.afterTools = false;
+        turn.text += event.text;
+        break;
+      case "reasoning":
+        turn.reasoning = (turn.reasoning ?? "") + event.text;
+        break;
+      case "step": {
+        turn.afterTools = true;
+        const at = turn.steps.findIndex((s) => s.id === event.id);
+        const step = { id: event.id, label: event.label, status: event.status };
+        if (at >= 0) turn.steps[at] = step;
+        else turn.steps.push(step);
+        break;
+      }
+      case "files":
+        turn.files.push(...event.files);
+        break;
+      case "sources":
+        turn.sources.push(...event.sources);
+        break;
+      case "confirm":
+        turn.confirm = { id: event.id, title: event.title, detail: event.detail };
+        if (st.run) st.run.status = "needs_you";
+        break;
+      case "confirmed":
+        if (turn.confirm?.id === event.id) turn.confirm = null;
+        if (st.run) st.run.status = "working";
+        break;
+      case "notice":
+        turn.notices.push(event.text);
+        break;
+      case "error":
+        turn.error = event.message;
+        break;
+      default:
+        break;
+    }
+  }
+
+  function paint() {
+    const run = st.run;
+    if (!run) {
+      mount(column, st.error ? errorLine(st.error) : h("p", { class: "faint small", text: "Loading..." }));
+      return;
+    }
+    onRun(run);
+    const user = st.user ?? { text: run.task, at: run.createdAt };
+    const turn = st.turn;
+    mount(column,
+      h("div", { class: "msg-user" }, h("div", { class: "bubble", text: user.text || run.task })),
+      turn ? renderAssistant(turn, run.sessionId, { streaming: st.live, onConfirm: (message, allow) => answer(message, allow) }) : null,
+      resultBlock(run));
+  }
+
+  function resultBlock(run) {
+    if (LIVE.has(run.status)) return null;
+    const r = run.result ?? {};
+    const parts = [];
+    if (r.note) {
+      parts.push(h("div", { class: "aicard file-card ag-result" },
+        h("span", { class: "fileicon", text: "MD" }),
+        h("div", { class: "file-meta" }, h("div", { class: "file-name", text: "Saved as a note" }), h("div", { class: "faint small", text: r.note.display })),
+        h("a", { class: "btn sm", href: vaultHash(r.note.rel), text: "Open the note" })));
+    }
+    if (r.draft) {
+      parts.push(h("div", { class: "aicard file-card ag-result" },
+        h("span", { class: "fileicon", text: "MAIL" }),
+        h("div", { class: "file-meta" }, h("div", { class: "file-name", text: "Saved as a draft in Mail" }),
+          h("div", { class: "faint small", text: [r.draft.subject, (r.draft.to ?? []).join(", ")].filter(Boolean).join(" · ") })),
+        h("a", { class: "btn sm", href: "#/mail", text: "Open Mail" })));
+    }
+    if (r.problem) parts.push(errorLine(r.problem));
+    if (run.status === "interrupted" || (run.error && !st.turn?.error)) parts.push(errorLine(run.error || "This run was interrupted."));
+    if (run.status === "stopped" && !st.turn?.stopped) parts.push(h("p", { class: "notice", text: "Stopped." }));
+    return parts.length ? h("div", { class: "ag-results" }, parts) : null;
+  }
+
+  async function answer(message, allow) {
+    const confirm = message.confirm;
+    if (!confirm || confirm.answered !== undefined) return;
+    confirm.answered = allow;
+    paint();
+    try {
+      await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/answer`, { allow });
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function load() {
+    let payload;
+    try {
+      payload = await api.get(`/api/agents/runs/${encodeURIComponent(runId)}`);
+    } catch (error) {
+      st.error = error.message;
+      paint();
+      return;
+    }
+    if (disposed) return;
+    st.run = payload.run;
+    if (payload.live && LIVE.has(payload.run.status)) {
+      follow();
+      return;
+    }
+    const messages = payload.messages ?? [];
+    st.user = messages.find((m) => m.role === "user") ?? null;
+    st.turn = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
+    st.live = false;
+    paint();
+  }
+
+  let frame = 0;
+  function schedule() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+      paint();
+      if (atBottom) thread.scrollTop = thread.scrollHeight;
+    });
+  }
+
+  function follow() {
+    st.live = true;
+    st.user = { text: st.run.task, at: st.run.createdAt };
+    st.turn = blankTurn();
+    paint();
+    st.stream = streamSSE(`/api/agents/runs/${encodeURIComponent(runId)}/events`, null, {
+      method: "GET",
+      onEvent: (event) => {
+        if (event.type === "end") return;
+        apply(event);
+        schedule();
+      },
+      onClose: () => {
+        st.stream = null;
+        if (disposed) return;
+        st.live = false;
+        load();
+      },
+    });
+  }
+
+  paint();
+  load();
+  return {
+    el: thread,
+    refresh: async () => {
+      if (st.live || disposed) return;
+      load();
+    },
+    dispose: () => {
+      disposed = true;
+      st.stream?.abort();
+      if (frame) cancelAnimationFrame(frame);
+    },
+  };
 }
 
 /* ---------- The page ---------- */
@@ -101,9 +376,21 @@ export function renderAgents(route) {
     }
   }
 
+  const shared = { agents: null };
+
   async function show(r) {
     const next = parse(r);
-    const same = current && screen && current.id === next.id && current.what === next.what && current.runId === next.runId;
+    if (next.id === "workflows") {
+      const rest = String(r.sub || "").split("/").slice(1);
+      const key = `workflows/${rest.join("/")}`;
+      if (current?.key === key && screen) return;
+      current = { ...next, key };
+      screen?.dispose?.();
+      screen = workflowScreen(rest, shared);
+      mount(el, screen.el);
+      return;
+    }
+    const same = current && screen && !current.key && current.id === next.id && current.what === next.what && current.runId === next.runId;
     current = next;
     if (same) return;
     screen?.dispose?.();
@@ -133,6 +420,7 @@ export function renderAgents(route) {
     const main = h("div", { class: "page ag-main" });
     const wrap = h("div", { class: "ag-lib" },
       h("aside", { class: "ag-side" },
+        kindSwitch("agents"),
         h("div", { class: "ag-side-head" }, searchInput, h("div", { class: "menu-wrap" }, newBtn, newMenu), fileInput),
         list),
       main);
@@ -178,61 +466,11 @@ export function renderAgents(route) {
       }
       const agent = selected();
       mount(main, h("div", { class: "ag-wrap" },
-        data.needs.length ? needsSection() : null,
+        data.needs.length ? needsSection(data.needs, {
+          onDone: (runId) => { data.needs = data.needs.filter((n) => n.runId !== runId); paint(); },
+          onError: () => refresh(),
+        }) : null,
         agent ? detail(agent) : emptyMain()));
-    }
-
-    function needsSection() {
-      return h("section", { class: "ag-sect ag-needs", "aria-labelledby": "ag-needs-h" },
-        h("h3", { id: "ag-needs-h", text: "Needs you" }),
-        data.needs.map((need) => needCard(need)));
-    }
-
-    function needCard(need) {
-      const open = h("a", { class: "btn sm ghost", href: `#/agents/${encodeURIComponent(need.agentId)}/run/${encodeURIComponent(need.runId)}`, text: "Open the run" });
-      const acts = need.kind === "ok"
-        ? [h("button", { class: "btn sm primary", type: "button", text: "Allow", onclick: () => answerNeed(need, true) }),
-          h("button", { class: "btn sm", type: "button", text: "Don't allow", onclick: () => answerNeed(need, false) }), open]
-        : [h("button", { class: "btn sm primary", type: "button", text: "Run again", onclick: () => runAgain(need.runId) }),
-          h("button", { class: "btn sm ghost", type: "button", text: "Put away", onclick: () => dismiss(need.runId) }), open];
-      return h("div", { class: "need", dataset: { run: need.runId, kind: need.kind }, role: "group", "aria-label": need.title },
-        icon(need.kind === "ok" ? "shield" : "clock"),
-        h("div", { class: "need-body" },
-          h("div", { class: "need-title", text: need.title }),
-          h("div", { class: "faint small", text: `${need.agentName} · ${need.task.split("\n")[0]}` }),
-          need.kind === "ok" && need.detail ? h("div", { class: "guard-detail", text: need.detail }) : null,
-          h("div", { class: "acts" }, acts)));
-    }
-
-    async function answerNeed(need, allow) {
-      try {
-        await api.post(`/api/agents/runs/${encodeURIComponent(need.runId)}/answer`, { allow });
-        data.needs = data.needs.filter((n) => n.runId !== need.runId);
-        paint();
-        toast(allow ? "Allowed. The run goes on." : "Not allowed. The run goes on without it.");
-      } catch (error) {
-        toast(error.message);
-        refresh();
-      }
-    }
-
-    async function runAgain(runId) {
-      try {
-        const { run } = await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/again`, {});
-        location.hash = `#/agents/${encodeURIComponent(run.agentId)}/run/${encodeURIComponent(run.id)}`;
-      } catch (error) {
-        toast(error.message);
-      }
-    }
-
-    async function dismiss(runId) {
-      try {
-        await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/dismiss`, {});
-        data.needs = data.needs.filter((n) => n.runId !== runId);
-        paint();
-      } catch (error) {
-        toast(error.message);
-      }
     }
 
     function emptyMain() {
@@ -712,209 +950,24 @@ export function renderAgents(route) {
   /* ---------- A run ---------- */
 
   function runScreen(agentId, runId) {
-    const st = { run: null, user: null, turn: null, stream: null, error: "", live: false };
     const title = h("h1", { id: "view-title", text: "Run" });
     const chipHolder = h("span");
     const actions = h("span", { class: "ag-acts" });
-    const column = h("div", { class: "col" });
-    const thread = h("div", { class: "thread", role: "log", "aria-live": "polite" }, column);
+    const view = runThread(runId, {
+      onRun: (run) => {
+        title.textContent = run.agentName;
+        mount(chipHolder, statusChip(run.status));
+        mount(actions, LIVE.has(run.status)
+          ? h("button", { class: "btn sm", type: "button", onclick: () => stopRun(runId) }, icon("stop", { size: 14 }), "Stop")
+          : h("button", { class: "btn sm", type: "button", onclick: () => againRun(runId) }, icon("refresh", { size: 14 }), "Run again"));
+      },
+    });
     const node = h("div", { class: "ag-screen" },
       h("header", { class: "bar" },
         h("a", { class: "icon-btn", href: `#/agents/${encodeURIComponent(agentId)}`, title: "Back to the agent", "aria-label": "Back to the agent" }, icon("back")),
         title, chipHolder, h("span", { class: "sp" }), actions),
-      thread);
-
-    const blankTurn = () => ({ role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at: Date.now() });
-
-    function apply(event) {
-      const turn = st.turn;
-      switch (event.type) {
-        case "start":
-          st.user = { ...event.userMessage };
-          st.turn = { ...blankTurn(), at: event.userMessage?.at ?? Date.now() };
-          break;
-        case "text":
-          if (turn.afterTools && turn.text) turn.text += "\n\n";
-          turn.afterTools = false;
-          turn.text += event.text;
-          break;
-        case "reasoning":
-          turn.reasoning = (turn.reasoning ?? "") + event.text;
-          break;
-        case "step": {
-          turn.afterTools = true;
-          const at = turn.steps.findIndex((s) => s.id === event.id);
-          const step = { id: event.id, label: event.label, status: event.status };
-          if (at >= 0) turn.steps[at] = step;
-          else turn.steps.push(step);
-          break;
-        }
-        case "files":
-          turn.files.push(...event.files);
-          break;
-        case "sources":
-          turn.sources.push(...event.sources);
-          break;
-        case "confirm":
-          turn.confirm = { id: event.id, title: event.title, detail: event.detail };
-          if (st.run) st.run.status = "needs_you";
-          break;
-        case "confirmed":
-          if (turn.confirm?.id === event.id) turn.confirm = null;
-          if (st.run) st.run.status = "working";
-          break;
-        case "notice":
-          turn.notices.push(event.text);
-          break;
-        case "error":
-          turn.error = event.message;
-          break;
-        default:
-          break;
-      }
-    }
-
-    function paint() {
-      const run = st.run;
-      if (!run) {
-        mount(column, st.error ? errorLine(st.error) : h("p", { class: "faint small", text: "Loading..." }));
-        return;
-      }
-      title.textContent = run.agentName;
-      mount(chipHolder, statusChip(run.status));
-      const live = LIVE.has(run.status);
-      mount(actions,
-        live ? h("button", { class: "btn sm", type: "button", onclick: stop }, icon("stop", { size: 14 }), "Stop")
-          : h("button", { class: "btn sm", type: "button", onclick: again }, icon("refresh", { size: 14 }), "Run again"));
-      const user = st.user ?? { text: run.task, at: run.createdAt };
-      const turn = st.turn;
-      mount(column,
-        h("div", { class: "msg-user" }, h("div", { class: "bubble", text: user.text || run.task })),
-        turn ? renderAssistant(turn, run.sessionId, { streaming: st.live, onConfirm: (message, allow) => answer(message, allow) }) : null,
-        resultBlock(run));
-    }
-
-    function resultBlock(run) {
-      if (LIVE.has(run.status)) return null;
-      const r = run.result ?? {};
-      const parts = [];
-      if (r.note) {
-        parts.push(h("div", { class: "aicard file-card ag-result" },
-          h("span", { class: "fileicon", text: "MD" }),
-          h("div", { class: "file-meta" }, h("div", { class: "file-name", text: "Saved as a note" }), h("div", { class: "faint small", text: r.note.display })),
-          h("a", { class: "btn sm", href: vaultHash(r.note.rel), text: "Open the note" })));
-      }
-      if (r.draft) {
-        parts.push(h("div", { class: "aicard file-card ag-result" },
-          h("span", { class: "fileicon", text: "MAIL" }),
-          h("div", { class: "file-meta" }, h("div", { class: "file-name", text: "Saved as a draft in Mail" }),
-            h("div", { class: "faint small", text: [r.draft.subject, (r.draft.to ?? []).join(", ")].filter(Boolean).join(" · ") })),
-          h("a", { class: "btn sm", href: "#/mail", text: "Open Mail" })));
-      }
-      if (r.problem) parts.push(errorLine(r.problem));
-      if (run.status === "interrupted" || (run.error && !st.turn?.error)) parts.push(errorLine(run.error || "This run was interrupted."));
-      if (run.status === "stopped" && !st.turn?.stopped) parts.push(h("p", { class: "notice", text: "Stopped." }));
-      return parts.length ? h("div", { class: "ag-results" }, parts) : null;
-    }
-
-    async function answer(message, allow) {
-      const confirm = message.confirm;
-      if (!confirm || confirm.answered !== undefined) return;
-      confirm.answered = allow;
-      paint();
-      try {
-        await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/answer`, { allow });
-      } catch (error) {
-        toast(error.message);
-      }
-    }
-
-    async function stop() {
-      try {
-        await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/stop`, {});
-        toast("Stopping...");
-      } catch (error) {
-        toast(error.message);
-      }
-    }
-
-    async function again() {
-      try {
-        const { run } = await api.post(`/api/agents/runs/${encodeURIComponent(runId)}/again`, {});
-        location.hash = `#/agents/${encodeURIComponent(run.agentId)}/run/${encodeURIComponent(run.id)}`;
-      } catch (error) {
-        toast(error.message);
-      }
-    }
-
-    async function load() {
-      let payload;
-      try {
-        payload = await api.get(`/api/agents/runs/${encodeURIComponent(runId)}`);
-      } catch (error) {
-        st.error = error.message;
-        paint();
-        return;
-      }
-      st.run = payload.run;
-      if (payload.live && LIVE.has(payload.run.status)) {
-        follow();
-        return;
-      }
-      const messages = payload.messages ?? [];
-      st.user = messages.find((m) => m.role === "user") ?? null;
-      st.turn = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
-      st.live = false;
-      paint();
-    }
-
-    let frame = 0;
-    function schedule() {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
-        paint();
-        if (atBottom) thread.scrollTop = thread.scrollHeight;
-      });
-    }
-
-    function follow() {
-      st.live = true;
-      st.user = { text: st.run.task, at: st.run.createdAt };
-      st.turn = blankTurn();
-      paint();
-      st.stream = streamSSE(`/api/agents/runs/${encodeURIComponent(runId)}/events`, null, {
-        method: "GET",
-        onEvent: (event) => {
-          if (event.type === "end") return;
-          apply(event);
-          schedule();
-        },
-        onClose: () => {
-          st.stream = null;
-          if (disposed) return;
-          st.live = false;
-          load();
-        },
-      });
-    }
-
-    let disposed = false;
-    paint();
-    load();
-    return {
-      el: node,
-      refresh: async () => {
-        if (st.live || disposed) return;
-        load();
-      },
-      dispose: () => {
-        disposed = true;
-        st.stream?.abort();
-        if (frame) cancelAnimationFrame(frame);
-      },
-    };
+      view.el);
+    return { el: node, refresh: view.refresh, dispose: view.dispose };
   }
 
   /* ---------- Live updates ---------- */

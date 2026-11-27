@@ -13,12 +13,14 @@ A Docker sandbox for unattended agents comes in a later stage.
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import shutil
 import signal
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,11 +30,12 @@ FILE_LIMIT_BYTES = 200 * 1024 * 1024
 DEAD_PROXY = "http://127.0.0.1:9"
 
 
-def _limits() -> None:  # pragma: no cover - runs in the child process
+def _limits(seconds: float = TIMEOUT_SECONDS) -> None:  # pragma: no cover - runs in the child process
     try:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT_SECONDS + 5, TIMEOUT_SECONDS + 5))
+        cpu = int(seconds) + 5
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT_BYTES, FILE_LIMIT_BYTES))
     except (ImportError, ValueError, OSError):
         pass
@@ -80,10 +83,12 @@ def _cut(text: str) -> tuple[str, bool]:
 
 
 async def run_python(code: str, *, work_root: Path, inputs: list[Path] | None = None,
-                     timeout: float = TIMEOUT_SECONDS) -> dict[str, Any]:
+                     timeout: float = TIMEOUT_SECONDS, prepare: Callable[[Path], None] | None = None) -> dict[str, Any]:
     """Run `code`. Returns exit code, output, and the files it made or changed
     (as paths inside the working folder, which the caller must copy out before
-    calling `cleanup`)."""
+    calling `cleanup`). `prepare(work)` may put more files in the working
+    folder first (a workflow's Python step copies its run folder in); they
+    count as made only when the code changes them."""
     work = work_root / uuid.uuid4().hex[:12]
     (work / ".tmp").mkdir(parents=True)
     names: list[str] = []
@@ -91,6 +96,8 @@ async def run_python(code: str, *, work_root: Path, inputs: list[Path] | None = 
         target = work / source.name
         shutil.copy2(source, target)
         names.append(source.name)
+    if prepare is not None:
+        prepare(work)
     script = work / "main.py"
     script.write_text(code, encoding="utf-8")
     before = _snapshot(work)
@@ -100,7 +107,7 @@ async def run_python(code: str, *, work_root: Path, inputs: list[Path] | None = 
         kwargs["creationflags"] = 0x00000200  # CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
-        kwargs["preexec_fn"] = _limits
+        kwargs["preexec_fn"] = functools.partial(_limits, timeout)
     started = time.monotonic()
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-I", str(script), cwd=str(work), env=_environment(work),

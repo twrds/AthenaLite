@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar) and 5a (agents) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents) and 5b (workflows) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -160,6 +160,34 @@ Each stage ends with its tests passing on all three platforms.
    when what it needs is set up. Export and import as one JSON file, without folders or recipients.
    Left for stage 7: connections (MCP) and skills as abilities, and "From a skill". Unattended runs
    (schedules, 5c) still need the Docker sandbox for Python.
+   5b built: workflows (`src/workflows.py` for the graph, `src/workflowrun.py` for runs, tables `workflows` and
+   `workflow_runs`). A workflow is a graph of steps with a layout. An agent step is a 5a agent run (a hidden chat,
+   its agent's abilities and model) given "What to do" with inserts for the request, the previous answer, feedback
+   when sent back, the run folder, today's date and the current task; a Python step runs in the contained sandbox
+   (never a shell) with a time limit, the run folder copied in and `workflow.json` beside it, and a JSON object it
+   prints gives its answer fields. Steps report answer fields (text, number, yes or no, one of some words) in a JSON
+   block at the end of their answer. Links: Then, Only when (an answer equals a word, otherwise, or a Python step
+   succeeded or failed), Send back (the checking step's `decision` is again; at most N times, then the work goes on
+   and the run says it was not accepted), Pick one (the chooser's `pick`), and For each task (a box of steps runs once
+   per task on the list the step before it writes, one task at a time). Steps run one at a time in stage order; a step
+   runs when nothing links into it or a link into it was taken, else it is skipped. Every step may read and write in
+   the run folder, `Vault/Workflows/<name>/<date time>/`, where the final answer is saved as `Answer.md`. A step's OK
+   pauses the workflow under Needs you (named by workflow and step) until answered; Stop, Run again, interrupted after
+   a restart and several runs at once work as for agents. Saving refuses only graphs that make no sense (a circle, a
+   link to nothing); everything half done is a problem the editor lists ("1 thing to fix") and Run refuses. Pages
+   under `#/agents/workflows`: the switch Agents | Workflows in the library sidebar, search and `+` (Blank, the
+   Notes to report example, Copy an existing workflow, Import from a file), starred first then by last run, a dot
+   while running, a picture of the steps with sentences for the links, recent runs, Run, Edit and More (star,
+   duplicate, on or off, export, delete); the canvas editor (`flowedit.js`, `flowcanvas.js`, `flowcard.js`, and the
+   pure model `flowmodel.js`) with pan, zoom, Fit, the Request pill, the floating tools (Select, Add a step, Then, Only
+   when, Send back, Pick one, For each task; keys V A L I B P T; a tool goes back to Select after one use, double-click
+   keeps it, Esc returns), linking by dragging, from a step's handle or by keyboard (pick one step, then the other), the
+   fixes that apply themselves (a Then drawn backwards becomes a Send back and gives the checker accept or again; Only
+   when asks for the words), Basics and Advanced cards, Save (Cmd or Ctrl S), Undo and Redo; and the run view: the
+   canvas with each step's state and a card with the step's output, its Python output or its agent run, live. Export
+   carries the agents a workflow uses, without their folders; import uses an agent of the same name or makes it.
+   Live updates use the `agents` topic. Left for 5c: schedules and event triggers start runs through
+   `workflowrun.start(..., started_by=...)`.
 6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
 7. **Settings.** Connections, skills, privacy log, accounts, general.
 8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.

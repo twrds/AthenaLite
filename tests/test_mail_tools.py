@@ -72,6 +72,8 @@ def test_search_read_and_draft(ready) -> None:
     try:
         drafts = db.query(MailNewDraft).all()
         assert len(drafts) == 1 and "lena@nordvik.example" in (drafts[0].to_json or "")
+        assert drafts[0].body == "Thanks.\nI will look." and drafts[0].subject == "Re: numbers", "the draft keeps its text"
+        assert drafts[0].source == "chat"
     finally:
         db.close()
 

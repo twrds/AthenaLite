@@ -43,6 +43,13 @@ export const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
   at: '<circle cx="12" cy="12" r="3.5"/><path d="M15.5 9v4.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.4 6.8"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  cursor: '<path d="m6 4 12 7-5.5 1.5L10 18z"/>',
+  arrow: '<path d="M4 12h15M14 7l5 5-5 5"/>',
+  branch: '<path d="M5 6h5l4 6h5M14 12l-4 6H5M16 9l3 3-3 3"/>',
+  undo: '<path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12h-1" transform="translate(0 -6)"/>',
+  redo: '<path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0 0 12h1" transform="translate(0 -6)"/>',
+  pick: '<circle cx="6" cy="12" r="2.2"/><path d="M8.2 12H12l6-6M12 12l6 6M15 6h3v3M15 18h3v-3"/>',
+  alert: '<path d="M12 4 3 20h18z"/><path d="M12 10v4M12 17h.01"/>',
 };
 
 /** An icon as an <svg> element. Unknown names draw nothing rather than fail. */

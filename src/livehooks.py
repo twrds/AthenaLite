@@ -31,6 +31,9 @@ TOPICS: dict[str, str] = {
     "calendar_events": "calendar",
     "agents": "agents",
     "agent_runs": "agents",
+    # Workflows share the agents topic: one page, and Home (stage 5c) shows both.
+    "workflows": "agents",
+    "workflow_runs": "agents",
 }
 
 _installed = False

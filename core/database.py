@@ -768,6 +768,58 @@ class AgentRun(Base, JSONMixin):
     result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: An interrupted run the person put away from Needs you.
     dismissed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    #: Set when the run is one step of a workflow run (src/workflowrun.py).
+    workflow_run_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    workflow_step: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+# Workflows. A workflow is a graph of steps (agents and Python) with a layout;
+# see src/workflows.py for the graph and src/workflowrun.py for a run.
+
+
+class Workflow(Base, JSONMixin):
+    __tablename__ = "workflows"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), default="New workflow")
+    description: Mapped[str] = mapped_column(Text, default="")
+    #: {"nodes", "edges", "sendBack", "picks", "forEach", "layout"}, see src/workflows.py.
+    graph_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    starred: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    template: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    last_run_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class WorkflowRun(Base, JSONMixin):
+    """One run of a workflow. `status` is working, needs_you, done, failed,
+    stopped or interrupted, as for an agent run. `steps_json` holds each
+    step's state, `graph_json` the graph as it was when the run started."""
+
+    __tablename__ = "workflow_runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workflow_id: Mapped[str] = mapped_column(String(32), index=True)
+    workflow_name: Mapped[str] = mapped_column(String(120), default="")
+    request: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="working", index=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms, index=True)
+    ended_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The run folder, relative to the Vault.
+    folder: Mapped[str | None] = mapped_column(Text, nullable=True)
+    graph_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: {node id: {status, answer, fields, runId, error, tries, task, note, files, ...}}.
+    steps_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: For each task: [{title, status, answers}].
+    tasks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: {"answer": {...}, "folder": {...}, "files": [...], "notes": [...]}.
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: "person" for Run; stage 5c adds "schedule" and event triggers.
+    started_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    dismissed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 _engine: Engine | None = None

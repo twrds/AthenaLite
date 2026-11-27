@@ -524,19 +524,42 @@ INTERRUPTED_DAYS = 7
 
 def needs(db: Session) -> list[dict[str, Any]]:
     """What waits for the person: OKs first, oldest first, then runs that were
-    interrupted when the app closed."""
+    interrupted when the app closed. An OK asked by a workflow step names the
+    workflow and the step; a workflow interrupted shows once, as the workflow."""
+    from core.database import WorkflowRun
+
     out: list[dict[str, Any]] = []
+    flows: dict[str, WorkflowRun | None] = {}
+
+    def flow_of(run: AgentRun) -> WorkflowRun | None:
+        if run.workflow_run_id not in flows:
+            flows[run.workflow_run_id] = db.get(WorkflowRun, run.workflow_run_id)
+        return flows[run.workflow_run_id]
+
     for run in db.scalars(select(AgentRun).where(AgentRun.status == "needs_you").order_by(AgentRun.created_at)):
         pending = AgentRun.loads(run.pending_json, None) or {}
-        out.append({"kind": "ok", "runId": run.id, "agentId": run.agent_id, "agentName": run.agent_name, "task": run.task,
-                    "title": pending.get("title") or "Go ahead?", "detail": pending.get("detail") or "", "at": run.created_at})
+        item = {"kind": "ok", "runId": run.id, "agentId": run.agent_id, "agentName": run.agent_name, "task": run.task,
+                "title": pending.get("title") or "Go ahead?", "detail": pending.get("detail") or "", "at": run.created_at}
+        flow = flow_of(run) if run.workflow_run_id else None
+        if flow is not None:
+            steps = WorkflowRun.loads(flow.steps_json, {})
+            label = (steps.get(run.workflow_step or "") or {}).get("label") or run.agent_name
+            item.update({"workflowId": flow.workflow_id, "workflowRunId": flow.id, "workflowName": flow.workflow_name, "step": label})
+        out.append(item)
     since = now_ms() - INTERRUPTED_DAYS * 86_400_000
     for run in db.scalars(select(AgentRun).where(AgentRun.status == "interrupted", AgentRun.created_at >= since)
                           .order_by(AgentRun.created_at.desc())):
-        if run.dismissed:
+        if run.dismissed or run.workflow_run_id:
             continue
         out.append({"kind": "interrupted", "runId": run.id, "agentId": run.agent_id, "agentName": run.agent_name, "task": run.task,
                     "title": "Stopped when Athena Lite closed", "detail": run.task, "at": run.created_at})
+    for flow in db.scalars(select(WorkflowRun).where(WorkflowRun.status == "interrupted", WorkflowRun.created_at >= since)
+                           .order_by(WorkflowRun.created_at.desc())):
+        if flow.dismissed:
+            continue
+        out.append({"kind": "interrupted", "runId": flow.id, "workflowId": flow.workflow_id, "workflowRunId": flow.id,
+                    "workflowName": flow.workflow_name, "agentName": flow.workflow_name, "task": flow.request,
+                    "title": "Stopped when Athena Lite closed", "detail": flow.request, "at": flow.created_at})
     return out
 
 
@@ -555,17 +578,22 @@ def prompt(config: dict[str, Any]) -> str:
     a = config["abilities"]
     vault = "" if a["vault_read"] or a["vault_write"] else "This agent does not use the Vault. "
     read_only = "It may read the Vault but not change it. " if a["vault_read"] and not a["vault_write"] else ""
+    folder = (f"This run has a folder of its own: {config['runFolder']}. Save the files you make there, with its full path, "
+              "and read what earlier steps left there.") if config.get("runFolder") else ""
     lines = [
         f'You are working as the agent "{config["name"]}".' + (f" {config['description']}" if config["description"] else ""),
         "The person gave you a task and is not watching. Work through it with the tools you have. Do not ask questions back: "
         "make a sensible choice and say what you assumed. Steps that need the person's OK wait for them.",
         (vault + read_only).strip(),
+        folder,
         where,
         "End with a short answer: what you found or did, and the files you made.",
     ]
     text = "\n\n".join(line for line in lines if line)
     if (config.get("instructions") or "").strip():
         text += "\n\nInstructions for this agent:\n" + config["instructions"].strip()
+    if (config.get("extra") or "").strip():
+        text += "\n\n" + config["extra"].strip()
     return text
 
 
@@ -579,7 +607,13 @@ def snapshot(agent: Agent) -> dict[str, Any]:
 def shaper(config: dict[str, Any]):
     """Narrow a run's tool context to the agent's abilities."""
     a = config["abilities"]
-    tools = frozenset(tools_for(a))
+    run_folder = Path(config["runFolder"]) if config.get("runFolder") else None
+    names = tools_for(a)
+    if run_folder is not None:
+        # A workflow step reads and writes in its run folder, whatever else it may do.
+        extra = READ_TOOLS + WRITE_TOOLS + (OFFICE_TOOLS if a["office"] else [])
+        names += [t for t in extra if t not in names]
+    tools = frozenset(names)
 
     def shape(ctx: Any) -> None:
         if not (a["vault_read"] or a["vault_write"]):
@@ -587,7 +621,7 @@ def shaper(config: dict[str, Any]):
         elif not a["vault_write"] and ctx.vault is not None:
             ctx.read_only = [ctx.vault]
         if not a["folders"]:
-            ctx.folders = []
+            ctx.folders = [p for p in ctx.folders if run_folder is not None and p.resolve() == run_folder.resolve()]
         ctx.web = bool(a["web"])
         ctx.mode = config["mode"]
         ctx.allowed = tools

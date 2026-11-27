@@ -686,7 +686,9 @@ def _mail_payload(args: dict[str, Any]) -> dict[str, Any]:
     body = str(args.get("body") or "")
     html = "".join(f"<p>{_html_escape(line) or '<br>'}</p>" for line in body.split("\n"))
     payload: dict[str, Any] = {"to": _addresses(args.get("to")), "cc": _addresses(args.get("cc")), "bcc": _addresses(args.get("bcc")),
-                               "subject": str(args.get("subject") or ""), "text": body, "html": html}
+                               "subject": str(args.get("subject") or ""), "text": body, "html": html,
+                               # A saved draft reads `body`; sending reads `text` and `html`.
+                               "body": body, "source": "chat"}
     if args.get("reply_to_id"):
         payload["inReplyTo"] = str(args["reply_to_id"])
     return payload
