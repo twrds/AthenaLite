@@ -1,0 +1,20 @@
+[project]
+name = "athena-lite"
+version = "0.1.0"
+description = "A local AI workspace for office work: chat, mail, calendar, agents, apps and an Obsidian vault."
+license = "Apache-2.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["venv", "node_modules", ".private"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE"]
+ignore = ["E501", "B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Starlette's test client asks for its httpx fork; the app itself uses httpx.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

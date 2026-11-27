@@ -1,0 +1,133 @@
+/** Settings: Models, Privacy (network and the log) and General. */
+
+import assert from "node:assert/strict";
+import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
+
+const NOW = Date.now();
+let state = baseState({ egress: { today: 2, blockedToday: 1, keep: "public", keepDays: 7 } });
+let entries = [
+  { id: 3, at: NOW - 1000, method: "", host: "www.google-analytics.com", path: "", scope: "blocked", purpose: "other", bytesOut: 0, bytesIn: 0, status: 0, ms: 0, result: "blocked", reason: "Blocked 'www.google-analytics.com'. It is a known tracker." },
+  { id: 2, at: NOW - 2000, method: "POST", host: "api.anthropic.com", path: "/v1/messages", scope: "public", purpose: "chat", bytesOut: 12_400, bytesIn: 900, status: 200, ms: 800, result: "sent", reason: "" },
+];
+
+const routes = {
+  "GET /api/state": () => state,
+  "GET /api/egress/summary": () => state.egress,
+  "GET /api/egress/log": () => ({ entries, ...state.egress }),
+  "DELETE /api/egress/log": () => { entries = []; state.egress = { ...state.egress, today: 0, blockedToday: 0 }; return state.egress; },
+  "PATCH /api/prefs": (body) => {
+    if (body.allowedHosts?.includes("bad host")) throw { status: 400, kind: "bad-request", message: "'bad host' is not a host name." };
+    state.prefs = { ...state.prefs, ...body };
+    return state.prefs;
+  },
+  "GET /api/prefs": () => state.prefs,
+  "GET /api/setup/models": () => ({ local: [{ provider: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434", running: true, models: [{ name: "qwen3:14b", size: 9.3e9 }, { name: "llama3:8b", size: 4.7e9 }] }], cloud: [] }),
+  "POST /api/setup/model": (body) => ({ model: { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
+  "GET /api/setup/vaults": () => ({ vaults: [], current: state.vault, suggested: "~/Documents/Athena Vault" }),
+};
+
+const { document } = await startPage({ routes, hash: "#/settings" });
+const pane = () => document.querySelector(".spane");
+const patches = () => calls.filter((c) => c.method === "PATCH" && c.path === "/api/prefs").map((c) => c.body);
+
+await test("Settings opens on Models with the current model", () => {
+  const nav = [...document.querySelectorAll(".snav .nav")].map(text);
+  assert.deepEqual(nav, ["Models", "Privacy", "General"]);
+  assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Models");
+  assert.match(text(pane()), /qwen3:14bOllama on this computer/);
+  assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "settings");
+});
+
+await test("changing the model shows the models found and saves a pick", async () => {
+  click(byText(".spane button", "Change"));
+  await settle();
+  const options = [...pane().querySelectorAll('[aria-label="Model"] .opt')].map(text);
+  assert.deepEqual(options.slice(0, 2), ["qwen3:14bOllama · 9.3 GB", "llama3:8bOllama · 4.7 GB"]);
+  click(byText('[aria-label="Model"] .opt', "llama3:8b"));
+  await settle();
+  assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", model: "llama3:8b" });
+  assert.match(text(pane()), /llama3:8bOllama on this computer/);
+});
+
+await test("Privacy shows today and the log", async () => {
+  await goTo("#/settings/privacy");
+  assert.equal(text(pane().querySelector(".lede")), "2 requests left this computer today. 1 blocked.");
+  const rows = [...pane().querySelectorAll("tbody tr")].map((tr) => [...tr.children].map(text));
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].slice(1), ["www.google-analytics.com", "Other", "", "Blocked"]);
+  assert.deepEqual(rows[1].slice(1), ["api.anthropic.com", "Chat", "12 KB", "Sent"]);
+  const blocked = pane().querySelector("td.res-blocked");
+  assert.match(blocked.getAttribute("title"), /known tracker/);
+  assert.equal(pane().querySelector("td.host").getAttribute("title"), "www.google-analytics.com");
+});
+
+await test("turning on the allow list saves it and shows the hosts", async () => {
+  const sw = pane().querySelector('[role="switch"][aria-label="Only allow places I turned on"]');
+  assert.equal(sw.getAttribute("aria-checked"), "false");
+  click(sw);
+  await settle();
+  assert.deepEqual(patches().at(-1), { networkPolicy: "allowed" });
+  const input = pane().querySelector('[aria-label="Host name"]');
+  assert.ok(input);
+  input.value = "api.example.com";
+  input.closest("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.deepEqual(patches().at(-1), { allowedHosts: ["api.example.com"] });
+  assert.equal(text(pane().querySelector(".chips")), "api.example.com");
+});
+
+await test("a refused host is said in words and nothing is added", async () => {
+  const input = pane().querySelector('[aria-label="Host name"]');
+  input.value = "bad host";
+  input.closest("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.equal(text(document.querySelector(".toast")), "'bad host' is not a host name.");
+  assert.equal(text(pane().querySelector(".chips")), "api.example.com");
+});
+
+await test("removing a host saves the shorter list", async () => {
+  click(pane().querySelector('[aria-label="Remove api.example.com"]'));
+  await settle();
+  assert.deepEqual(patches().at(-1), { allowedHosts: [] });
+  assert.equal(pane().querySelectorAll(".chip").length, 0);
+});
+
+await test("advanced settings show the strict network and the log choice", async () => {
+  assert.equal(byText(".spane .t", "This computer only"), null);
+  click(document.querySelector('[aria-label="Show advanced settings"]'));
+  await settle();
+  assert.equal(window.localStorage.getItem("athena-lite-advanced"), "1");
+  assert.ok(byText(".spane .t", "This computer only"));
+  click(byText('.spane [aria-label="Log"] button', "Off"));
+  await settle();
+  assert.deepEqual(patches().at(-1), { egressLog: "off" });
+});
+
+await test("Clear empties the log", async () => {
+  click(byText(".spane button", "Clear"));
+  await settle();
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/egress/log"));
+  const logCard = [...pane().querySelectorAll(".group")].find((g) => text(g).startsWith("Last 7 days")).querySelector(".card");
+  assert.equal(text(logCard), "Nothing has left this computer.");
+  assert.equal(text(document.querySelector(".egress-line")), "No requests out today");
+});
+
+await test("General shows the Vault and changes the theme", async () => {
+  await goTo("#/settings/general");
+  assert.match(text(pane()), /Vault~\/Documents\/Work notes/);
+  click(byText('.spane [aria-label="Appearance"] button', "Dark"));
+  await settle();
+  assert.equal(document.documentElement.dataset.theme, "dark");
+  assert.deepEqual(patches().at(-1), { theme: "dark" });
+  assert.match(text(pane()), /0\.1\.0/);
+});
+
+await test("a missing Vault folder is pointed out", async () => {
+  const store = await import(new URL("../static/js/store.js", import.meta.url).href);
+  store.state.boot.vault = { ...store.state.boot.vault, exists: false };
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  assert.match(text(pane().querySelector(".error")), /This folder is missing/);
+});
+
+done();

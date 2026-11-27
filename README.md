@@ -8,8 +8,9 @@ Chat with a local or cloud model, keep your files in an Obsidian vault, read you
 calendar, and let agents and workflows do the repeat work. Every request that leaves your computer
 is listed in Settings, Privacy.
 
-> **Status:** in development. Nothing is released yet. See the [plan](docs/PLAN.md) and the
-> [mockups](docs/mockups/index.html).
+> **Status:** in development, nothing released yet. Built so far: first run (pick a vault and a
+> model), the app shell, and Settings for models, privacy and appearance. See the
+> [plan](docs/PLAN.md) and the [mockups](docs/mockups/index.html).
 
 ## What's inside
 
@@ -83,14 +84,11 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Then open http://127.0.0.1:7300.
+The app opens in your browser at http://127.0.0.1:7300. `python app.py --no-open` starts it
+without opening a browser. Your data is kept in the per-user app data folder (on macOS,
+`~/Library/Application Support/Athena Lite`).
 
-Tests:
-
-```bash
-python -m pytest
-for f in tests/*.test.mjs; do node "$f" || echo "FAIL $f"; done
-```
+To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Privacy
 

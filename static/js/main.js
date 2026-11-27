@@ -1,0 +1,123 @@
+/**
+ * Start the page: load `/api/state`, then show first run or the app.
+ * Routing is the URL hash (`#/mail`, `#/settings/privacy`), so a reload stays
+ * where it was.
+ */
+
+import { api } from "./api.js";
+import { $, h, mount } from "./dom.js";
+import * as live from "./live.js";
+import { AREAS, renderRail } from "./rail.js";
+import * as store from "./store.js";
+import { renderPlaceholder } from "./views/placeholder.js";
+import { renderSettings } from "./views/settings.js";
+import { renderWelcome } from "./views/welcome.js";
+
+const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
+
+export function parseHash(hash) {
+  const parts = String(hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
+  const name = NAMES.has(parts[0]) ? parts[0] : "chat";
+  return { name, sub: name === parts[0] ? parts[1] ?? "" : "" };
+}
+
+let disposeView = null;
+let disposeRail = null;
+
+function showView() {
+  const main = $("#main");
+  const route = parseHash(location.hash);
+  store.state.route = route;
+  store.emit("route", route);
+  disposeView?.();
+  const view = route.name === "settings" ? renderSettings(route) : renderPlaceholder(route);
+  mount(main, view.el);
+  disposeView = view.dispose ?? null;
+  document.title = route.name === "settings" ? "Settings · Athena Lite" : `${AREAS.find((a) => a.name === route.name)?.label} · Athena Lite`;
+}
+
+function showShell() {
+  $("#app").classList.remove("bare");
+  disposeRail?.();
+  disposeRail = renderRail($("#rail"));
+  window.removeEventListener("hashchange", showView);
+  window.addEventListener("hashchange", showView);
+  showView();
+}
+
+function showWelcome() {
+  $("#app").classList.add("bare");
+  disposeView?.();
+  const view = renderWelcome({
+    onDone: async () => {
+      store.setBoot(await api.get("/api/state"));
+      if (!location.hash) history.replaceState(null, "", "#/chat");
+      showShell();
+    },
+  });
+  mount($("#main"), view.el);
+  disposeView = view.dispose ?? null;
+  document.title = "Welcome · Athena Lite";
+}
+
+function showError(message) {
+  mount(
+    $("#main"),
+    h("div", { class: "empty" }, h("div", null,
+      h("i", { class: "mark", "aria-hidden": "true" }),
+      h("p", { text: message }),
+      h("p", null, h("button", { class: "btn sm", style: { marginTop: "12px" }, onclick: () => boot(), text: "Try again" })),
+    )),
+  );
+}
+
+let egressTimer = null;
+
+function wireLive() {
+  store.on("live:egress", () => {
+    clearTimeout(egressTimer);
+    egressTimer = setTimeout(async () => {
+      try {
+        store.setEgress(await api.get("/api/egress/summary"));
+      } catch {
+        /* the line catches up on the next event */
+      }
+    }, 250);
+  });
+  store.on("live:prefs", async (event) => {
+    // Only the preferences the page shows; the Vault path and the like
+    // arrive with their own answers.
+    const shown = ["theme", "networkPolicy", "allowedHosts", "egressLog"];
+    if (Array.isArray(event?.keys) && !event.keys.some((key) => shown.includes(key))) return;
+    try {
+      const prefs = await api.get("/api/prefs");
+      store.setPrefs(prefs);
+      window.__athenaTheme?.set(prefs.theme);
+    } catch {
+      /* stays as it was */
+    }
+  });
+  live.start();
+}
+
+let wired = false;
+
+export async function boot() {
+  let data;
+  try {
+    data = await api.get("/api/state");
+  } catch (error) {
+    showError(error.message);
+    return;
+  }
+  store.setBoot(data);
+  window.__athenaTheme?.set(data.prefs?.theme ?? "system");
+  if (!wired) {
+    wired = true;
+    wireLive();
+  }
+  if (data.setupDone) showShell();
+  else showWelcome();
+}
+
+export const ready = boot();

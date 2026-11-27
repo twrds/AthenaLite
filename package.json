@@ -1,0 +1,13 @@
+{
+  "name": "athena-lite",
+  "private": true,
+  "description": "Test tooling for the Athena Lite browser code. The app itself has no build step.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run-browser-tests.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0"
+  }
+}

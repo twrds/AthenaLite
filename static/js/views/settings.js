@@ -1,0 +1,256 @@
+/**
+ * Settings. Sections built so far: Models, Privacy, General. Later stages add
+ * Mail, Calendar, Connections, Claude Desktop and Skills.
+ */
+
+import { api } from "../api.js";
+import { bytes, clockTime, dayLabel, h, mount, tildePath } from "../dom.js";
+import { icon } from "../icons.js";
+import * as store from "../store.js";
+import { errorLine, seg, switchEl, toast } from "../ui.js";
+import { modelPicker, vaultPicker } from "./pickers.js";
+
+export const SECTIONS = [
+  { name: "models", label: "Models" },
+  { name: "privacy", label: "Privacy" },
+  { name: "general", label: "General" },
+];
+
+const ADVANCED_KEY = "athena-lite-advanced";
+
+function advancedOn() {
+  try {
+    return localStorage.getItem(ADVANCED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+async function savePrefs(changes) {
+  const prefs = await api.patch("/api/prefs", changes);
+  store.setPrefs(prefs);
+  return prefs;
+}
+
+/* ---------- Models ---------- */
+
+function modelsSection() {
+  const body = h("div");
+  let changing = false;
+
+  const render = () => {
+    const model = store.state.boot?.model;
+    const where = !model ? "" : model.kind === "local" ? `${model.label} on this computer` : `${model.label}${model.keyHint ? ` · key ending ${model.keyHint}` : ""}`;
+    mount(body,
+      h("div", { class: "group" }, h("h3", { text: "Default model" }), h("div", { class: "card" },
+        h("div", { class: "srow" },
+          icon(model?.kind === "cloud" ? "key" : "chip"),
+          h("div", { class: "txt" },
+            h("div", { class: "t", text: model ? model.model || model.label : "No model yet" }),
+            h("div", { class: "s", text: model ? where : "Pick one to start chatting." })),
+          h("span", { class: "sp" }),
+          h("button", { class: "btn sm", type: "button", text: changing ? "Done" : model ? "Change" : "Choose", onclick: () => { changing = !changing; render(); } }),
+        ),
+        changing ? h("div", { class: "pad" }, modelPicker({
+          current: model,
+          onSaved: (saved) => { store.state.boot.model = saved; changing = false; render(); toast("Model saved."); },
+        })) : null,
+      )),
+    );
+  };
+  render();
+  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Models" }), body) };
+}
+
+/* ---------- Privacy ---------- */
+
+const PURPOSES = { chat: "Chat", setup: "Setup", search: "Web search", mail: "Mail", calendar: "Calendar", agent: "Agent", graph: "Graphify", other: "Other" };
+const RESULTS = { sent: "Sent", failed: "Failed", blocked: "Blocked" };
+
+function logTable(entries) {
+  if (!entries.length) {
+    return h("p", { class: "pad faint", style: { margin: 0 }, text: "Nothing has left this computer." });
+  }
+  return h("table", { class: "t log" },
+    h("thead", null, h("tr", null, ["When", "To", "Why", "Sent", "Result"].map((label, i) => h("th", { class: i === 3 ? "num" : null, text: label })))),
+    h("tbody", null, entries.map((e) => h("tr", null,
+      h("td", { class: "mono", title: new Date(e.at).toLocaleString("en-US") }, `${dayLabel(e.at) === "Today" ? "" : `${dayLabel(e.at)} `}${clockTime(e.at)}`),
+      h("td", { class: "host", title: `${e.host}${e.path || ""}` }, e.host),
+      h("td", { text: PURPOSES[e.purpose] ?? e.purpose }),
+      h("td", { class: "num", text: e.result === "blocked" ? "" : bytes(e.bytesOut) }),
+      h("td", { class: `res-${e.result}`, title: e.reason || null, text: RESULTS[e.result] ?? e.result }),
+    ))),
+  );
+}
+
+function privacySection() {
+  const body = h("div");
+  let entries = null;
+  let error = "";
+
+  const load = async () => {
+    try {
+      const data = await api.get("/api/egress/log?days=7&limit=300");
+      entries = data.entries ?? [];
+      store.setEgress({ today: data.today, blockedToday: data.blockedToday, keep: data.keep });
+      error = "";
+    } catch (e) {
+      error = e.message;
+    }
+    render();
+  };
+
+  const render = () => {
+    const prefs = store.state.boot?.prefs ?? {};
+    const today = store.state.boot?.egress ?? {};
+    const advanced = advancedOn();
+    const hostInput = h("input", { class: "input", type: "text", placeholder: "api.example.com", "aria-label": "Host name", spellcheck: "false" });
+    const addHost = async (event) => {
+      event.preventDefault();
+      const host = hostInput.value.trim();
+      if (!host) return;
+      try {
+        await savePrefs({ allowedHosts: [...(prefs.allowedHosts ?? []), host] });
+        render();
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+    const removeHost = async (host) => {
+      await savePrefs({ allowedHosts: (prefs.allowedHosts ?? []).filter((x) => x !== host) });
+      render();
+    };
+    const count = Number(today.today) || 0;
+    const blocked = Number(today.blockedToday) || 0;
+    mount(body,
+      h("p", { class: "lede", text: `${count === 0 ? "Nothing" : count === 1 ? "1 request" : `${count} requests`} left this computer today.${blocked ? ` ${blocked} blocked.` : ""}` }),
+      h("div", { class: "group" }, h("h3", { text: "Network" }), h("div", { class: "card" },
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Only allow places I turned on" }), h("div", { class: "s", text: "Everything else is blocked and listed below." })),
+          h("span", { class: "sp" }),
+          switchEl({ on: prefs.networkPolicy === "allowed", label: "Only allow places I turned on", disabled: prefs.networkPolicy === "loopback",
+            onChange: async (on) => { await savePrefs({ networkPolicy: on ? "allowed" : "open" }); render(); } }),
+        ),
+        prefs.networkPolicy === "allowed" ? h("div", { class: "pad" },
+          h("div", { class: "s faint small", text: "Allowed places. Your model provider and mail servers are added when you set them up." }),
+          h("form", { class: "inline", onsubmit: addHost }, hostInput, h("button", { class: "btn", type: "submit", text: "Add" })),
+          h("div", { class: "chips" }, (prefs.allowedHosts ?? []).map((host) => h("span", { class: "chip" }, host,
+            h("button", { type: "button", "aria-label": `Remove ${host}`, onclick: () => removeHost(host) }, icon("close", { size: 12 }))))),
+        ) : null,
+        advanced ? h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "This computer only" }), h("div", { class: "s", text: "Blocks your own network and the internet." })),
+          h("span", { class: "sp" }),
+          switchEl({ on: prefs.networkPolicy === "loopback", label: "This computer only",
+            onChange: async (on) => { await savePrefs({ networkPolicy: on ? "loopback" : "open" }); render(); } }),
+        ) : null,
+        advanced ? h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Log" }), h("div", { class: "s", text: "What the list below keeps." })),
+          h("span", { class: "sp" }),
+          seg([{ value: "public", label: "Leaving" }, { value: "all", label: "Everything" }, { value: "off", label: "Off" }], prefs.egressLog ?? "public",
+            async (value) => { try { await savePrefs({ egressLog: value }); } catch (e) { toast(e.message); } }, "Log"),
+        ) : null,
+      )),
+      h("div", { class: "group" },
+        h("div", { class: "group-head" },
+          h("h3", { text: "Last 7 days" }),
+          entries?.length ? h("button", { class: "btn sm ghost", type: "button", text: "Clear", onclick: async () => {
+            try {
+              store.setEgress(await api.del("/api/egress/log"));
+              entries = [];
+              render();
+            } catch (e) {
+              toast(e.message);
+            }
+          } }) : null),
+        h("div", { class: "card" }, entries === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." }) : logTable(entries)),
+        error ? errorLine(error) : null,
+      ),
+    );
+  };
+
+  render();
+  load();
+  let timer = null;
+  const offLive = store.on("live:egress", () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 300);
+  });
+  const offAdv = store.on("advanced", render);
+  return {
+    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Privacy" }), body),
+    dispose: () => { offLive(); offAdv(); clearTimeout(timer); },
+  };
+}
+
+/* ---------- General ---------- */
+
+function generalSection() {
+  const body = h("div");
+  let changing = false;
+
+  const render = () => {
+    const boot = store.state.boot ?? {};
+    const vault = boot.vault;
+    const theme = window.__athenaTheme?.get() ?? boot.prefs?.theme ?? "system";
+    mount(body,
+      h("div", { class: "group" }, h("div", { class: "card" },
+        h("div", { class: "srow" },
+          icon("folder"),
+          h("div", { class: "txt" },
+            h("div", { class: "t", text: "Vault" }),
+            h("div", { class: "s path", title: vault?.path ?? "", text: vault ? vault.display ?? tildePath(vault.path) : "Not chosen" })),
+          h("span", { class: "sp" }),
+          h("button", { class: "btn sm", type: "button", text: changing ? "Done" : "Change", onclick: () => { changing = !changing; render(); } }),
+        ),
+        vault && !vault.exists ? h("div", { class: "pad" }, errorLine("This folder is missing. Choose it again or pick another.")) : null,
+        changing ? h("div", { class: "pad" }, vaultPicker({
+          current: vault,
+          onChosen: (chosen) => { store.state.boot.vault = chosen; changing = false; render(); toast("Vault saved."); },
+        })) : null,
+        h("div", { class: "srow" },
+          h("div", { class: "t", text: "Appearance" }),
+          h("span", { class: "sp" }),
+          seg([{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }], theme, async (value) => {
+            window.__athenaTheme?.set(value);
+            try {
+              await savePrefs({ theme: value });
+            } catch (e) {
+              toast(e.message);
+            }
+          }, "Appearance"),
+        ),
+        h("div", { class: "srow" }, h("div", { class: "t", text: "Version" }), h("span", { class: "sp" }), h("span", { class: "faint mono", text: boot.version ?? "" })),
+      )),
+    );
+  };
+  render();
+  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }), body) };
+}
+
+/* ---------- Page ---------- */
+
+const BUILDERS = { models: modelsSection, privacy: privacySection, general: generalSection };
+
+export function renderSettings(route) {
+  const name = BUILDERS[route.sub] ? route.sub : "models";
+  const section = BUILDERS[name]();
+  const advanced = switchEl({
+    on: advancedOn(), label: "Show advanced settings",
+    onChange: (on) => {
+      try {
+        localStorage.setItem(ADVANCED_KEY, on ? "1" : "0");
+      } catch {
+        /* private mode: the switch still works for this page */
+      }
+      store.emit("advanced", on);
+    },
+  });
+  const el = h("section", { class: "view" }, h("div", { class: "settings" },
+    h("nav", { class: "snav", "aria-label": "Settings sections" },
+      SECTIONS.map((s) => h("a", { class: "nav", href: `#/settings/${s.name}`, "aria-current": s.name === name ? "page" : null, text: s.label })),
+      h("label", { class: "adv" }, advanced, "Show advanced"),
+    ),
+    h("div", { class: "spane" }, h("div", { class: "wrap fade" }, section.el)),
+  ));
+  return { el, dispose: section.dispose };
+}

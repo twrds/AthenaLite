@@ -1,0 +1,48 @@
+# CLAUDE.md: Athena Lite
+
+Read `docs/PLAN.md` first: what the app is, the decisions and the stages.
+
+## Stack
+
+- Backend: Python 3.11+, FastAPI and uvicorn, SQLAlchemy over SQLite (WAL), httpx. Entry point
+  `app.py`. `core/` holds config, database, the network guard (`egress.py`), the egress log
+  (`netlog.py`), encrypted secrets and the security middleware. `src/` holds the logic, one
+  concern per module. `routes/` has one router per area, mounted under `/api`.
+- Frontend: vanilla ES modules in `static/js/`, no framework and no build step. One stylesheet,
+  `static/css/athena.css`. `dom.js`'s `h()` builds elements, `store.js` holds shared state,
+  `main.js` routes by URL hash, `views/` has one file per screen.
+- Tests: pytest (`tests/test_*.py`) and jsdom page tests (`tests/*.test.mjs`).
+
+## Commands
+
+```bash
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements-dev.txt && npm ci
+python app.py                       # start and open the browser (http://127.0.0.1:7300)
+python app.py --no-open --port 7301 # another port, no browser
+python -m pytest -q                 # backend tests
+node tests/run-browser-tests.mjs    # page tests
+ruff check .                        # lint
+python -m core.egress               # network guard self-test
+```
+
+For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
+`ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
+
+## Rules
+
+- **Every outbound request goes through `core/egress.py`.** New httpx clients use
+  `trust_env=False` and `build_url()`. No telemetry, no analytics, no CDN, no remote fonts.
+- **Licence-safe dependencies only.** No GPL or AGPL in what ships. Add every new package to
+  `THIRD-PARTY-NOTICES.md`; `tests/test_licenses.py` checks.
+- **Nothing private in the repo.** No real names, emails, home paths, LAN addresses or keys. Test
+  data uses `.example` domains and invented names. `.private/` is git-ignored and holds local
+  notes and the word list for `tests/test_public_safe.py`.
+- **Every change ships with tests.** A view change gets a `.test.mjs` assertion; when copy changes,
+  update the assertion to the new words.
+- **Migrations are additive.** Add a nullable column; `_add_missing_columns()` adds it on start.
+- **Copy:** US spelling, straight quotes, no em dashes, short. A label or one line.
+- **Design:** tokens from `athena.css` only; colour literals only in the token blocks. The app is
+  monochrome; `--c1` to `--c5` only inside model output (`.ai`) and app content (`.app-content`).
+  Check light and dark. At least 8 px between stacked rows.
+- The server only listens on 127.0.0.1 and refuses other Host names and cross-site writes.

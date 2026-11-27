@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: planned, nothing built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stage 0 (foundation) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -93,7 +93,8 @@ have never set up an AI tool.
     radii, no shadows, at least 8 px between stacked rows. Explicit hover, active, focus and disabled
     states.
 15. **Logo.** The owl and profile mark in ink, drawn as a mask so it follows the theme. The current
-    files in `mockups/assets/` are traced from a raster; a clean vector is part of stage 0.
+    files in `mockups/assets/` are traced from a raster; a clean vector comes with the app icons in
+    stage 9.
 16. **Nothing private in the repo.** A test and gitleaks in CI fail on personal names, personal
     emails, LAN addresses, OAuth secrets, key patterns and absolute home paths. Test data uses
     `.example` domains and invented names. Signing secrets live only in GitHub secrets.
@@ -104,9 +105,11 @@ have never set up an AI tool.
 
 Each stage ends with its tests passing on all three platforms.
 
-0. **Foundation.** Repo layout, notices, the public-safety and licence tests, gitleaks, CI, the
-   backend core (config, database, egress guard and log, encrypted secrets, live updates), the
-   shell (rail, routing, tokens, icons, logo, light and dark), first run.
+0. **Foundation.** Built. Repo layout, notices, the public-safety, licence and design tests,
+   gitleaks, CI, the backend core (config, database, egress guard and log, encrypted secrets,
+   live updates, security middleware), the shell (rail, routing, tokens, icons, logo, light and
+   dark), first run, and Settings for Models, Privacy and General. The vector logo is moved to
+   stage 9 (installers and app icons).
 1. **Chat.** Models, the chat loop, tool calling, Auto mode, cards, web search, file and office
    tools, code in the sandbox.
 2. **Vault.** Tree, preview, editor, wikilinks, Obsidian links, trash, full-text search, Graphify.

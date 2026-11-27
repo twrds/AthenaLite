@@ -1,0 +1,71 @@
+"""Test setup.
+
+Every test runs against its own data folder and its own home folder, so no
+test can read or write the real app data, a real vault or a real Obsidian
+config. The environment is set before any app module is imported.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+_SESSION = Path(tempfile.mkdtemp(prefix="athena-lite-tests-"))
+os.environ["ATHENA_LITE_DATA_DIR"] = str(_SESSION / "data")
+os.environ["ATHENA_LITE_OBSIDIAN_CONFIG"] = str(_SESSION / "obsidian.json")
+os.environ["HOME"] = str(_SESSION / "home")
+os.environ["USERPROFILE"] = str(_SESSION / "home")
+(_SESSION / "home").mkdir(parents=True, exist_ok=True)
+
+BASE_URL = "http://127.0.0.1:7300"
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A fresh data folder, home folder and Obsidian config for one test."""
+    from core import config, database, netlog, secret_storage
+    from src import live
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("ATHENA_LITE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ATHENA_LITE_OBSIDIAN_CONFIG", str(tmp_path / "obsidian.json"))
+    monkeypatch.setenv("ATHENA_LITE_PORT", "7300")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    netlog.flush()
+    database.dispose()
+    config.reload()
+    secret_storage.reset_for_tests()
+    live.reset()
+    netlog.configure("public")
+    database.init_db()
+    yield {"home": home, "data": tmp_path / "data", "obsidian": tmp_path / "obsidian.json"}
+    netlog.flush()
+    database.dispose()
+
+
+@pytest.fixture
+def db(env):
+    from core.database import SessionLocal
+
+    session = SessionLocal()
+    yield session
+    session.close()
+
+
+@pytest.fixture
+def client(env):
+    from fastapi.testclient import TestClient
+
+    import app
+
+    with TestClient(app.create_app(), base_url=BASE_URL) as test_client:
+        yield test_client

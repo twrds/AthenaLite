@@ -1,0 +1,12 @@
+# Secret scan for CI (.github/workflows/ci.yml). Uses gitleaks' built-in rules.
+title = "Athena Lite"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures that look like keys but are not."
+paths = [
+  '''tests/test_public_safe\.py''',
+  '''package-lock\.json''',
+]

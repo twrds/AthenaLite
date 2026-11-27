@@ -1,0 +1,141 @@
+"""Athena Lite: start the local server and open the app.
+
+    python app.py              start and open the browser
+    python app.py --no-open    start without opening a browser
+    python app.py --port 7301  use another port
+
+The server only listens on 127.0.0.1.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import socket
+import threading
+import time
+import webbrowser
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from core import config, database, netlog
+from core.exceptions import AthenaError
+from core.middleware import SecurityMiddleware
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+
+log = logging.getLogger("athena")
+
+
+class NoCacheStatic(StaticFiles):
+    """Static files are read fresh on every reload: there is no build step,
+    so a stale cached module would mean a page made of two versions."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Any:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+def _startup() -> None:
+    from src import livehooks
+
+    database.init_db()
+    livehooks.install()
+    netlog.install()
+    db = database.SessionLocal()
+    try:
+        netlog.configure(database.get_pref(db, "egressLog", "public"))
+        netlog.prune(db)
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
+    from src import live
+
+    _startup()
+    live.attach(asyncio.get_running_loop())
+    try:
+        yield
+    finally:
+        netlog.flush(timeout=2)
+        live.attach(None)
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title=config.APP_NAME, version=config.VERSION, lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(AthenaError)
+    async def athena_error(_request: Request, exc: AthenaError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.to_dict()})
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"error": {"kind": "bad-request", "message": "The request was not understood."}})
+
+    from routes import api_router
+
+    app.include_router(api_router)
+    app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        return FileResponse(STATIC / "img" / "icon-64.png")
+
+    app.add_middleware(SecurityMiddleware, port=config.settings.port)
+    return app
+
+
+def _open_when_ready(url: str, port: int) -> None:
+    def wait() -> None:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection((config.HOST, port), timeout=0.5):
+                    webbrowser.open(url)
+                    return
+            except OSError:
+                time.sleep(0.2)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Athena Lite")
+    parser.add_argument("--no-open", action="store_true", help="do not open a browser")
+    parser.add_argument("--port", type=int, help=f"port (default {config.DEFAULT_PORT})")
+    args = parser.parse_args()
+    if args.port:
+        os.environ["ATHENA_LITE_PORT"] = str(args.port)
+        config.reload()
+
+    import uvicorn
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    port = config.settings.port
+    url = f"http://{config.HOST}:{port}"
+    print(f"Athena Lite {config.VERSION} on {url}")
+    print(f"Data: {config.settings.data_dir}")
+    if not args.no_open:
+        _open_when_ready(url, port)
+    uvicorn.run(create_app(), host=config.HOST, port=port, log_level="warning", reload=False)
+
+
+if __name__ == "__main__":
+    main()
