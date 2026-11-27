@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
 
+const { clockTime, dayLabel, fullDateTime } = await import(new URL("../static/js/dom.js", import.meta.url).href);
+
 let sessions = [];
 let nextStream = null;
 const SAVED = {
@@ -116,7 +118,7 @@ await test("Enter sends: the chat is made and the answer streams in", async () =
   const made = calls.find((c) => c.method === "POST" && c.path === "/api/chat/sessions");
   assert.ok(made, "a chat was made");
   const sent = calls.find((c) => c.path === "/api/chat/sessions/s-new/messages");
-  assert.deepEqual(sent.body, { text: "Summarize the plan", attachments: [], web: true, mode: "auto" });
+  assert.deepEqual(sent.body, { text: "Summarize the plan", attachments: [], references: [], web: true, mode: "auto" });
   assert.equal(window.location.hash, "#/chat/s-new");
   assert.equal(text(document.querySelector(".msg-user .bubble")), "Summarize the plan");
   assert.equal(textarea().value, "");
@@ -125,6 +127,10 @@ await test("Enter sends: the chat is made and the answer streams in", async () =
   assert.match(text(answer), /The plan says ship the <script>alert\(1\)<\/script> foundation\./);
   assert.equal(answer.querySelector("script"), null);
   assert.equal(sendBtn().getAttribute("aria-label"), "Stop");
+  // Both get their time as soon as they start.
+  assert.match(text(document.querySelector(".msg-user .msg-time")), /^\d{1,2}:\d{2}( [AP]M)?$/);
+  assert.match(text(answer.querySelector(".msg-tools .msg-time")), /^\d{1,2}:\d{2}( [AP]M)?$/);
+  assert.equal(text(document.querySelector(".thread .day-divider")), "Today");
 });
 
 await test("a step that needs an OK shows a card, and Allow answers it", async () => {
@@ -236,6 +242,272 @@ await test("a deleted chat says so", async () => {
   await goTo("#/chat/s-gone");
   await settle(40);
   assert.equal(text(document.querySelector(".hello .error")), "This chat was deleted.");
+});
+
+await test("a failed answer has Retry, which answers the same message again in its place", async () => {
+  const FAILED = { id: "s-fail", title: "Budget", createdAt: 4, updatedAt: 4, model: null, folders: [], running: false };
+  sessions = [...sessions, FAILED];
+  routes["GET /api/chat/sessions/s-fail"] = () => ({ session: FAILED, messages: [
+    { id: "f1", role: "user", text: "Summarize the budget", attachments: [] },
+    { id: "f2", role: "assistant", text: "", steps: [], files: [], sources: [], notices: [],
+      error: "The connection to Box broke off while it was answering: the connection was reset." },
+  ] });
+  routes["POST /api/chat/sessions/s-fail/retry"] = () => ({ sse: (async function* () {
+    yield { type: "start", sessionId: "s-fail", messageId: "f1", retry: true, userMessage: { id: "f1", role: "user", text: "Summarize the budget", attachments: [] } };
+    yield { type: "text", text: "Travel is over by 12%." };
+    yield { type: "done", messageId: "f3" };
+  })() });
+  await goTo("#/chat/s-fail");
+  await settle(40);
+  assert.match(text(lastAnswer().querySelector(".error")), /broke off while it was answering/);
+  const button = lastAnswer().querySelector(".msg-retry");
+  assert.equal(text(button), "Retry");
+  click(button);
+  await settle(80);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/chat/sessions/s-fail/retry").at(-1).body, { web: true, mode: "auto" });
+  assert.equal(document.querySelectorAll(".thread .msg-user").length, 1, "the message is not shown twice");
+  assert.equal(document.querySelectorAll(".thread .ai").length, 1, "the failed answer is replaced");
+  assert.match(text(lastAnswer()), /Travel is over by 12%\./);
+  assert.equal(lastAnswer().querySelector(".error"), null);
+  assert.equal(lastAnswer().querySelector(".msg-retry"), null, "a good answer has no Retry");
+});
+
+await test("an answer that went well, or one not last, has no Retry", async () => {
+  await goTo("#/chat/s-old");
+  await settle(40);
+  assert.equal(document.querySelector(".thread .msg-retry"), null);
+});
+
+/* ---------- Times and days ---------- */
+
+const startOfToday = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
+const OLD_AT = new Date(2024, 2, 4, 9, 5).getTime();
+const YESTERDAY_AT = startOfToday - 12 * 3600_000;
+const TODAY_AT = Math.max(startOfToday + 60_000, Date.now() - 60_000);
+const DAYS = { id: "s-days", title: "Supplier review", createdAt: OLD_AT, updatedAt: TODAY_AT, model: null, folders: [], running: false };
+
+routes["GET /api/chat/sessions/s-days"] = () => ({ session: DAYS, messages: [
+  { id: "d1", role: "user", text: "What did the supplier say?", attachments: [], at: OLD_AT,
+    references: [{ kind: "mail", id: "mail-7", label: "Late deliveries", detail: "Lena Berg <lena@nordvik.example>" },
+      { kind: "chat", id: "s-gone", label: "A chat", missing: true }] },
+  { id: "d2", role: "assistant", text: "Four of twelve were late.", steps: [], files: [], sources: [], notices: [], error: null, at: OLD_AT + 60_000 },
+  { id: "d3", role: "user", text: "And this week?", attachments: [], at: YESTERDAY_AT },
+  { id: "d4", role: "assistant", text: "Two were late.", steps: [], files: [], sources: [], notices: [], error: null, at: YESTERDAY_AT + 30_000 },
+  { id: "d5", role: "user", text: "Draft a note.", attachments: [], at: TODAY_AT },
+  { id: "d6", role: "assistant", text: "Here is a draft.", steps: [], files: [], sources: [], notices: [], error: null, at: TODAY_AT },
+] });
+
+await test("each message and answer shows its time, with the full date on hover", async () => {
+  sessions = [...sessions, DAYS];
+  await goTo("#/chat/s-days");
+  await settle(40);
+  const users = [...document.querySelectorAll(".thread .msg-user")];
+  const answers = [...document.querySelectorAll(".thread .ai")];
+  assert.equal(users.length, 3);
+  const first = users[0].querySelector("time.msg-time");
+  assert.equal(text(first), clockTime(OLD_AT));
+  assert.equal(first.getAttribute("title"), fullDateTime(OLD_AT));
+  assert.equal(first.getAttribute("datetime"), new Date(OLD_AT).toISOString());
+  assert.match(first.getAttribute("title"), /^Monday, March 4, 2024, /);
+  const answerTime = answers[0].querySelector(".msg-tools time.msg-time");
+  assert.equal(text(answerTime), clockTime(OLD_AT + 60_000));
+  assert.equal(answerTime.getAttribute("title"), fullDateTime(OLD_AT + 60_000));
+  assert.equal(clockTime(OLD_AT, { hour12: false }), "09:05");
+  assert.equal(clockTime(OLD_AT, { hour12: true }), "9:05 AM");
+});
+
+await test("a day divider comes before the first message of each day", () => {
+  const dividers = [...document.querySelectorAll(".thread .day-divider")];
+  assert.deepEqual(dividers.map(text), ["Mon, Mar 4", "Yesterday", "Today"]);
+  assert.equal(dayLabel(OLD_AT), "Mon, Mar 4");
+  assert.deepEqual(dividers.map((d) => d.nextElementSibling.dataset.id), ["d1", "d3", "d5"]);
+  assert.equal(dividers[0].getAttribute("role"), "separator");
+});
+
+await test("a saved message shows the chips of what it mentioned", () => {
+  const chips = [...document.querySelectorAll(".thread .msg-user")][0].querySelectorAll(".ref-chip");
+  assert.deepEqual([...chips].map(text), ["Late deliveries", "A chat"]);
+  assert.ok(chips[1].classList.contains("gone"), "a mention that no longer exists is struck through");
+});
+
+/* ---------- @ mentions ---------- */
+
+const MENTIONS = { groups: [
+  { kind: "file", label: "Files", items: [
+    { kind: "file", id: "Notes/plan.md", label: "plan.md", detail: "Vault/Notes" },
+    { kind: "file", id: "Reports/Plan review.docx", label: "Plan review.docx", detail: "Vault/Reports" }] },
+  { kind: "mail", label: "Mail", items: [
+    { kind: "mail", id: "mail-9", label: "Supplier plan", detail: "Omar Haddad <omar@nordvik.example>", date: "2026-11-20T09:00+00:00" }] },
+  { kind: "chat", label: "Chats", items: [{ kind: "chat", id: "s-q3", label: "Q3 planning", at: OLD_AT }] },
+] };
+const asked = [];
+routes["GET /api/chat/mentions"] = (_body, url) => {
+  asked.push({ q: url.searchParams.get("q"), session: url.searchParams.get("session") });
+  return url.searchParams.get("q") ? MENTIONS : { groups: [{ kind: "chat", label: "Recent chats", items: [{ kind: "chat", id: "s-q3", label: "Q3 planning", at: OLD_AT }] }] };
+};
+const palette = () => composer().querySelector(".mention");
+const paletteInput = () => palette().querySelector('[role="combobox"]');
+const options = () => [...palette().querySelectorAll('[role="option"]')];
+
+function key(target, name) {
+  const event = new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event;
+}
+
+await test("typing @ at the start of a word opens the palette instead of typing it", async () => {
+  type("Compare ");
+  textarea().focus();
+  textarea().setSelectionRange(8, 8);
+  const event = key(textarea(), "@");
+  assert.equal(event.defaultPrevented, true, "the @ is not typed");
+  await settle(40);
+  assert.equal(palette().hidden, false);
+  assert.equal(document.activeElement, paletteInput());
+  assert.equal(textarea().value, "Compare ");
+  assert.deepEqual(asked.at(-1), { q: "", session: "s-days" });
+  assert.deepEqual(options().map(text).map((t) => t.split(" ")[0]), ["Q3"]);
+  assert.equal(composer().querySelector('[aria-label="Mention a file, email or chat"]').getAttribute("aria-expanded"), "true");
+});
+
+await test("the palette searches files, mail and chats in one list, grouped by kind", async () => {
+  paletteInput().value = "pl";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  paletteInput().value = "plan";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  await settle(250);
+  assert.equal(asked.filter((a) => a.q === "plan").length, 1, "debounced: one search");
+  assert.equal(asked.filter((a) => a.q === "pl").length, 0);
+  const input = paletteInput();
+  const list = palette().querySelector('[role="listbox"]');
+  assert.equal(input.getAttribute("aria-controls"), list.id);
+  assert.equal(input.getAttribute("aria-label"), "Search files, mail and chats");
+  const groups = [...list.querySelectorAll('[role="group"]')];
+  assert.deepEqual(groups.map((g) => text(g.querySelector(".menu-label"))), ["Files", "Mail", "Chats"]);
+  assert.equal(groups[0].getAttribute("aria-labelledby"), groups[0].querySelector(".menu-label").id);
+  assert.equal(options().length, 4);
+  assert.deepEqual(options().map((o) => o.dataset.kind), ["file", "file", "mail", "chat"]);
+  assert.ok(options().every((o) => o.querySelector("svg")), "each kind has its icon");
+  assert.match(text(options()[2]), /Supplier plan/);
+  assert.equal(options()[0].getAttribute("aria-selected"), "true");
+  assert.equal(input.getAttribute("aria-activedescendant"), options()[0].id);
+});
+
+await test("arrow keys move and Enter picks: a chip, and the caret returns", async () => {
+  key(paletteInput(), "ArrowDown");
+  key(paletteInput(), "ArrowDown");
+  assert.equal(options()[2].getAttribute("aria-selected"), "true");
+  key(paletteInput(), "ArrowUp");
+  assert.equal(paletteInput().getAttribute("aria-activedescendant"), options()[1].id);
+  key(paletteInput(), "ArrowUp");
+  key(paletteInput(), "ArrowUp");
+  assert.equal(options()[3].getAttribute("aria-selected"), "true", "it wraps around");
+  key(paletteInput(), "ArrowDown");
+  key(paletteInput(), "ArrowDown");
+  key(paletteInput(), "Enter");
+  await settle();
+  assert.equal(palette().hidden, true);
+  assert.equal(document.activeElement, textarea());
+  assert.equal(textarea().selectionStart, 8);
+  const chip = composer().querySelector(".composer-chips .ref-chip");
+  assert.equal(text(chip), "Plan review.docx");
+  assert.equal(composer().querySelector(".composer-chips").hidden, false);
+  assert.ok(composer().querySelector('[aria-label="Remove Plan review.docx"]'));
+});
+
+await test("an @ inside a word is typed as it is", () => {
+  type("mail me at a");
+  textarea().setSelectionRange(12, 12);
+  const event = key(textarea(), "@");
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(palette().hidden, true);
+  type("Compare ");
+});
+
+await test("an @ that arrives without a key press (an on-screen keyboard) opens it too", async () => {
+  type("Compare ");
+  textarea().setSelectionRange(8, 8);
+  const event = new window.InputEvent("beforeinput", { inputType: "insertText", data: "@", bubbles: true, cancelable: true });
+  textarea().dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  await settle(40);
+  assert.equal(palette().hidden, false);
+  key(paletteInput(), "Escape");
+  assert.equal(palette().hidden, true);
+  const inWord = new window.InputEvent("beforeinput", { inputType: "insertText", data: "@", bubbles: true, cancelable: true });
+  type("mail me at a");
+  textarea().setSelectionRange(12, 12);
+  textarea().dispatchEvent(inWord);
+  assert.equal(inWord.defaultPrevented, false);
+  type("Compare ");
+});
+
+await test("the @ button opens it too, Escape closes it, and a click picks", async () => {
+  const at = composer().querySelector('[aria-label="Mention a file, email or chat"]');
+  click(at);
+  await settle(40);
+  assert.equal(palette().hidden, false);
+  key(paletteInput(), "Escape");
+  assert.equal(palette().hidden, true);
+  assert.equal(document.activeElement, textarea());
+  assert.equal(at.getAttribute("aria-expanded"), "false");
+  click(at);
+  paletteInput().value = "plan";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  await settle(250);
+  click(options().find((o) => o.dataset.kind === "chat"));
+  await settle();
+  assert.equal(palette().hidden, true);
+  assert.deepEqual([...composer().querySelectorAll(".composer-chips .ref-chip")].map(text), ["Plan review.docx", "Q3 planning"]);
+  // Picking the same one again does not add it twice.
+  click(at);
+  paletteInput().value = "plan";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  await settle(250);
+  click(options().find((o) => o.dataset.kind === "chat"));
+  await settle();
+  assert.equal(composer().querySelectorAll(".composer-chips .ref-chip").length, 2);
+  click(at);
+  paletteInput().value = "plan";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  await settle(250);
+  click(options().find((o) => o.dataset.kind === "mail"));
+  await settle();
+  click(composer().querySelector('[aria-label="Remove Supplier plan"]'));
+  assert.deepEqual([...composer().querySelectorAll(".composer-chips .ref-chip")].map(text), ["Plan review.docx", "Q3 planning"]);
+});
+
+await test("sending carries the mentions as references, and the message shows them", async () => {
+  routes["POST /api/chat/sessions/s-days/messages"] = (body) => ({ sse: scripted([
+    { type: "start", sessionId: "s-days", messageId: "d7", userMessage: { id: "d7", role: "user", text: body.text, attachments: [], at: Date.now(),
+      references: [{ kind: "file", id: "Reports/Plan review.docx", label: "Plan review.docx", detail: "Vault/Reports/Plan review.docx" },
+        { kind: "chat", id: "s-q3", label: "Q3 planning" }] } },
+    { type: "text", text: "Both agree." },
+    { type: "done", messageId: "d8" },
+  ]) });
+  type("Compare these");
+  pressEnter();
+  await settle(80);
+  const sent = calls.filter((c) => c.path === "/api/chat/sessions/s-days/messages").at(-1);
+  assert.deepEqual(sent.body.references, [{ kind: "file", id: "Reports/Plan review.docx" }, { kind: "chat", id: "s-q3" }]);
+  assert.equal(composer().querySelectorAll(".composer-chips .ref-chip").length, 0, "the chips go with the message");
+  const last = [...document.querySelectorAll(".thread .msg-user")].at(-1);
+  assert.deepEqual([...last.querySelectorAll(".ref-chip")].map(text), ["Plan review.docx", "Q3 planning"]);
+  assert.match(text(lastAnswer()), /Both agree\./);
+});
+
+await test("a message can be only mentions", async () => {
+  const at = composer().querySelector('[aria-label="Mention a file, email or chat"]');
+  click(at);
+  paletteInput().value = "plan";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  await settle(250);
+  click(options()[0]);
+  await settle();
+  assert.equal(textarea().value, "");
+  assert.equal(sendBtn().disabled, false);
+  click(composer().querySelector('[aria-label="Remove plan.md"]'));
+  assert.equal(sendBtn().disabled, true);
 });
 
 done();

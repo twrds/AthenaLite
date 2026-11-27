@@ -30,6 +30,7 @@ import json
 import os
 import re
 import tempfile
+import warnings
 import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -322,14 +323,43 @@ def _table_rows(table: Any) -> list[list[str]]:
     return _trim_rows(rows)
 
 
-def _read_xlsx(path: Path) -> tuple[str, dict]:
+#: openpyxl's warning for an Excel feature it cannot keep (slicers, data
+#: validation lists, some conditional formats). Reading is unaffected;
+#: saving would drop the feature, so `edit_xlsx` writes a copy instead.
+_DROPPED = re.compile(r"^(?P<what>.+?) extension is not supported and will be removed")
+
+
+def _load_xlsx(path: Path, **options: Any) -> tuple[Any, list[str]]:
+    """The workbook, and the Excel features openpyxl would drop on saving it."""
     import openpyxl
 
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        book = openpyxl.load_workbook(str(path), **options)
+    dropped: list[str] = []
+    for warning in caught:
+        match = _DROPPED.match(str(warning.message))
+        if match and match.group("what").lower() not in dropped:
+            dropped.append(match.group("what").lower())
+        elif not match:
+            warnings.warn_explicit(warning.message, warning.category, warning.filename, warning.lineno)
+    return book, dropped
+
+
+def _read_xlsx(path: Path) -> tuple[str, dict]:
+    # Read-only sheets are parsed while their rows are read, so the warning
+    # for a feature openpyxl cannot carry comes then. Reading loses nothing.
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=r".* extension is not supported and will be removed", category=UserWarning)
+        return _read_xlsx_quietly(path)
+
+
+def _read_xlsx_quietly(path: Path) -> tuple[str, dict]:
     try:
         # Two read-only passes in step: the values Excel last computed, and the
         # formulas, for cells that were never computed (a file a script wrote).
-        values = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
-        formulas = openpyxl.load_workbook(str(path), read_only=True, data_only=False)
+        values, _ = _load_xlsx(path, read_only=True, data_only=True)
+        formulas, _ = _load_xlsx(path, read_only=True, data_only=False)
     except Exception as exc:  # noqa: BLE001
         raise _open_failed(path, "xlsx", exc) from exc
 
@@ -620,6 +650,20 @@ def _atomic_save(path: Path, save: Callable[[str], None]) -> None:
         except OSError:
             pass
         raise
+
+
+def _copy_name(path: Path) -> Path:
+    """`Budget (edited).xlsx`, or `Budget (edited 2).xlsx` when that is taken."""
+    for number in range(1, 100):
+        label = "edited" if number == 1 else f"edited {number}"
+        candidate = path.with_name(f"{path.stem} ({label}){path.suffix}")
+        if not candidate.exists():
+            return candidate
+    raise BadRequest("Too many edited copies of this workbook already. Tidy them up first.")
+
+
+def _listing(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def _result(path: Path, kind: str, summary: str, **extra: Any) -> dict:
@@ -1052,7 +1096,6 @@ def edit_xlsx(
 ) -> dict:
     """Set cells (`{"B2": 5, "C2": "=B2*2"}`), append rows to a sheet (the
     first one unless `sheet` is given) and/or add new sheets."""
-    import openpyxl
     if not cells and not append_rows and not add_sheets:
         raise BadRequest("Nothing to change: give cells, append_rows or add_sheets.")
     if cells is not None and not isinstance(cells, dict):
@@ -1063,9 +1106,13 @@ def edit_xlsx(
     path = _existing(path, {".xlsx", ".xlsm"}, "a workbook")
     _check_zip(path, "xlsx")
     try:
-        book = openpyxl.load_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
+        book, dropped = _load_xlsx(path, keep_vba=path.suffix.lower() == ".xlsm")
     except Exception as exc:  # noqa: BLE001
         raise _open_failed(path, "xlsx", exc) from exc
+    original = path
+    if dropped:
+        # Saving over it would remove those features: the changes go to a copy.
+        path = _copy_name(path)
 
     if sheet is not None and sheet not in book.sheetnames:
         raise BadRequest(f'No sheet named "{sheet}". Sheets: {", ".join(book.sheetnames)}.')
@@ -1094,6 +1141,9 @@ def edit_xlsx(
 
     _atomic_save(path, book.save)
     bits = []
+    if dropped:
+        bits.append(f"{original.name} uses Excel features that would be lost on saving ({_listing(dropped)}), "
+                    f"so the changes are in a copy, {path.name}, and the original is unchanged")
     if set_count:
         bits.append(f"set {_plural(set_count, 'cell')} in {ws.title}")
     if append_rows:

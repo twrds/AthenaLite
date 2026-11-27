@@ -762,6 +762,10 @@ def init_db() -> None:
     bind = engine()
     Base.metadata.create_all(bind)
     _add_missing_columns(bind)
+    # The chat search index: created when missing and filled for older chats.
+    from src import chatindex
+
+    chatindex.ensure(bind)
 
 
 def dispose() -> None:

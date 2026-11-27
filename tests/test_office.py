@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import io
 import os
+import warnings
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -551,3 +553,48 @@ def test_a_title_repeated_as_the_first_heading_is_written_once(tmp_path) -> None
     path = tmp_path / "t.docx"
     office.write_docx(path, "# Summary\n\nBody.", title="Summary")
     assert office.read_file(path)["text"].count("Summary") == 1
+
+
+def _with_list_validation(path: Path) -> None:
+    """A workbook whose cell A2 has a drop-down list kept the way Excel 2010+
+    keeps it (an x14 extension openpyxl cannot carry)."""
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active.title = "Orders"
+    book.active["A1"] = "Status"
+    book.save(str(path))
+    ext = ('<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" '
+           'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">'
+           '<x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">'
+           '<x14:dataValidation type="list"><x14:formula1><xm:f>Orders!$C$1:$C$3</xm:f></x14:formula1>'
+           '<xm:sqref>A2</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>')
+    with zipfile.ZipFile(path) as old:
+        parts = {name: old.read(name) for name in old.namelist()}
+    sheet = "xl/worksheets/sheet1.xml"
+    parts[sheet] = parts[sheet].replace(b"</worksheet>", ext.encode() + b"</worksheet>")
+    with zipfile.ZipFile(path, "w") as new:
+        for name, data in parts.items():
+            new.writestr(name, data)
+
+
+def test_reading_a_workbook_with_excel_only_features_is_quiet(tmp_path: Path) -> None:
+    path = tmp_path / "Orders.xlsx"
+    _with_list_validation(path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        text = office.read_file(path)["text"]
+    assert "Status" in text
+
+
+def test_editing_such_a_workbook_writes_a_copy_and_keeps_the_original(tmp_path: Path) -> None:
+    path = tmp_path / "Orders.xlsx"
+    _with_list_validation(path)
+    before = path.read_bytes()
+    result = office.edit_xlsx(path, cells={"B1": "Total"})
+    assert path.read_bytes() == before, "the drop-down list is still in the original"
+    assert result["path"] == str(tmp_path / "Orders (edited).xlsx")
+    assert result["summary"].startswith("Orders.xlsx uses Excel features that would be lost on saving (data validation), "
+                                        "so the changes are in a copy, Orders (edited).xlsx, and the original is unchanged.")
+    second = office.edit_xlsx(path, cells={"B1": "Sum"})
+    assert second["path"] == str(tmp_path / "Orders (edited 2).xlsx")

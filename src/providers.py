@@ -26,6 +26,7 @@ Every request goes through the network guard and is logged (core/netlog.py).
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -36,6 +37,8 @@ import httpx
 from core import netlog
 from core.egress import Guard, build_url
 from core.exceptions import AthenaError, BadRequest, NetworkFailure
+
+log = logging.getLogger("athena.providers")
 
 #: Provider name to wire format.
 DIALECTS = {
@@ -445,19 +448,44 @@ async def stream_chat(
     path, headers, body = _request(target, messages, tools or [], max_tokens=max_tokens, temperature=temperature)
     url = build_url(target.root(), path, guard or Guard(endpoint_enabled=True))
     decode = {"anthropic": _stream_anthropic, "ollama": _stream_ollama}.get(target.dialect, _stream_openai)
+    name = target.label or target.provider
     with netlog.purpose("chat"):
-        async with _client(transport=transport) as client:
-            try:
-                async with client.stream("POST", url, headers=headers, json=body) as response:
-                    if response.status_code >= 400:
-                        text = (await response.aread()).decode("utf-8", "replace")
-                        raise _error_from(response.status_code, text, target)
-                    async for event in decode(response):
-                        yield event
-            except httpx.TimeoutException as exc:
-                raise NetworkFailure(f"{target.label or target.provider} did not answer in time.") from exc
-            except httpx.HTTPError as exc:
-                raise NetworkFailure(f"Could not reach {target.label or target.provider} at {target.base_url}.") from exc
+        for attempt in (1, 2):
+            started = False
+            async with _client(transport=transport) as client:
+                try:
+                    async with client.stream("POST", url, headers=headers, json=body) as response:
+                        if response.status_code >= 400:
+                            text = (await response.aread()).decode("utf-8", "replace")
+                            raise _error_from(response.status_code, text, target)
+                        async for event in decode(response):
+                            started = True
+                            yield event
+                    return
+                except httpx.TimeoutException as exc:
+                    log.warning("model %s timed out: %s: %s", name, type(exc).__name__, exc)
+                    raise NetworkFailure(f"{name} did not answer in time.") from exc
+                except httpx.ConnectError as exc:
+                    log.warning("model %s not reachable: %s", name, exc)
+                    raise NetworkFailure(f"Could not reach {name} at {target.base_url}.") from exc
+                except httpx.HTTPError as exc:
+                    # The server answered, then the answer broke off. Before
+                    # anything arrived (no text, no tool run) it is asked once more.
+                    log.warning("model %s stream broke off (attempt %d, %s): %s: %s", name, attempt,
+                                "after output" if started else "before output", type(exc).__name__, exc)
+                    if started or attempt == 2:
+                        raise NetworkFailure(f"The connection to {name} broke off while it was answering: {_broke_off(exc)}.") from exc
+
+
+def _broke_off(exc: httpx.HTTPError) -> str:
+    """Why a stream stopped, in words."""
+    if isinstance(exc, httpx.RemoteProtocolError):
+        return "the server closed the connection early"
+    if isinstance(exc, httpx.DecodingError):
+        return "the answer could not be decoded"
+    if isinstance(exc, httpx.ReadError):
+        return "the connection was reset"
+    return f"{type(exc).__name__}"
 
 
 async def list_models(target: Target, *, guard: Guard | None = None,

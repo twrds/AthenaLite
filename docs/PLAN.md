@@ -138,6 +138,8 @@ Each stage ends with its tests passing on all three platforms.
    any delete always ask first). 4b built: Outlook calendars through the Outlook bridge (each
    occurrence copied for about 3 months back and 13 months ahead; changes go to Outlook first;
    meetings you organize are sent, updated and cancelled by Outlook; repeats stay in Outlook).
+   4c built: times and day dividers in chats, search across all chats in the rail, @ to bring a Vault
+   file, an email or another chat into a message, and Retry under a failed or stopped answer.
 5. **Agents and workflows.** Engine, Home, Library, Editor, Run, schedules.
 6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
 7. **Settings.** Connections, skills, privacy log, accounts, general.

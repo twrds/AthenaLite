@@ -7,9 +7,10 @@
  */
 
 import { api, streamSSE } from "../api.js";
-import { h, mount } from "../dom.js";
+import { clockTime, dayLabel, fullDateTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { renderMarkdown } from "../markdown.js";
+import { mentionPalette } from "../mention.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
 
@@ -88,14 +89,39 @@ function copyButton(getText) {
   }, icon("copy"));
 }
 
-function renderUser(message) {
-  return h("div", { class: "msg-user" },
-    message.attachments?.length ? h("div", { class: "chips" }, message.attachments.map((a) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name))) : null,
-    message.text ? h("div", { class: "bubble", text: message.text }) : null);
+/** The small time under a message, with the full date and time on hover. */
+function stamp(ms) {
+  if (!ms) return null;
+  return h("time", { class: "msg-time", datetime: new Date(ms).toISOString(), title: fullDateTime(ms), text: clockTime(ms) });
 }
 
-function renderAssistant(message, sessionId, { streaming = false } = {}) {
-  const el = h("div", { class: "ai" });
+function dayDivider(ms) {
+  const label = dayLabel(ms);
+  return h("div", { class: "day-divider", role: "separator", "aria-label": label }, h("span", { text: label }));
+}
+
+/** The icon for what an @ mention names. */
+const REF_ICON = { file: "file", mail: "mail", chat: "chat" };
+
+function refChip(ref, onRemove = null) {
+  return h("span", { class: `chip ref-chip${ref.missing ? " gone" : ""}`, title: ref.missing ? `${ref.label}, no longer there` : (ref.detail || ref.label) },
+    icon(REF_ICON[ref.kind] ?? "file", { size: 13 }), h("span", { class: "chip-label", text: ref.label }),
+    onRemove ? h("button", { type: "button", "aria-label": `Remove ${ref.label}`, onclick: onRemove }, icon("close", { size: 11 })) : null);
+}
+
+function renderUser(message) {
+  const chips = [
+    ...(message.attachments ?? []).map((a) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name)),
+    ...(message.references ?? []).map((r) => refChip(r)),
+  ];
+  return h("div", { class: "msg-user", dataset: message.id ? { id: message.id } : null },
+    chips.length ? h("div", { class: "chips" }, chips) : null,
+    message.text ? h("div", { class: "bubble", text: message.text }) : null,
+    stamp(message.at));
+}
+
+function renderAssistant(message, sessionId, { streaming = false, onRetry = null } = {}) {
+  const el = h("div", { class: "ai", dataset: message.id ? { id: message.id } : null });
   if (message.steps?.length) el.append(h("div", { class: "steps" }, message.steps.map(stepRow)));
   if (message.reasoning) {
     el.append(h("details", { class: "reasoning", open: streaming && !message.text ? true : null },
@@ -110,7 +136,14 @@ function renderAssistant(message, sessionId, { streaming = false } = {}) {
   if (message.confirm) el.append(guardCard(message.confirm, (allow) => answerConfirm(sessionId, message, allow)));
   if (message.error) el.append(errorLine(message.error));
   if (message.stopped) el.append(h("p", { class: "notice", text: "Stopped." }));
-  if (!streaming && message.text) el.append(h("div", { class: "msg-tools" }, copyButton(() => message.text)));
+  const tools = [
+    stamp(message.at),
+    !streaming && message.text ? copyButton(() => message.text) : null,
+    // Under the last answer when it failed or was stopped: ask again.
+    onRetry ? h("button", { class: "btn sm ghost msg-retry", type: "button", title: "Answer the last message again", onclick: onRetry },
+      icon("refresh", { size: 14 }), "Retry") : null,
+  ].filter(Boolean);
+  if (tools.length) el.append(h("div", { class: "msg-tools" }, tools));
   return el;
 }
 
@@ -132,7 +165,8 @@ function applyEvent(entry, event) {
   const turn = entry.messages[entry.messages.length - 1];
   switch (event.type) {
     case "start":
-      entry.messages[entry.messages.length - 2] = event.userMessage;
+      // The saved message, keeping the time it started with when the server sends none.
+      entry.messages[entry.messages.length - 2] = { at: entry.messages[entry.messages.length - 2]?.at, ...event.userMessage };
       if (event.title) store.emit("chat-title", { id: entry.id, title: event.title });
       break;
     case "text":
@@ -178,14 +212,36 @@ function applyEvent(entry, event) {
   }
 }
 
-function send(entry, body) {
+function send(entry, body, shownReferences = []) {
   entry.running = true;
+  // A message being streamed gets its time when it starts; the saved time replaces it.
+  const at = Date.now();
   entry.messages.push(
-    { role: "user", text: body.text, attachments: body.attachments ?? [] },
-    { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null },
+    { role: "user", text: body.text, attachments: body.attachments ?? [], references: shownReferences, at },
+    { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at },
   );
   entry.notify();
   entry.stream = streamSSE(`/api/chat/sessions/${entry.id}/messages`, body, {
+    onEvent: (event) => {
+      applyEvent(entry, event);
+      entry.notify(event.type);
+    },
+    onClose: () => {
+      entry.running = false;
+      entry.stream = null;
+      entry.notify("closed");
+      loadSessions();
+    },
+  });
+}
+
+/** Answer the chat's last message again, in place of the failed or stopped answer. */
+function retry(entry, body) {
+  if (entry.running) return;
+  entry.running = true;
+  entry.messages[entry.messages.length - 1] = { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at: Date.now() };
+  entry.notify();
+  entry.stream = streamSSE(`/api/chat/sessions/${entry.id}/retry`, body, {
     onEvent: (event) => {
       applyEvent(entry, event);
       entry.notify(event.type);
@@ -222,8 +278,10 @@ export function renderChat(route) {
     web: prefs.chatWeb !== false,
     mode: prefs.permissionMode === "ask" ? "ask" : "auto",
     attachments: [],
+    references: [],
     folderInput: false,
     loadError: "",
+    flashId: null,
   };
 
   const title = h("h1", { id: "view-title", text: "New chat" });
@@ -240,13 +298,26 @@ export function renderChat(route) {
   const hint = h("div", { class: "hint" });
   const menu = h("div", { class: "menu", hidden: true, role: "menu" });
   const plusBtn = h("button", { class: "icon-btn", type: "button", title: "Add files or a folder", "aria-label": "Add files or a folder", "aria-haspopup": "menu" }, icon("plus"));
+  const atBtn = h("button", { class: "icon-btn at-btn", type: "button", title: "Mention a file, email or chat", "aria-label": "Mention a file, email or chat", "aria-haspopup": "listbox", "aria-expanded": "false" }, icon("at"));
+  const mention = mentionPalette({
+    sessionId: () => st.id,
+    onPick: (item) => {
+      if (!st.references.some((r) => r.kind === item.kind && r.id === item.id)) {
+        st.references.push({ kind: item.kind, id: item.id, label: item.label, detail: item.detail ?? "" });
+      }
+      renderChips();
+      renderPills();
+    },
+    onClose: () => atBtn.setAttribute("aria-expanded", "false"),
+    textarea,
+  });
   const more = h("button", { class: "icon-btn", type: "button", title: "More", "aria-label": "Chat options", hidden: true }, icon("more"));
   const moreMenu = h("div", { class: "menu right", hidden: true, role: "menu" });
 
   const composer = h("div", { class: "composer" },
-    chipsRow, textarea,
+    mention.el, chipsRow, textarea,
     h("div", { class: "crow" },
-      h("div", { class: "menu-wrap" }, plusBtn, menu), fileInput, webPill, modePill,
+      h("div", { class: "menu-wrap" }, plusBtn, menu), atBtn, fileInput, webPill, modePill,
       h("span", { class: "sp" }),
       h("div", { class: "menu-wrap" }, modelPill, h("div", { class: "menu right up model-menu", hidden: true, role: "listbox" })),
       sendBtn));
@@ -275,7 +346,7 @@ export function renderChat(route) {
     const running = Boolean(st.entry?.running);
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
-    sendBtn.disabled = !running && !textarea.value.trim() && !st.attachments.length;
+    sendBtn.disabled = !running && !textarea.value.trim() && !st.attachments.length && !st.references.length;
   }
 
   function renderChips() {
@@ -285,8 +356,9 @@ export function renderChat(route) {
         h("button", { type: "button", "aria-label": `Remove folder ${path}`, onclick: () => removeFolder(path) }, icon("close", { size: 11 })))),
       st.attachments.map((a, i) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name,
         h("button", { type: "button", "aria-label": `Remove ${a.name}`, onclick: () => { st.attachments.splice(i, 1); renderChips(); renderPills(); } }, icon("close", { size: 11 })))),
+      st.references.map((r, i) => refChip(r, () => { st.references.splice(i, 1); renderChips(); renderPills(); textarea.focus(); })),
       st.folderInput ? folderForm() : null);
-    chipsRow.hidden = !folders.length && !st.attachments.length && !st.folderInput;
+    chipsRow.hidden = !folders.length && !st.attachments.length && !st.references.length && !st.folderInput;
   }
 
   function folderForm() {
@@ -317,7 +389,51 @@ export function renderChat(route) {
       return;
     }
     const last = messages.length - 1;
-    mount(column, messages.map((m, i) => (m.role === "user" ? renderUser(m) : renderAssistant(m, st.id, { streaming: i === last && st.entry.running }))));
+    const failed = (m) => m.role === "assistant" && (m.error || m.stopped);
+    const nodes = [];
+    let day = "";
+    messages.forEach((m, i) => {
+      // A divider before the first message of each day.
+      if (m.at && new Date(m.at).toDateString() !== day) {
+        day = new Date(m.at).toDateString();
+        nodes.push(dayDivider(m.at));
+      }
+      const node = m.role === "user" ? renderUser(m) : renderAssistant(m, st.id, {
+        streaming: i === last && st.entry.running,
+        onRetry: i === last && !st.entry.running && failed(m) ? () => retry(st.entry, { web: st.web, mode: st.mode }) : null,
+      });
+      if (st.flashId && m.id === st.flashId) node.classList.add("flash");
+      nodes.push(node);
+    });
+    mount(column, nodes);
+  }
+
+  /** Scroll to a message and mark it for a moment (a search result was picked). */
+  let flashTimer = 0;
+  function focusMessage(messageId) {
+    const node = [...column.children].find((n) => n.dataset?.id === messageId);
+    if (!node) {
+      thread.scrollTop = thread.scrollHeight;
+      return;
+    }
+    clearTimeout(flashTimer);
+    st.flashId = messageId;
+    for (const other of column.querySelectorAll(".flash")) other.classList.remove("flash");
+    node.classList.add("flash");
+    if (typeof node.scrollIntoView === "function") node.scrollIntoView({ block: "center" });
+    else thread.scrollTop = node.offsetTop;
+    flashTimer = setTimeout(() => {
+      st.flashId = null;
+      for (const other of column.querySelectorAll(".flash")) other.classList.remove("flash");
+    }, 2400);
+  }
+
+  /** A search result asked for this chat: where to scroll, taken once. */
+  function takeFocus() {
+    const focus = store.state.chatFocus;
+    if (!focus || focus.id !== st.id) return null;
+    store.state.chatFocus = null;
+    return focus;
   }
 
   let frame = 0;
@@ -376,6 +492,8 @@ export function renderChat(route) {
         /* keep what is streaming */
       }
       renderAll();
+      const focus = takeFocus();
+      if (focus) focusMessage(focus.messageId);
       return;
     }
     try {
@@ -389,7 +507,9 @@ export function renderChat(route) {
       active.delete("__missing__");
     }
     renderAll();
-    thread.scrollTop = thread.scrollHeight;
+    const focus = takeFocus();
+    if (focus) focusMessage(focus.messageId);
+    else thread.scrollTop = thread.scrollHeight;
   }
 
   function renderAll() {
@@ -427,7 +547,7 @@ export function renderChat(route) {
       return;
     }
     const text = textarea.value.trim();
-    if (!text && !st.attachments.length) return;
+    if (!text && !st.attachments.length && !st.references.length) return;
     try {
       await ensureSession();
     } catch (error) {
@@ -435,10 +555,12 @@ export function renderChat(route) {
       return;
     }
     const attachments = st.attachments.splice(0);
+    const references = st.references.splice(0);
+    mention.close({ restore: false });
     textarea.value = "";
     autosize();
     renderChips();
-    send(st.entry, { text, attachments, web: st.web, mode: st.mode });
+    send(st.entry, { text, attachments, references: references.map(({ kind, id }) => ({ kind, id })), web: st.web, mode: st.mode }, references);
     renderPills();
     thread.scrollTop = thread.scrollHeight;
   }
@@ -526,12 +648,41 @@ export function renderChat(route) {
 
   textarea.addEventListener("input", () => { autosize(); renderPills(); });
   textarea.addEventListener("keydown", (event) => {
+    // "@" at the start of a word opens the mention palette instead of typing it.
+    if (event.key === "@" && !event.isComposing && !event.ctrlKey && !event.metaKey && atWordStart()) {
+      event.preventDefault();
+      openMention();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       submit();
     }
   });
+  // The same for an @ that arrives without its own key press (an on-screen keyboard, dictation, a paste of one character).
+  textarea.addEventListener("beforeinput", (event) => {
+    if (event.inputType === "insertText" && event.data === "@" && !event.isComposing && atWordStart()) {
+      event.preventDefault();
+      openMention();
+    }
+  });
+
+  function atWordStart() {
+    const before = textarea.value.slice(0, textarea.selectionStart ?? textarea.value.length);
+    return !before || /\s$/.test(before);
+  }
+
+  function openMention() {
+    closeMenus();
+    mention.open();
+    atBtn.setAttribute("aria-expanded", "true");
+  }
   sendBtn.addEventListener("click", submit);
+  atBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (mention.isOpen()) mention.close();
+    else openMention();
+  });
   webPill.addEventListener("click", () => { st.web = !st.web; renderPills(); });
   modePill.addEventListener("click", () => { st.mode = st.mode === "ask" ? "auto" : "ask"; renderPills(); });
   modelPill.addEventListener("click", (event) => { event.stopPropagation(); openModelMenu(); });
@@ -572,7 +723,10 @@ export function renderChat(route) {
       } }),
     ]);
   });
-  const onDocClick = (event) => { if (!event.target.closest?.(".menu-wrap")) closeMenus(); };
+  const onDocClick = (event) => {
+    if (!event.target.closest?.(".menu-wrap")) closeMenus();
+    if (mention.isOpen() && !event.target.closest?.(".mention") && event.target !== atBtn) mention.close({ restore: false });
+  };
   document.addEventListener("click", onDocClick);
   composer.addEventListener("dragover", (event) => { event.preventDefault(); composer.classList.add("drop"); });
   composer.addEventListener("dragleave", () => composer.classList.remove("drop"));
@@ -580,6 +734,12 @@ export function renderChat(route) {
     event.preventDefault();
     composer.classList.remove("drop");
     if (event.dataTransfer?.files?.length) uploadFiles([...event.dataTransfer.files]);
+  });
+  const offFocus = store.on("chat-focus", (focus) => {
+    if (focus?.id === st.id && st.entry) {
+      store.state.chatFocus = null;
+      focusMessage(focus.messageId);
+    }
   });
   const offTitle = store.on("chat-title", ({ id, title: name }) => {
     if (id === st.id && st.session) {
@@ -595,6 +755,9 @@ export function renderChat(route) {
       st.entry?.listeners.delete(onChange);
       document.removeEventListener("click", onDocClick);
       offTitle();
+      offFocus();
+      mention.dispose();
+      clearTimeout(flashTimer);
       if (frame) cancelAnimationFrame(frame);
     },
   };

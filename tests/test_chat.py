@@ -367,3 +367,47 @@ def test_sending_mail_always_asks_and_mail_tools_need_an_account(vault) -> None:
     ctx.mode = "auto"
     assert chattools.decide("mail_draft", {"to": ["a@b.example"], "subject": "x", "body": "y"}, ctx).action == "allow"
     assert chattools.decide("mail_search", {"query": "invoice"}, ctx).action == "allow"
+
+
+def test_retry_answers_the_last_message_again_in_place_of_the_failed_answer(db, vault) -> None:
+    session = chat.create_session(db)
+    broken = FakeModel([[("text", "x")]])
+    broken.fail_with = (500, "the model crashed")
+    failed = run(session.id, "Summarize the plan", broken)
+    assert any(e["type"] == "error" for e in failed)
+    fake = FakeModel([[("text", "Ship the foundation.")]])
+    events = run(session.id, "", fake, retry=True)
+    start = next(e for e in events if e["type"] == "start")
+    assert start["retry"] is True and start["userMessage"]["text"] == "Summarize the plan"
+    assert fake.requests[0]["body"]["messages"][-1]["content"] == "Summarize the plan"
+    db.expire_all()
+    rows = list(db.query(ChatMessage).filter_by(session_id=session.id).order_by(ChatMessage.seq))
+    assert [(r.role, r.content) for r in rows] == [("user", "Summarize the plan"), ("assistant", "Ship the foundation.")]
+    assert "error" not in json.loads(rows[1].meta_json or "{}"), "the failed answer is gone"
+
+
+def test_retry_needs_a_message(db, vault) -> None:
+    session = chat.create_session(db)
+    events = run(session.id, "", FakeModel([[("text", "x")]]), retry=True)
+    assert [e["message"] for e in events if e["type"] == "error"] == ["There is no message to answer again."]
+
+
+def test_the_retry_route_streams_a_new_answer(client, db, vault, monkeypatch) -> None:
+    session = chat.create_session(db)
+    broken = FakeModel([[("text", "x")]])
+    broken.fail_with = (500, "the model crashed")
+    run(session.id, "Hello", broken)
+    fake = FakeModel([[("text", "Hi again.")]])
+    real = chat.run_turn
+
+    def patched(*args, **kwargs):
+        return real(*args, **{**kwargs, "transport": fake.transport})
+
+    monkeypatch.setattr(chat, "run_turn", patched)
+    answer = client.post(f"/api/chat/sessions/{session.id}/retry", json={})
+    assert answer.status_code == 200
+    kinds = [json.loads(line[6:])["type"] for line in answer.text.splitlines() if line.startswith("data: ")]
+    assert kinds[0] == "start" and "done" in kinds and "error" not in kinds
+    loaded = client.get(f"/api/chat/sessions/{session.id}").json()
+    texts = [m.get("text") for m in loaded["messages"]]
+    assert texts == ["Hello", "Hi again."]

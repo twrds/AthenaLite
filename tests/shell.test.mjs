@@ -3,11 +3,35 @@
 import assert from "node:assert/strict";
 import { baseState, calls, click, done, goTo, settle, sources, startPage, test, text } from "./_env.mjs";
 
+const { dayLabel } = await import(new URL("../static/js/dom.js", import.meta.url).href);
+
 let state = baseState();
 let summary = { today: 0, blockedToday: 0, keep: "public", keepDays: 7 };
 let prefs = { ...state.prefs };
 
+const HIT_AT = new Date(2024, 2, 4, 9, 5).getTime();
+const CHATS = [
+  { id: "s-a", title: "Plan review", createdAt: 1, updatedAt: 3, model: null, folders: [], running: false },
+  { id: "s-b", title: "Budget 2027", createdAt: 1, updatedAt: 2, model: null, folders: [], running: false },
+];
+const searches = [];
+
 const routes = {
+  "GET /api/chat/sessions": () => ({ sessions: CHATS }),
+  "GET /api/chat/search": (_body, url) => {
+    const q = url.searchParams.get("q");
+    searches.push(q);
+    if (q === "nothing") return { results: [] };
+    return { results: [{ sessionId: "s-a", title: "Plan review", at: HIT_AT, matches: [
+      { messageId: "a3", role: "assistant", snippet: "The foundation ships Monday.", hits: [[4, 14]], at: HIT_AT },
+      { messageId: "a1", role: "user", snippet: "Ship the foundation", hits: [[9, 19]], at: HIT_AT - 60_000 }] }] };
+  },
+  "GET /api/chat/sessions/s-a": () => ({ session: CHATS[0], messages: [
+    { id: "a1", role: "user", text: "Ship the foundation", attachments: [], at: HIT_AT - 60_000 },
+    { id: "a2", role: "assistant", text: "Which week?", steps: [], files: [], sources: [], notices: [], error: null, at: HIT_AT - 30_000 },
+    { id: "a4", role: "user", text: "Next one", attachments: [], at: HIT_AT - 20_000 },
+    { id: "a3", role: "assistant", text: "The foundation ships Monday.", steps: [], files: [], sources: [], notices: [], error: null, at: HIT_AT },
+  ] }),
   "GET /api/state": () => state,
   "GET /api/egress/summary": () => summary,
   "GET /api/prefs": () => prefs,
@@ -117,6 +141,92 @@ await test("New chat goes to Chat", async () => {
   await settle();
   assert.ok(document.querySelector(".view.chat"));
   assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "chat");
+});
+
+/* ---------- Searching all chats ---------- */
+
+const searchBox = () => rail().querySelector('[aria-label="Search chats"]');
+const list = () => rail().querySelector(".recent-list");
+
+function typeSearch(value) {
+  searchBox().value = value;
+  searchBox().dispatchEvent(new window.Event("input"));
+}
+
+await test("a search field sits at the top of Recent", () => {
+  const box = searchBox();
+  assert.ok(box, "the field is there");
+  assert.equal(box.getAttribute("placeholder"), "Search chats");
+  assert.equal(box.closest(".rail-search").getAttribute("role"), "search");
+  assert.ok(box.closest(".rail-search").compareDocumentPosition(list()) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(text(list().querySelector("h6")), "Recent");
+  assert.deepEqual([...list().querySelectorAll("a")].map(text), ["Plan review", "Budget 2027"]);
+});
+
+await test("typing searches every chat, once it pauses, and shows the matching chats", async () => {
+  typeSearch("fou");
+  typeSearch("foundat");
+  await settle(300);
+  assert.deepEqual(searches, ["foundat"], "debounced");
+  assert.equal(list().getAttribute("aria-label"), "Chat search results");
+  assert.equal(text(list().querySelector("h6")), "1 chat");
+  const hit = list().querySelector("a.hit");
+  assert.equal(hit.getAttribute("href"), "#/chat/s-a");
+  assert.equal(text(hit.querySelector(".recent-title")), "Plan review");
+  assert.equal(text(hit.querySelector(".hit-line")), "The foundation ships Monday.");
+  assert.deepEqual([...hit.querySelectorAll(".hit-line mark")].map(text), ["foundation"]);
+  assert.equal(text(hit.querySelector(".hit-day")), dayLabel(HIT_AT));
+  assert.equal(list().querySelectorAll("a").length, 1, "Recent is replaced");
+  assert.equal(rail().querySelector('[aria-label="Clear search"]').hidden, false);
+});
+
+await test("picking a result opens the chat at the matching message and marks it", async () => {
+  const scrolled = [];
+  window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.dataset.id); };
+  click(list().querySelector("a.hit"));
+  await settle();
+  if (window.location.hash !== "#/chat/s-a") await goTo("#/chat/s-a");
+  await settle(60);
+  const marked = document.querySelector(".thread .flash");
+  assert.ok(marked, "the message is marked");
+  assert.equal(marked.dataset.id, "a3");
+  assert.ok(marked.classList.contains("ai"));
+  assert.deepEqual(scrolled, ["a3"]);
+  assert.equal(searchBox().value, "foundat", "the results stay");
+  assert.equal(list().querySelector("a.hit").getAttribute("aria-current"), "page");
+  await settle(2600);
+  assert.equal(document.querySelector(".thread .flash"), null, "only for a moment");
+  // The same result again, while the chat is open, marks it again.
+  click(list().querySelector("a.hit"));
+  await settle(40);
+  assert.equal(document.querySelector(".thread .flash")?.dataset.id, "a3");
+  assert.deepEqual(scrolled, ["a3", "a3"]);
+});
+
+await test("no match says so", async () => {
+  typeSearch("nothing");
+  await settle(300);
+  assert.equal(text(list().querySelector("h6")), "No chats found");
+  assert.equal(list().querySelectorAll("a").length, 0);
+});
+
+await test("Escape, or clearing the field, brings Recent back", async () => {
+  searchBox().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(searchBox().value, "");
+  assert.equal(list().getAttribute("aria-label"), "Recent chats");
+  assert.equal(text(list().querySelector("h6")), "Recent");
+  typeSearch("foundat");
+  await settle(300);
+  assert.ok(list().querySelector("a.hit"));
+  click(rail().querySelector('[aria-label="Clear search"]'));
+  await settle();
+  assert.equal(searchBox().value, "");
+  assert.equal(rail().querySelector('[aria-label="Clear search"]').hidden, true);
+  assert.deepEqual([...list().querySelectorAll("a")].map(text), ["Plan review", "Budget 2027"]);
+  typeSearch("   ");
+  await settle(300);
+  assert.equal(searches.filter((q) => !q.trim()).length, 0, "an empty search is not sent");
 });
 
 done();

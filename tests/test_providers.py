@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import httpx
@@ -183,3 +184,86 @@ def test_think_tags_in_a_stream() -> None:
     events = collect(TARGETS["openai"], fake)
     assert "".join(e["text"] for e in events if e["type"] == "text") == "Shown."
     assert "".join(e["text"] for e in events if e["type"] == "reasoning") == "hidden"
+
+
+# A stream that breaks.
+
+class _Broken(httpx.AsyncByteStream):
+    """Sends `chunks`, then fails the way a dropped connection does."""
+
+    def __init__(self, chunks: list[bytes], error: Exception) -> None:
+        self.chunks, self.error = chunks, error
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            yield chunk
+        raise self.error
+
+
+def _openai_chunk(text: str) -> bytes:
+    return f"data: {json.dumps({'choices': [{'delta': {'content': text}}]})}\n\n".encode()
+
+
+def _server(plan: list[str], seen: list[int]) -> httpx.MockTransport:
+    """Each request takes the next answer from `plan`: "ok", "reset early", "reset late" or "closed early"."""
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(1)
+        kind = plan[len(seen) - 1]
+        if kind == "ok":
+            return httpx.Response(200, content=_openai_chunk("Hello") + b"data: [DONE]\n\n",
+                                  headers={"content-type": "text/event-stream"})
+        error = httpx.RemoteProtocolError("peer closed connection") if kind == "closed early" else httpx.ReadError("[WinError 10054] reset")
+        chunks = [_openai_chunk("Hel")] if kind == "reset late" else []
+        return httpx.Response(200, stream=_Broken(chunks, error), headers={"content-type": "text/event-stream"})
+    return httpx.MockTransport(handle)
+
+
+def _run(plan: list[str]) -> tuple[list[dict], list[int]]:
+    seen: list[int] = []
+    target = providers.Target(provider="openai-compatible", base_url="http://127.0.0.1:8080/v1", model="m", label="Box")
+
+    async def go() -> list[dict]:
+        return [e async for e in providers.stream_chat(target, MESSAGES, transport=_server(plan, seen))]
+
+    return asyncio.run(go()), seen
+
+
+def test_a_stream_that_breaks_before_any_text_is_asked_again() -> None:
+    events, seen = _run(["reset early", "ok"])
+    assert len(seen) == 2 and "".join(e.get("text", "") for e in events if e["type"] == "text") == "Hello"
+
+
+def test_a_stream_that_breaks_twice_says_what_happened() -> None:
+    with pytest.raises(NetworkFailure, match=r"^The connection to Box broke off while it was answering: the connection was reset\.$"):
+        _run(["reset early", "reset early"])
+    with pytest.raises(NetworkFailure, match="the server closed the connection early"):
+        _run(["closed early", "closed early"])
+
+
+def test_a_stream_that_breaks_after_text_is_not_sent_again() -> None:
+    seen: list[int] = []
+    target = providers.Target(provider="openai-compatible", base_url="http://127.0.0.1:8080/v1", model="m", label="Box")
+    got: list[dict] = []
+
+    async def go() -> None:
+        async for event in providers.stream_chat(target, MESSAGES, transport=_server(["reset late", "ok"], seen)):
+            got.append(event)
+
+    with pytest.raises(NetworkFailure, match="broke off while it was answering"):
+        asyncio.run(go())
+    assert len(seen) == 1, "what was shown stays; the person can retry"
+    assert any(e["type"] == "text" for e in got)
+
+
+def test_only_a_failed_connection_says_could_not_reach() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    target = providers.Target(provider="openai-compatible", base_url="http://127.0.0.1:8080/v1", model="m", label="Box")
+
+    async def go() -> None:
+        async for _ in providers.stream_chat(target, MESSAGES, transport=httpx.MockTransport(down)):
+            pass
+
+    with pytest.raises(NetworkFailure, match=r"^Could not reach Box at http://127.0.0.1:8080/v1\.$"):
+        asyncio.run(go())

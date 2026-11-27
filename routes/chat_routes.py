@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db, get_pref, now_ms, set_pref
 from core.exceptions import AthenaError, BadRequest
 from routes.live_routes import SSE_HEADERS
-from src import chat, chattools, firstrun
+from src import chat, chatindex, chatrefs, chattools, firstrun
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -32,6 +32,18 @@ _models_cache: dict[str, Any] = {"at": 0.0, "value": None}
 @router.get("/sessions")
 def sessions(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"sessions": chat.list_sessions(db)}
+
+
+@router.get("/search")
+def search(q: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Every chat whose messages or answers match `q`, newest first."""
+    return {"results": chatindex.search(db, q[:500])}
+
+
+@router.get("/mentions")
+def mentions(q: str = "", session: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What an @ in the composer can name: Vault files, mail and other chats."""
+    return chatrefs.suggest(db, q[:500], session_id=session or None)
 
 
 @router.post("/sessions")
@@ -77,6 +89,7 @@ async def send(session_id: str, payload: dict[str, Any] = Body(...), db: Session
     if chat.is_running(session_id):
         raise BadRequest("This chat is still answering. Stop it or wait.")
     attachments = _checked_attachments(db, payload.get("attachments") or [])
+    references = chatrefs.checked(payload.get("references") or [])
     web = bool(payload.get("web", True))
     mode = "ask" if payload.get("mode") == "ask" else "auto"
     set_pref(db, "chatWeb", web)
@@ -85,7 +98,27 @@ async def send(session_id: str, payload: dict[str, Any] = Body(...), db: Session
 
     async def events():
         try:
-            async for event in chat.run_turn(session_id, str(payload.get("text") or ""), attachments=attachments, web=web, mode=mode):
+            async for event in chat.run_turn(session_id, str(payload.get("text") or ""), attachments=attachments,
+                                             references=references, web=web, mode=mode):
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except AthenaError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': exc.message, 'kind': exc.kind})}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers=SSE_HEADERS)
+
+
+@router.post("/sessions/{session_id}/retry")
+async def retry(session_id: str, payload: dict[str, Any] = Body(default={}), db: Session = Depends(get_db)) -> StreamingResponse:
+    """Answer the chat's last message again, in place of a failed or stopped answer."""
+    chat.get_session(db, session_id)
+    if chat.is_running(session_id):
+        raise BadRequest("This chat is still answering. Stop it or wait.")
+    web = bool(payload.get("web", get_pref(db, "chatWeb", True)))
+    mode = "ask" if payload.get("mode", get_pref(db, "permissionMode", "auto")) == "ask" else "auto"
+
+    async def events():
+        try:
+            async for event in chat.run_turn(session_id, "", web=web, mode=mode, retry=True):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except AthenaError as exc:
             yield f"data: {json.dumps({'type': 'error', 'message': exc.message, 'kind': exc.kind})}\n\n"

@@ -17,7 +17,8 @@ is listed in Settings, Privacy.
 
 ## What's inside
 
-- **Chat.** Ask questions, attach files or folders, search the web. Answers come with tables,
+- **Chat.** Ask questions, attach files or folders, search the web. Type @ to bring in a Vault file,
+  an email or another chat, and search every chat from the sidebar. Answers come with tables,
   charts and files you can open. Reads and writes Word, Excel, PowerPoint, PDF, CSV, markdown and
   code.
 - **Mail.** A normal inbox for any IMAP account.

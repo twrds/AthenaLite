@@ -36,7 +36,7 @@ from core import database as dbm
 from core.database import ChatMessage, ChatSession, get_pref, get_secret, now_ms
 from core.egress import Guard, policy_from
 from core.exceptions import AthenaError, BadRequest, NotFound
-from src import chattools, providers
+from src import chatrefs, chattools, providers
 
 MAX_ROUNDS = 16
 HISTORY_MESSAGES = 60
@@ -124,7 +124,8 @@ def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
     for row in rows:
         meta = _loads(row.meta_json, {})
         if row.role == "user":
-            out.append({"id": row.id, "role": "user", "text": row.content, "attachments": meta.get("attachments", []), "at": row.created_at})
+            out.append({"id": row.id, "role": "user", "text": row.content, "attachments": meta.get("attachments", []),
+                        "references": chatrefs.shown(meta.get("references")), "at": row.created_at})
             continue
         if row.role == "tool":
             continue
@@ -234,6 +235,14 @@ def system_prompt(ctx: chattools.ToolContext) -> str:
     ).strip()
 
 
+def _last_user(db: Session, session_id: str) -> ChatMessage:
+    row = db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id, ChatMessage.role == "user")
+                     .order_by(ChatMessage.seq.desc()).limit(1)).first()
+    if row is None:
+        raise BadRequest("There is no message to answer again.")
+    return row
+
+
 def _history(db: Session, session_id: str, *, before_seq: int | None = None) -> list[dict[str, Any]]:
     query = select(ChatMessage).where(ChatMessage.session_id == session_id)
     if before_seq is not None:
@@ -244,9 +253,14 @@ def _history(db: Session, session_id: str, *, before_seq: int | None = None) -> 
         rows.pop(0)
     out: list[dict[str, Any]] = []
     last_user = max((i for i, r in enumerate(rows) if r.role == "user"), default=-1)
+    vault_path = get_pref(db, "vaultPath") if any(r.role == "user" for r in rows) else None
+    vault = Path(vault_path) if vault_path and Path(vault_path).is_dir() else None
     for i, row in enumerate(rows):
         if row.role == "user":
-            out.append({"role": "user", "content": _with_attachments(row.content, _loads(row.meta_json, {}))})
+            meta = _loads(row.meta_json, {})
+            content = _with_attachments(row.content, meta)
+            refs = chatrefs.context(meta.get("references"), vault)
+            out.append({"role": "user", "content": f"{content}\n\n{refs}" if content and refs else content or refs})
         elif row.role == "assistant":
             calls = _loads(row.tool_calls_json, [])
             message: dict[str, Any] = {"role": "assistant", "content": row.content}
@@ -320,14 +334,19 @@ async def run_turn(
     text: str,
     *,
     attachments: list[dict[str, Any]] | None = None,
+    references: list[dict[str, str]] | None = None,
     web: bool = True,
     mode: str = "auto",
     transport: Any = None,
+    retry: bool = False,
 ) -> AsyncIterator[dict[str, Any]]:
+    """One turn. With `retry`, the chat's last message is answered again:
+    what came after it (a failed or stopped answer, its tool calls) is
+    dropped, and the message itself is not saved twice."""
     if session_id in _RUNNING:
         raise BadRequest("This chat is still answering. Stop it or wait.")
     text = (text or "").strip()
-    if not text and not attachments:
+    if not retry and not text and not attachments and not references:
         raise BadRequest("Write a message first.")
     dbm.engine()
     db = dbm.SessionLocal()
@@ -337,13 +356,24 @@ async def run_turn(
         session = get_session(db, session_id)
         target = target_for(db, _loads(session.model_json, None))
         ctx = tool_context(db, session, web=web, mode=mode)
-        user = _save(db, session_id, "user", text, meta={"attachments": attachments or []})
+        if retry:
+            user = _last_user(db, session_id)
+            saved = _loads(user.meta_json, {})
+            text, attachments, resolved = user.content, saved.get("attachments") or [], saved.get("references") or []
+            for later in db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id, ChatMessage.seq > user.seq)):
+                db.delete(later)
+        else:
+            # Mentions are read now: a chip for the page, and the text the model gets.
+            resolved = chatrefs.resolve(db, references or [], session_id=session_id)
+            user = _save(db, session_id, "user", text, meta={"attachments": attachments or [], "references": resolved})
         if session.title in ("", "New chat"):
-            session.title = (text or (attachments or [{}])[0].get("name") or "New chat").splitlines()[0][:60]
+            first = (attachments or [{}])[0].get("name") or (resolved or [{}])[0].get("label")
+            session.title = (text or first or "New chat").splitlines()[0][:60]
         session.updated_at = now_ms()
         db.commit()
-        yield {"type": "start", "sessionId": session_id, "messageId": user.id, "title": session.title,
-               "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or []}}
+        yield {"type": "start", "sessionId": session_id, "messageId": user.id, "title": session.title, "retry": retry,
+               "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or [],
+                               "references": chatrefs.shown(resolved), "at": user.created_at}}
 
         messages = [{"role": "system", "content": system_prompt(ctx)}, *_history(db, session_id)]
         tools = chattools.definitions(ctx)

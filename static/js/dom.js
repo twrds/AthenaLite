@@ -68,6 +68,12 @@ export function clockTime(ms, { hour12 = twelveHour } = {}) {
   return new Date(ms).toLocaleTimeString("en-US", { hour: hour12 ? "numeric" : "2-digit", minute: "2-digit", hour12 });
 }
 
+/** "Friday, November 27, 2026, 14:32": a full date and time, for a hover title. */
+export function fullDateTime(ms) {
+  const date = new Date(ms).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  return `${date}, ${clockTime(ms)}`;
+}
+
 /** "Today", "Yesterday", or "Mon, Nov 23". */
 export function dayLabel(ms, now = Date.now()) {
   const start = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
