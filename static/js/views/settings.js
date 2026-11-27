@@ -34,31 +34,72 @@ async function savePrefs(changes) {
 
 /* ---------- Models ---------- */
 
+function whereLabel(model) {
+  if (!model) return "";
+  if (model.kind === "local") return `${model.label} on this computer`;
+  if (model.kind === "server") return `On ${model.host || model.label}`;
+  return model.label;
+}
+
 function modelsSection() {
   const body = h("div");
   let changing = false;
+  let servers = null;
+
+  const loadServers = async () => {
+    try {
+      servers = (await api.get("/api/endpoints")).endpoints ?? [];
+    } catch {
+      servers = [];
+    }
+    render();
+  };
+
+  const removeServer = async (server) => {
+    if (!window.confirm(`Remove ${server.label}? Chats that used it will need another model.`)) return;
+    try {
+      await api.del(`/api/endpoints/${server.id}`);
+      const state = await api.get("/api/state");
+      store.state.boot.model = state.model;
+      await loadServers();
+      toast("Removed.");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
 
   const render = () => {
     const model = store.state.boot?.model;
-    const where = !model ? "" : model.kind === "local" ? `${model.label} on this computer` : `${model.label}${model.keyHint ? ` · key ending ${model.keyHint}` : ""}`;
     mount(body,
       h("div", { class: "group" }, h("h3", { text: "Default model" }), h("div", { class: "card" },
         h("div", { class: "srow" },
           icon(model?.kind === "cloud" ? "key" : "chip"),
           h("div", { class: "txt" },
-            h("div", { class: "t", text: model ? model.model || model.label : "No model yet" }),
-            h("div", { class: "s", text: model ? where : "Pick one to start chatting." })),
+            h("div", { class: "t", text: model ? model.display || model.model : "No model yet" }),
+            h("div", { class: "s", text: model ? whereLabel(model) : "Pick one to start chatting." })),
           h("span", { class: "sp" }),
           h("button", { class: "btn sm", type: "button", text: changing ? "Done" : model ? "Change" : "Choose", onclick: () => { changing = !changing; render(); } }),
         ),
         changing ? h("div", { class: "pad" }, modelPicker({
           current: model,
-          onSaved: (saved) => { store.state.boot.model = saved; changing = false; render(); toast("Model saved."); },
+          onSaved: (saved) => { store.state.boot.model = saved; changing = false; render(); loadServers(); toast("Model saved."); },
         })) : null,
+      )),
+      h("div", { class: "group" }, h("h3", { text: "Model servers" }), h("div", { class: "card" },
+        servers === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
+          : servers.length === 0 ? h("p", { class: "pad faint", style: { margin: 0 }, text: "None added. Ollama and LM Studio on this computer are found on their own." })
+            : servers.map((server) => h("div", { class: "srow" },
+              icon(server.kind === "cloud" ? "key" : "chip"),
+              h("div", { class: "txt" },
+                h("div", { class: "t", text: server.label }),
+                h("div", { class: "s path", text: [server.baseUrl, server.keySaved ? `key ending ${server.keyHint}` : ""].filter(Boolean).join(" · ") })),
+              h("span", { class: "sp" }),
+              h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${server.label}`, onclick: () => removeServer(server) }))),
       )),
     );
   };
   render();
+  loadServers();
   return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Models" }), body) };
 }
 
@@ -220,12 +261,63 @@ function generalSection() {
           }, "Appearance"),
         ),
         webSearchRows(boot.prefs ?? {}, render),
+        graphRows(),
         h("div", { class: "srow" }, h("div", { class: "t", text: "Version" }), h("span", { class: "sp" }), h("span", { class: "faint mono", text: boot.version ?? "" })),
       )),
     );
   };
   render();
   return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }), body) };
+}
+
+/* ---------- Knowledge graph (in General) ---------- */
+
+const GRAPH_HELP = {
+  links: "Maps notes, headings, links and properties. No model, nothing leaves this computer.",
+  ai: "Also lets your default model read each note to find people, projects and ideas. Slower; a cloud model gets every note.",
+  off: "No graph. Search and links still work.",
+};
+
+function graphRows() {
+  const wrap = h("div");
+  let status = null;
+  let setting = "links";
+  const describe = () => {
+    const g = status?.graph ?? {};
+    if (g.state === "ready") return `Ready${g.nodes ? `, ${g.nodes.toLocaleString("en-US")} nodes` : ""}.`;
+    if (g.state === "running") return "Building now.";
+    if (g.state === "error") return `Failed: ${g.error || "unknown error"}`;
+    if (g.state === "unavailable") return "Graphify is not installed.";
+    if (g.state === "off") return "Off.";
+    return "Waiting for its next update.";
+  };
+  const render = () => mount(wrap,
+    h("div", { class: "srow" },
+      h("div", { class: "txt" }, h("div", { class: "t", text: "Knowledge graph" }), h("div", { class: "s", text: GRAPH_HELP[setting] })),
+      h("span", { class: "sp" }),
+      seg([{ value: "links", label: "Links only" }, { value: "ai", label: "With AI" }, { value: "off", label: "Off" }], setting, async (value) => {
+        try {
+          setting = (await api.patch("/api/vault/graph", { model: value })).graphModel;
+          render();
+        } catch (e) {
+          toast(e.message);
+        }
+      }, "Knowledge graph")),
+    h("div", { class: "srow" },
+      h("div", { class: "s", text: describe() }),
+      h("span", { class: "sp" }),
+      h("button", { class: "btn sm", type: "button", text: "Rebuild", disabled: status?.graph?.state === "running" || status?.graph?.state === "unavailable" || null,
+        onclick: async () => {
+          try {
+            await api.post("/api/vault/graph/rebuild");
+            toast("Rebuilding the graph.");
+          } catch (e) {
+            toast(e.message);
+          }
+        } })));
+  api.get("/api/vault/status").then((data) => { status = data; setting = data.graphModel ?? "links"; render(); }, () => render());
+  render();
+  return wrap;
 }
 
 /* ---------- Web search (in General) ---------- */

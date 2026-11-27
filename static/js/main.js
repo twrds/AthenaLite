@@ -12,6 +12,7 @@ import * as store from "./store.js";
 import { loadSessions, renderChat } from "./views/chat.js";
 import { renderPlaceholder } from "./views/placeholder.js";
 import { renderSettings } from "./views/settings.js";
+import { renderVault } from "./views/vault.js";
 import { renderWelcome } from "./views/welcome.js";
 
 const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
@@ -19,10 +20,19 @@ const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
 export function parseHash(hash) {
   const parts = String(hash || "").replace(/^#\/?/, "").split("/").filter(Boolean);
   const name = NAMES.has(parts[0]) ? parts[0] : "chat";
-  return { name, sub: name === parts[0] ? parts[1] ?? "" : "" };
+  if (name !== parts[0]) return { name, sub: "" };
+  const rest = parts.slice(1).map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  return { name, sub: rest.join("/") };
 }
 
 let disposeView = null;
+let current = null;
 let disposeRail = null;
 
 function showView() {
@@ -30,10 +40,17 @@ function showView() {
   const route = parseHash(location.hash);
   store.state.route = route;
   store.emit("route", route);
+  if (current?.name === route.name && current.view.update) {
+    current.view.update(route);
+    return;
+  }
   disposeView?.();
-  const view = route.name === "settings" ? renderSettings(route) : route.name === "chat" ? renderChat(route) : renderPlaceholder(route);
+  const view = route.name === "settings" ? renderSettings(route)
+    : route.name === "chat" ? renderChat(route)
+      : route.name === "vault" ? renderVault(route) : renderPlaceholder(route);
   mount(main, view.el);
   disposeView = view.dispose ?? null;
+  current = { name: route.name, view };
   document.title = route.name === "settings" ? "Settings · Athena Lite" : `${AREAS.find((a) => a.name === route.name)?.label} · Athena Lite`;
 }
 
@@ -49,6 +66,7 @@ function showShell() {
 function showWelcome() {
   $("#app").classList.add("bare");
   disposeView?.();
+  current = null;
   const view = renderWelcome({
     onDone: async () => {
       store.setBoot(await api.get("/api/state"));

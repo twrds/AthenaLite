@@ -91,6 +91,20 @@ class EgressEvent(Base):
     reason: Mapped[str] = mapped_column(String(300), default="")
 
 
+class Endpoint(Base):
+    """A model server the person added: a cloud provider with a key, or any
+    OpenAI-compatible server by address (key optional)."""
+
+    __tablename__ = "endpoints"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    label: Mapped[str] = mapped_column(String(120), default="")
+    provider: Mapped[str] = mapped_column(String(40), default="openai-compatible")
+    base_url: Mapped[str] = mapped_column(String(500), default="")
+    api_key: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+
+
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
 

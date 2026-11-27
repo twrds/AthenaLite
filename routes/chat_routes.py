@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db, get_pref, now_ms, set_pref
 from core.exceptions import AthenaError, BadRequest
 from routes.live_routes import SSE_HEADERS
-from src import chat, chattools, firstrun, providers
+from src import chat, chattools, firstrun
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -191,36 +191,34 @@ def _checked_attachments(db: Session, items: list[Any]) -> list[dict[str, Any]]:
 
 @router.get("/models")
 async def models(refresh: bool = False, db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Every model the composer can offer: models on this computer, and the
-    saved cloud provider's models."""
+    """Every model the composer can offer: models found on this computer, and
+    the models of each saved model server."""
+    from src import endpoints
+
     if not refresh and _models_cache["value"] is not None and time.monotonic() - _models_cache["at"] < MODELS_CACHE_SECONDS:
         value = _models_cache["value"]
     else:
         groups: list[dict[str, Any]] = []
-        servers = await firstrun.detect_models()
-        for server in servers:
+        for server in await firstrun.detect_models():
             if server["models"]:
                 groups.append({"label": server["label"], "kind": "local", "models": [
-                    {"kind": "local", "provider": server["provider"], "baseUrl": server["baseUrl"], "label": server["label"], "model": m["name"]}
-                    for m in server["models"]]})
-        saved = chat.default_model(db)
-        if saved and saved.get("kind") == "cloud":
-            try:
-                target = chat.target_for(db, saved)
-                names = await providers.list_models(target, guard=chat.guard_for(db, endpoint=True))
-            except AthenaError:
-                names = []
-            if saved.get("model") and saved["model"] not in names:
-                names.insert(0, saved["model"])
-            groups.append({"label": saved.get("label") or saved["provider"], "kind": "cloud", "models": [
-                {"kind": "cloud", "provider": saved["provider"], "baseUrl": saved["baseUrl"], "label": saved.get("label"), "model": n}
-                for n in names]})
-        elif saved and saved.get("kind") == "local" and not any(
-                m["model"] == saved.get("model") for g in groups for m in g["models"]):
-            groups.insert(0, {"label": f"{saved.get('label')} (not running)", "kind": "local", "models": [saved]})
+                    {"kind": "local", "provider": server["provider"], "baseUrl": server["baseUrl"], "label": server["label"],
+                     "model": m["name"], "display": endpoints.short_name(m["name"])} for m in server["models"]]})
+        rows = endpoints.all_endpoints(db)
+        found = await asyncio.gather(*(endpoints.models_of(row) for row in rows))
+        for row, names in zip(rows, found, strict=True):
+            kind = endpoints.kind_of(row.provider, row.base_url)
+            groups.append({"label": row.label, "kind": kind, "endpointId": row.id, "reachable": bool(names), "models": [
+                {"kind": kind, "endpointId": row.id, "provider": row.provider, "baseUrl": row.base_url, "label": row.label,
+                 "host": endpoints.host_of(row.base_url), "model": n, "display": endpoints.short_name(n)} for n in names]})
         value = {"groups": groups}
         _models_cache.update(at=time.monotonic(), value=value)
-    return {**value, "default": chat.default_model(db)}
+    return {**value, "default": firstrun.model_info(db)}
+
+
+def forget_models() -> None:
+    """Drop the cached list, after a server is added or removed."""
+    _models_cache.update(at=0.0, value=None)
 
 
 # Opening files an answer made. Only inside the Vault or attached folders.

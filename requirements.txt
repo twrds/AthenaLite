@@ -11,3 +11,4 @@ openpyxl>=3.1
 python-pptx>=1.0
 charset-normalizer>=3.3
 python-multipart>=0.0.9
+graphifyy[pdf,office,ollama,anthropic]==0.9.121  # vault knowledge graph; the extras add the openai and anthropic SDKs for its model pass

@@ -131,7 +131,8 @@ def test_detect_models_when_nothing_runs() -> None:
 
 def test_save_a_local_model(db) -> None:
     info = firstrun.save_model(db, {"kind": "local", "provider": "ollama", "model": "qwen3:14b"})
-    assert info == {"kind": "local", "provider": "ollama", "label": "Ollama", "baseUrl": "http://127.0.0.1:11434", "model": "qwen3:14b"}
+    assert info == {"kind": "local", "provider": "ollama", "label": "Ollama", "baseUrl": "http://127.0.0.1:11434", "model": "qwen3:14b",
+                    "endpointId": None, "display": "qwen3:14b", "host": "127.0.0.1"}
 
 
 @pytest.mark.parametrize(
@@ -152,15 +153,22 @@ def test_refused_models(db, payload: dict) -> None:
         firstrun.save_model(db, payload)
 
 
-def test_cloud_key_is_sealed_and_never_returned(client) -> None:
-    response = client.post("/api/setup/model", json={
-        "kind": "cloud", "provider": "anthropic", "apiKey": "test-key-0000-abcd", "model": "claude-sonnet-5-5"})
+def test_cloud_key_is_sealed_and_never_returned(client, monkeypatch) -> None:
+    from src import endpoints
+
+    async def resolve(provider, raw_base, key, transport=None):
+        return "https://api.anthropic.com", ["claude-sonnet-5-5"]
+
+    monkeypatch.setattr(endpoints, "resolve", resolve)
+    response = client.post("/api/endpoints", json={"provider": "anthropic", "apiKey": "test-key-0000-abcd"})
     assert response.status_code == 200
-    model = response.json()["model"]
-    assert model["keySaved"] is True and model["keyHint"] == "abcd" and model["label"] == "Anthropic"
-    for text in (response.text, client.get("/api/state").text):
+    endpoint = response.json()["endpoint"]
+    assert endpoint["keySaved"] is True and endpoint["keyHint"] == "abcd" and endpoint["label"] == "Anthropic"
+    model = client.post("/api/setup/model", json={"endpointId": endpoint["id"], "model": "claude-sonnet-5-5"}).json()["model"]
+    assert model["kind"] == "cloud"
+    for text in (response.text, client.get("/api/state").text, client.get("/api/endpoints").text):
         assert "test-key-0000" not in text
-    raw = sqlite3.connect(config.settings.db_path).execute("select value from secrets").fetchone()[0]
+    raw = sqlite3.connect(config.settings.db_path).execute("select api_key from endpoints").fetchone()[0]
     assert raw.startswith("enc:")
 
 

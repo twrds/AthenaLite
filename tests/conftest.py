@@ -49,6 +49,13 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     database.init_db()
     yield {"home": home, "data": tmp_path / "data", "obsidian": tmp_path / "obsidian.json"}
     netlog.flush()
+    try:
+        from src import vaultservice
+
+        with vaultservice._lock:
+            vaultservice._stop_locked()
+    except ImportError:
+        pass
     database.dispose()
 
 

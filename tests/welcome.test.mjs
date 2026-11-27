@@ -18,11 +18,19 @@ const CLOUD = [
 
 let state = baseState({ setupDone: false, vault: null, model: null });
 let localModels = [];
+let serverGroups = [];
 
 const routes = {
   "GET /api/state": () => state,
   "GET /api/setup/vaults": () => VAULTS,
   "GET /api/setup/models": () => ({ local: localModels, cloud: CLOUD }),
+  "GET /api/chat/models": () => ({ groups: serverGroups }),
+  "POST /api/endpoints": (body) => {
+    if (body.provider === "openai-compatible" && !body.baseUrl) throw { status: 400, kind: "bad-request", message: "Type the server's address, such as http://192.168.1.20:8080." };
+    const endpoint = { id: "e1", label: body.label || "box.local", provider: body.provider, baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: Boolean(body.apiKey), keyHint: "" };
+    serverGroups = [{ label: endpoint.label, kind: "server", endpointId: "e1", models: [{ kind: "server", endpointId: "e1", provider: body.provider, baseUrl: endpoint.baseUrl, label: endpoint.label, host: "box.local", model: "/srv/models/qwen3-8b", display: "qwen3-8b" }] }];
+    return { endpoint, models: [{ model: "/srv/models/qwen3-8b", display: "qwen3-8b" }] };
+  },
   "POST /api/setup/vault": (body) => {
     if (body.path === "/bad") throw { status: 400, kind: "bad-request", message: "That folder does not exist." };
     const path = body.create ? "/home/example/Documents/Athena Vault" : body.path;
@@ -32,8 +40,8 @@ const routes = {
   },
   "POST /api/setup/model": (body) => {
     const model = body.kind === "local"
-      ? { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model }
-      : { kind: "cloud", provider: body.provider, label: "Anthropic", baseUrl: "https://api.anthropic.com", model: body.model, keySaved: true, keyHint: "abcd" };
+      ? { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model, display: body.model }
+      : { kind: "server", endpointId: body.endpointId, provider: "openai-compatible", label: "box.local", host: "box.local", baseUrl: "http://box.local:8080/v1", model: body.model, display: "qwen3-8b" };
     state = { ...state, model };
     return { model };
   },
@@ -87,41 +95,53 @@ await test("make a new vault sends create", async () => {
   assert.ok(byText('[aria-label="Vault folder"] .opt[aria-checked="true"]', "Athena Vault"));
 });
 
-await test("no local model: the page says so and links to Ollama", () => {
+await test("no model yet: the page says so and links to Ollama", () => {
   const picker = document.querySelector('[aria-label="Model"]');
-  assert.match(text(picker), /No model found on this computer/);
+  assert.match(text(picker), /No model found yet\./);
   const link = picker.querySelector('a[href="https://ollama.com"]');
   assert.equal(link.getAttribute("rel"), "noopener noreferrer");
   assert.equal(link.getAttribute("target"), "_blank");
   assert.match(text(document.querySelector(".steps")), /You can also add one later in Settings\./);
 });
 
-await test("an API key is sent once and shown only by its last characters", async () => {
-  click(byText('[aria-label="Model"] .opt', "Use an API key"));
+await test("a cloud provider asks for a key and no address", async () => {
+  click(byText('[aria-label="Model"] .opt', "Add a model server"));
   await settle();
   const form = document.querySelector(".cloud-form");
-  assert.ok(form, "the key form opens");
-  assert.equal(form.querySelector('[aria-label="Server address"]'), null);
-  form.querySelector('[aria-label="API key"]').value = "test-key-0000-abcd";
-  form.querySelector('[aria-label="Model name"]').value = "claude-sonnet-5-5";
-  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  const kind = form.querySelector('[aria-label="Kind of server"]');
+  assert.equal(kind.value, "openai-compatible");
+  assert.ok(form.querySelector('[aria-label="Address"]'));
+  assert.equal(text(byText(".cloud-form .field", "API key")), "API key (optional)");
+  kind.value = "anthropic";
+  kind.dispatchEvent(new window.Event("change"));
   await settle();
-  const sent = calls.filter((c) => c.path === "/api/setup/model").at(-1).body;
-  assert.deepEqual(sent, { kind: "cloud", provider: "anthropic", apiKey: "test-key-0000-abcd", model: "claude-sonnet-5-5" });
-  const chosen = document.querySelector('[aria-label="Model"] .opt[aria-checked="true"]');
-  assert.equal(text(chosen), "Anthropic · claude-sonnet-5-5key ending abcd");
-  assert.ok(!document.body.textContent.includes("test-key-0000"));
-  assert.equal(document.querySelectorAll(".stepnum.done").length, 2);
+  assert.equal(document.querySelector('.cloud-form [aria-label="Address"]'), null);
+  assert.equal(text(byText(".cloud-form .field span", "API key")), "API key");
+  const again = document.querySelector('.cloud-form [aria-label="Kind of server"]');
+  again.value = "openai-compatible";
+  again.dispatchEvent(new window.Event("change"));
+  await settle();
 });
 
-await test("the other-provider form asks for a server address", async () => {
-  click(byText('[aria-label="Model"] .opt', "Anthropic"));
+await test("an empty address is refused in words", async () => {
+  const form = document.querySelector(".cloud-form");
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
   await settle();
-  const select = document.querySelector('.cloud-form [aria-label="Provider"]');
-  select.value = "openai-compatible";
-  select.dispatchEvent(new window.Event("change"));
-  await settle();
-  assert.ok(document.querySelector('.cloud-form [aria-label="Server address"]'));
+  assert.match(text(document.querySelector('[aria-label="Model"] .error')), /Type the server's address/);
+});
+
+await test("a server by address: no key needed, its only model is picked", async () => {
+  const form = document.querySelector(".cloud-form");
+  form.querySelector('[aria-label="Address"]').value = "box.local:8080";
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(60);
+  const sent = calls.filter((c) => c.path === "/api/endpoints").at(-1).body;
+  assert.deepEqual(sent, { provider: "openai-compatible", baseUrl: "box.local:8080", apiKey: "" });
+  assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { endpointId: "e1", model: "/srv/models/qwen3-8b" });
+  const chosen = document.querySelector('[aria-label="Model"] .opt[aria-checked="true"]');
+  assert.equal(text(chosen), "qwen3-8bbox.local");
+  assert.equal(document.querySelectorAll(".stepnum.done").length, 2);
+  assert.equal(document.querySelector(".cloud-form"), null);
 });
 
 await test("Start finishes first run and opens the app on Chat", async () => {

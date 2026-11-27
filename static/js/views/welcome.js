@@ -48,7 +48,7 @@ export function renderWelcome({ onDone }) {
       )),
       h("div", { class: "steprow" }, modelNum, h("div", null,
         h("h2", { text: "A model" }),
-        h("p", { class: "sub", style: { margin: 0 }, text: "Runs on this computer unless you add a cloud one." }),
+        h("p", { class: "sub", style: { margin: 0 }, text: "On this computer, on your network, or a cloud provider." }),
         modelPicker({ current: model, onSaved: (m) => { model = m; mark(); } }),
         modelLater,
       )),

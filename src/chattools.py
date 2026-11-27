@@ -22,6 +22,7 @@ import datetime as dt
 import fnmatch
 import json
 import os
+import re
 import shutil
 import uuid
 from collections.abc import Awaitable, Callable
@@ -179,7 +180,7 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
 
 
 def paths_of(name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
-    keys = {"read_file": ["path"], "list_files": ["path"], "search_files": ["path"], "write_file": ["path"],
+    keys = {"note_links": ["path"], "read_file": ["path"], "list_files": ["path"], "search_files": ["path"], "write_file": ["path"],
             "edit_file": ["path"], "create_word": ["path"], "edit_word": ["path"], "create_spreadsheet": ["path"],
             "edit_spreadsheet": ["path"], "create_slides": ["path"], "edit_slides": ["path"], "move_to_trash": ["path"],
             "run_python": ["save_to"]}.get(name, [])
@@ -286,7 +287,8 @@ async def search_files(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     from src import office
 
     query = str(args.get("query") or "").strip().lower()
-    if not query:
+    words = [w for w in re.split(r"[\s,.;:!?\"']+", query) if len(w) > 1]
+    if not words:
         raise ToolError("Say what to look for.")
     folder = resolve(ctx, args.get("path") or ".")
     hits: list[str] = []
@@ -298,19 +300,75 @@ async def search_files(args: dict[str, Any], ctx: ToolContext) -> Outcome:
         checked += 1
         if checked > SEARCH_FILE_LIMIT or len(hits) >= 50:
             break
-        if query in path.name.lower():
-            hits.append(f"{rel}  (name)")
-            continue
+        name = str(rel).lower()
+        text = ""
         if path.suffix.lower() in office.TEXT_SUFFIXES and path.stat().st_size < 2_000_000:
             try:
                 text = path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
-                continue
-            at = text.lower().find(query)
-            if at >= 0:
-                snippet = " ".join(text[max(0, at - 60): at + 100].split())
-                hits.append(f"{rel}: ...{snippet}...")
+                text = ""
+        lowered = text.lower()
+        # Every word must appear, in the name or the text.
+        if not all(w in name or w in lowered for w in words):
+            continue
+        at = next((lowered.find(w) for w in words if w in lowered), -1)
+        if at >= 0:
+            snippet = " ".join(text[max(0, at - 60): at + 100].split())
+            hits.append(f"{rel}: ...{snippet}...")
+        else:
+            hits.append(f"{rel}  (name)")
     return Outcome("\n".join(hits) or "Nothing found.", f"Searched files for \"{query}\", {plural(len(hits), 'match')}")
+
+
+@tool("vault_search", "Search the whole Vault by words: note titles, note text, and the text of Word, Excel, PowerPoint and PDF files. "
+      "Best first step to find a note or a document.",
+      _schema({"query": {"type": "string", "description": "Words to look for."}}, ["query"]), "read")
+async def vault_search(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    from src import vaultservice
+
+    query = str(args.get("query") or "").strip()
+    if not query:
+        raise ToolError("Say what to look for.")
+    idx = vaultservice.index()
+    if idx is None:
+        raise ToolError("There is no Vault yet. Choose one in Settings, General.")
+    results = idx.search(query, limit=15)
+    lines = [f"{r['path']}  ({r.get('title') or ''})\n  {r.get('snippet') or ''}" for r in results]
+    return Outcome("\n".join(lines) or "Nothing found.", f"Searched the Vault for \"{query}\", {plural(len(results), 'result')}")
+
+
+@tool("note_links", "Show which notes link to a note and which notes it links to (Obsidian [[links]]).",
+      _schema({"path": PATH}, ["path"]), "read")
+async def note_links(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    from src import vaultservice
+
+    path = resolve(ctx, args.get("path"))
+    idx = vaultservice.index()
+    if idx is None or ctx.vault is None:
+        raise ToolError("There is no Vault yet.")
+    rel = path.relative_to(ctx.vault.resolve()).as_posix()
+    back = idx.backlinks(rel)
+    out = idx.outlinks(rel)
+    text = "Linked from:\n" + ("\n".join(f"- {b['path']}" for b in back) or "- nothing") + "\n\nLinks to:\n" + (
+        "\n".join(f"- {o.get('path') or o['target'] + ' (no such note yet)'}" for o in out) or "- nothing")
+    return Outcome(text, f"Looked up links of {path.name}")
+
+
+@tool("graph_query", "Ask the Vault's knowledge graph a question about how notes, people, projects and ideas connect. "
+      "Answers come from a map of the whole Vault.",
+      _schema({"question": {"type": "string"}}, ["question"]), "read")
+async def graph_query(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    from src import graph, vaultservice
+
+    if ctx.vault is None:
+        raise ToolError("There is no Vault yet.")
+    out = vaultservice.graph_out(ctx.vault)
+    if graph.load(out) is None:
+        raise ToolError("The knowledge graph is not built yet. Use vault_search instead.")
+    question = str(args.get("question") or "").strip()
+    env = {**vaultservice.graph_env(), **vaultservice._proxy_env()}
+    answer = await graph.query(out, question, env=env)
+    return Outcome(_cap(answer or "No answer."), f"Asked the knowledge graph \"{question[:60]}\"")
 
 
 @tool("read_file", "Read a file as text: Word, Excel, PowerPoint, PDF, CSV, markdown, code and other text files.",

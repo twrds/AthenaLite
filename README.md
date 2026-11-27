@@ -9,8 +9,9 @@ calendar, and let agents and workflows do the repeat work. Every request that le
 is listed in Settings, Privacy.
 
 > **Status:** in development, nothing released yet. Built so far: first run, the app shell,
-> Chat (with files, office documents, Python, web search and answer cards), and Settings for
-> models, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
+> Chat (with files, office documents, Python, web search and answer cards), the Vault (your
+> Obsidian folder with search, links and a knowledge graph), and Settings for model servers,
+> privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
 > [mockups](docs/mockups/index.html).
 
 ## What's inside
@@ -52,6 +53,8 @@ Athena needs one model. Either:
 
 - Install [Ollama](https://ollama.com), then run `ollama pull qwen3:14b` (or a smaller model if
   your computer has less than 16 GB of memory). Athena finds it on its own.
+- Or add a model server you already run (LM Studio, vLLM, llama.cpp, mlx-lm, a computer on your
+  network) by its address in Settings, Models. An API key is only needed if the server asks for one.
 - Or paste an API key from a cloud provider in Settings, Models.
 
 ### Optional

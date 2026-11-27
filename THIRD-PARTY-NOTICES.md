@@ -53,6 +53,44 @@ is under the GPL or AGPL.
 | pillow | MIT-CMU (HPND) | images, used by python-pptx |
 | charset-normalizer | MIT | reading text files in any encoding |
 | python-multipart | Apache-2.0 | file uploads |
+| graphifyy | Apache-2.0 | vault knowledge graph (Graphify), run as a helper process |
+| networkx | BSD-3-Clause | used by graphifyy |
+| numpy | BSD-3-Clause (bundled parts 0BSD, MIT, Zlib, CC0-1.0) | used by graphifyy |
+| rapidfuzz | MIT | used by graphifyy |
+| markdownify | MIT | used by graphifyy for PDF text |
+| openai | Apache-2.0 | used by graphifyy to call Ollama and OpenAI-compatible servers |
+| anthropic | Apache-2.0 | used by graphifyy to call Anthropic |
+| httpx2 | BSD-3-Clause | used by openai and anthropic |
+| httpcore2 | BSD-3-Clause | used by httpx2 |
+| truststore | MIT | used by httpx2 |
+| jiter | MIT | used by openai and anthropic |
+| docstring-parser | MIT | used by anthropic |
+| tree-sitter | MIT | used by graphifyy |
+| tree-sitter-bash | MIT | used by graphifyy |
+| tree-sitter-c | MIT | used by graphifyy |
+| tree-sitter-c-sharp | MIT | used by graphifyy |
+| tree-sitter-cpp | MIT | used by graphifyy |
+| tree-sitter-elixir | Apache-2.0 (its classifier says MIT) | used by graphifyy |
+| tree-sitter-fortran | MIT | used by graphifyy |
+| tree-sitter-go | MIT | used by graphifyy |
+| tree-sitter-groovy | MIT | used by graphifyy |
+| tree-sitter-java | MIT | used by graphifyy |
+| tree-sitter-javascript | MIT | used by graphifyy |
+| tree-sitter-json | MIT | used by graphifyy |
+| tree-sitter-julia | MIT | used by graphifyy |
+| tree-sitter-kotlin | MIT | used by graphifyy |
+| tree-sitter-lua | MIT | used by graphifyy |
+| tree-sitter-objc | MIT | used by graphifyy |
+| tree-sitter-php | MIT | used by graphifyy |
+| tree-sitter-powershell | MIT | used by graphifyy |
+| tree-sitter-python | MIT | used by graphifyy |
+| tree-sitter-ruby | MIT | used by graphifyy |
+| tree-sitter-rust | MIT | used by graphifyy |
+| tree-sitter-scala | MIT | used by graphifyy |
+| tree-sitter-swift | MIT | used by graphifyy |
+| tree-sitter-typescript | MIT | used by graphifyy |
+| tree-sitter-verilog | MIT | used by graphifyy |
+| tree-sitter-zig | MIT | used by graphifyy |
 
 ## Development only (not shipped)
 

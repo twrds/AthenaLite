@@ -45,3 +45,10 @@ class NotFound(AthenaError):
 class NetworkFailure(AthenaError):
     kind = "network"
     status_code = 502
+
+
+class Conflict(AthenaError):
+    """The thing changed since the caller last read it."""
+
+    kind = "conflict"
+    status_code = 409

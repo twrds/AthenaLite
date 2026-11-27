@@ -170,21 +170,18 @@ def default_model(db: Session) -> dict[str, Any] | None:
 
 def target_for(db: Session, choice: dict[str, Any] | None) -> providers.Target:
     """The model a chat uses: its own choice, or the default."""
-    saved = default_model(db) or {}
-    choice = choice or saved
-    if not choice:
+    from src import endpoints
+
+    choice = choice or default_model(db)
+    if not choice or not choice.get("model"):
         raise BadRequest("Choose a model first, in Settings, Models.")
-    provider = str(choice.get("provider") or "")
-    key = ""
+    if choice.get("endpointId"):
+        return endpoints.target(endpoints.get(db, str(choice["endpointId"])), str(choice["model"]))
     if choice.get("kind") == "cloud":
-        if saved.get("kind") != "cloud" or saved.get("provider") != provider:
-            raise BadRequest("Add an API key for that provider in Settings, Models.")
-        key = get_secret(db, "model.apiKey")
-        if not key:
-            raise BadRequest("The API key could not be read. Enter it again in Settings, Models.")
-    return providers.Target(provider=provider, base_url=str(choice.get("baseUrl") or saved.get("baseUrl") or ""),
-                            model=str(choice.get("model") or saved.get("model") or ""), api_key=key,
-                            label=str(choice.get("label") or provider), kind=str(choice.get("kind") or "local"))
+        raise BadRequest("Add that provider again in Settings, Models.")
+    return providers.Target(provider=str(choice.get("provider") or ""), base_url=str(choice.get("baseUrl") or ""),
+                            model=str(choice["model"]), label=str(choice.get("label") or choice.get("provider") or ""),
+                            kind="local")
 
 
 def guard_for(db: Session, *, endpoint: bool = False) -> Guard:
@@ -325,7 +322,7 @@ async def run_turn(
             session.title = (text or (attachments or [{}])[0].get("name") or "New chat").splitlines()[0][:60]
         session.updated_at = now_ms()
         db.commit()
-        yield {"type": "start", "sessionId": session_id, "messageId": user.id,
+        yield {"type": "start", "sessionId": session_id, "messageId": user.id, "title": session.title,
                "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or []}}
 
         messages = [{"role": "system", "content": system_prompt(ctx)}, *_history(db, session_id)]
@@ -466,6 +463,19 @@ async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: d
     out["result"] = meta.pop("_result")
 
 
+def _reindex(ctx: chattools.ToolContext, files: list[dict[str, Any]]) -> None:
+    """Files a tool made in the Vault are searchable at once."""
+    if ctx.vault is None:
+        return
+    from src import vaultservice
+
+    root = ctx.vault.resolve()
+    for item in files:
+        path = Path(item["path"])
+        if root in path.parents:
+            vaultservice.touch(path.relative_to(root).as_posix())
+
+
 async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], step_id: str) -> AsyncIterator[dict[str, Any]]:
     yield {"type": "step", "id": step_id, "label": _running_label(name, args), "status": "running"}
     outcome = await chattools.run(name, args, ctx)
@@ -474,6 +484,7 @@ async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext,
     yield {"type": "step", "id": step_id, "label": outcome.step, "status": status}
     if outcome.files:
         meta["files"] += outcome.files
+        _reindex(ctx, outcome.files)
         yield {"type": "files", "files": outcome.files}
     if outcome.sources:
         fresh = [s for s in outcome.sources if s not in meta["sources"]]

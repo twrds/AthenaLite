@@ -22,9 +22,9 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from core import netlog, secret_storage
-from core.database import get_pref, get_secret, now_ms, set_pref, set_secret
-from core.egress import Guard, HostScope, InvalidURL, build_url, scope_of
+from core import netlog
+from core.database import get_pref, now_ms, set_pref
+from core.egress import HostScope, build_url, scope_of
 from core.exceptions import BadRequest
 
 # The Vault.
@@ -238,51 +238,42 @@ async def detect_models(transport: httpx.AsyncBaseTransport | None = None) -> li
 
 
 def save_model(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
-    kind = payload.get("kind")
-    provider = str(payload.get("provider") or "")
-    model = str(payload.get("model") or "").strip()[:200]
-    if kind == "local":
+    """Set the default model: one found on this computer (`kind: local`), or
+    one on a saved model server (`endpointId`)."""
+    from src import endpoints
+
+    model = str(payload.get("model") or "").strip()[:300]
+    if not model:
+        raise BadRequest("Choose a model.")
+    if payload.get("endpointId"):
+        row = endpoints.get(db, str(payload["endpointId"]))
+        value = {"kind": endpoints.kind_of(row.provider, row.base_url), "endpointId": row.id, "provider": row.provider,
+                 "label": row.label, "baseUrl": row.base_url, "model": model}
+    elif payload.get("kind") == "local":
+        provider = str(payload.get("provider") or "")
         server = next((s for s in LOCAL_SERVERS if s["provider"] == provider), None)
         if server is None:
             raise BadRequest("Unknown model server.")
         base_url = str(payload.get("baseUrl") or server["baseUrl"]).strip()
         if scope_of(base_url) not in (HostScope.LOOPBACK, HostScope.PRIVATE):
             raise BadRequest("A local model server must be on this computer or your network.")
-        if not model:
-            raise BadRequest("Choose a model.")
         value = {"kind": "local", "provider": provider, "label": server["label"], "baseUrl": base_url, "model": model}
-    elif kind == "cloud":
-        info = CLOUD_PROVIDERS.get(provider)
-        if info is None:
-            raise BadRequest("Unknown provider.")
-        key = str(payload.get("apiKey") or "").strip()
-        if len(key) < 8:
-            raise BadRequest("Paste the API key.")
-        base_url = str(payload.get("baseUrl") or info["baseUrl"]).strip()
-        if not base_url:
-            raise BadRequest("Add the server address.")
-        try:
-            build_url(base_url, "", Guard())
-        except InvalidURL as exc:
-            raise BadRequest(exc.message) from exc
-        value = {"kind": "cloud", "provider": provider, "label": info["label"], "baseUrl": base_url, "model": model}
-        set_secret(db, "model.apiKey", key)
     else:
-        raise BadRequest("Choose a model or a provider.")
+        raise BadRequest("Choose a model from the list.")
     set_pref(db, "model", value)
     db.commit()
     return model_info(db)
 
 
 def model_info(db: Session) -> dict[str, Any] | None:
+    from src import endpoints
+
     value = get_pref(db, "model")
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or not value.get("model"):
         return None
-    info = {k: value.get(k) for k in ("kind", "provider", "label", "baseUrl", "model")}
-    if value.get("kind") == "cloud":
-        key = get_secret(db, "model.apiKey")
-        info["keySaved"] = bool(key)
-        info["keyHint"] = secret_storage.hint(key) if key else ""
+    info = {k: value.get(k) for k in ("kind", "provider", "label", "baseUrl", "model", "endpointId")}
+    info["display"] = endpoints.short_name(value.get("model", ""))
+    info["host"] = endpoints.host_of(value.get("baseUrl", ""))
     return info
 
 

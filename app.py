@@ -56,19 +56,24 @@ def _startup() -> None:
     try:
         netlog.configure(database.get_pref(db, "egressLog", "public"))
         netlog.prune(db)
+        from src import endpoints
+
+        endpoints.migrate_single_key(db)
     finally:
         db.close()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
-    from src import live
+    from src import live, vaultservice
 
     _startup()
     live.attach(asyncio.get_running_loop())
+    await vaultservice.start(asyncio.get_running_loop())
     try:
         yield
     finally:
+        await vaultservice.stop()
         netlog.flush(timeout=2)
         live.attach(None)
 

@@ -219,10 +219,17 @@ def test_no_model_chosen(db, env) -> None:
     assert events == [{"type": "error", "message": "Choose a model first, in Settings, Models.", "kind": "bad-request"}]
 
 
-def test_cloud_model_uses_the_saved_key(db, vault) -> None:
+def test_an_old_single_cloud_key_moves_into_a_model_server(db, vault) -> None:
+    from core.database import Endpoint, get_pref, get_secret
+    from src import endpoints
+
     set_pref(db, "model", {"kind": "cloud", "provider": "anthropic", "label": "Anthropic", "baseUrl": "https://api.anthropic.com", "model": "claude-test"})
     set_secret(db, "model.apiKey", "test-key-abcd1234")
     db.commit()
+    endpoints.migrate_single_key(db)
+    endpoints.migrate_single_key(db)
+    assert db.query(Endpoint).count() == 1
+    assert get_pref(db, "model")["endpointId"] and get_secret(db, "model.apiKey") == ""
     session = chat.create_session(db)
     fake = FakeModel([[("text", "Hi")]], "anthropic")
     run(session.id, "Hi", fake)
@@ -330,3 +337,13 @@ def test_closing_the_stream_marks_the_answer_stopped(db, vault) -> None:
     turn = chat.transcript(db, session.id)[1]
     assert turn.get("stopped") is True and turn["text"]
     assert not chat.is_running(session.id)
+
+
+def test_file_search_matches_words_not_the_whole_phrase(db, vault) -> None:
+    (vault / "Projects").mkdir()
+    (vault / "Projects" / "Supplier review.md").write_text("Week 41: 4 of 12 deliveries were late.")
+    ctx = chattools.ToolContext(vault=vault)
+    result = asyncio.run(chattools.run("search_files", {"query": "supplier review late deliveries"}, ctx))
+    assert "Supplier review.md" in result.content and "1 match" in result.step
+    none = asyncio.run(chattools.run("search_files", {"query": "supplier holidays"}, ctx))
+    assert none.content == "Nothing found."

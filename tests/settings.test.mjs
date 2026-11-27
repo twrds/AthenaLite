@@ -10,6 +10,8 @@ let entries = [
   { id: 2, at: NOW - 2000, method: "POST", host: "api.anthropic.com", path: "/v1/messages", scope: "public", purpose: "chat", bytesOut: 12_400, bytesIn: 900, status: 200, ms: 800, result: "sent", reason: "" },
 ];
 
+let servers = [{ id: "e1", label: "Box", provider: "openai-compatible", baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: true, keyHint: "wxyz" }];
+
 const routes = {
   "GET /api/state": () => state,
   "GET /api/egress/summary": () => state.egress,
@@ -22,8 +24,15 @@ const routes = {
   },
   "GET /api/prefs": () => state.prefs,
   "GET /api/prefs/search-key": () => ({ saved: false }),
+  "GET /api/vault/status": () => ({ index: { files: 3 }, graph: { state: "ready", nodes: 1234 }, graphModel: "links" }),
+  "PATCH /api/vault/graph": (body) => ({ graphModel: body.model }),
+  "POST /api/vault/graph/rebuild": () => ({ ok: true }),
   "POST /api/prefs/search-key": () => ({ saved: true }),
-  "GET /api/setup/models": () => ({ local: [{ provider: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:11434", running: true, models: [{ name: "qwen3:14b", size: 9.3e9 }, { name: "llama3:8b", size: 4.7e9 }] }], cloud: [] }),
+  "GET /api/chat/models": () => ({ groups: [{ label: "Ollama", kind: "local", models: [
+    { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "qwen3:14b", display: "qwen3:14b" },
+    { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "llama3:8b", display: "llama3:8b" }] }] }),
+  "GET /api/endpoints": () => ({ endpoints: servers }),
+  "DELETE /api/endpoints/e1": () => { servers = []; return { ok: true }; },
   "POST /api/setup/model": (body) => ({ model: { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
   "GET /api/setup/vaults": () => ({ vaults: [], current: state.vault, suggested: "~/Documents/Athena Vault" }),
 };
@@ -44,11 +53,22 @@ await test("changing the model shows the models found and saves a pick", async (
   click(byText(".spane button", "Change"));
   await settle();
   const options = [...pane().querySelectorAll('[aria-label="Model"] .opt')].map(text);
-  assert.deepEqual(options.slice(0, 2), ["qwen3:14bOllama · 9.3 GB", "llama3:8bOllama · 4.7 GB"]);
+  assert.deepEqual(options.slice(0, 2), ["qwen3:14bOllama", "llama3:8bOllama"]);
   click(byText('[aria-label="Model"] .opt', "llama3:8b"));
   await settle();
   assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", model: "llama3:8b" });
   assert.match(text(pane()), /llama3:8bOllama on this computer/);
+});
+
+await test("model servers are listed and can be removed", async () => {
+  await settle(40);
+  const row = byText(".spane .srow", "Box");
+  assert.match(text(row), /http:\/\/box\.local:8080\/v1 · key ending wxyz/);
+  window.confirm = () => true;
+  click(row.querySelector('[aria-label="Remove Box"]'));
+  await settle(60);
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/endpoints/e1"));
+  assert.match(text(pane()), /None added\./);
 });
 
 await test("Privacy shows today and the log", async () => {
@@ -144,6 +164,20 @@ await test("web search: DuckDuckGo by default, SearXNG asks for an address", asy
   assert.deepEqual(calls.filter((c) => c.path === "/api/prefs/search-key" && c.method === "POST").at(-1).body, { key: "test-key-brave-1234" });
   assert.equal(key.value, "");
   assert.match(text(pane()), /A key is saved\./);
+});
+
+await test("knowledge graph: links only by default, can be turned off, can be rebuilt", async () => {
+  await settle(40);
+  assert.equal(pane().querySelector('[aria-label="Knowledge graph"] [aria-pressed="true"]').textContent, "Links only");
+  assert.match(text(pane()), /No model, nothing leaves this computer\./);
+  assert.match(text(pane()), /Ready, 1,234 nodes\./);
+  click(byText('.spane [aria-label="Knowledge graph"] button', "Off"));
+  await settle();
+  assert.deepEqual(calls.filter((c) => c.path === "/api/vault/graph").at(-1).body, { model: "off" });
+  assert.match(text(pane()), /No graph\. Search and links still work\./);
+  click(byText(".spane button", "Rebuild"));
+  await settle();
+  assert.ok(calls.some((c) => c.path === "/api/vault/graph/rebuild"));
 });
 
 await test("a missing Vault folder is pointed out", async () => {

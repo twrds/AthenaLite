@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation) and 1 (chat) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat) and 2 (vault) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -50,9 +50,11 @@ have never set up an AI tool.
    through `obsidian://`. First run finds vaults (folders with `.obsidian/`) or makes a new one.
    Athena has a rendered view and a plain markdown editor. Rich editing stays in Obsidian.
 3. **Graphify.** Installed with the app (PyPI `graphifyy`, Apache-2.0, pinned). A background worker
-   runs `graphify --update` after changes and when the computer is idle. `GRAPHIFY_BACKEND` is
-   always set to the model the user picked for it (default: the local model), its query log is off,
-   and its traffic goes through Athena's egress proxy so it shows in Privacy. The AI can query the
+   runs `graphify update` a short while after changes. The default, "Links only", needs no model
+   and sends nothing anywhere. "With AI" lets the default model read each note (`graphify
+   extract`); the two modes keep separate output folders. `GRAPHIFY_BACKEND` is always set
+   explicitly, the process starts from an empty environment with its own home folder, its query
+   log is off, and its traffic goes through Athena's egress proxy so it shows in Privacy. The AI can query the
    graph, find paths and explain nodes. Until Graphify finishes, the graph panel uses the wikilink
    graph and search uses SQLite full-text search. No embedding index.
 4. **Chat.** One model per chat, picked in the composer. Cards for tables, charts, files, sources,
@@ -72,8 +74,10 @@ have never set up an AI tool.
    kit (stat tiles, charts, tables, lists, forms). Data reaches the page by message passing, and
    the page saves through `athena:save`, `athena:list` and `athena:delete`. Templates: Dashboard,
    Tasks, Notes, Tracker, Docs. "Change this app" edits it with AI and keeps a version for undo.
-9. **Models.** Ollama, LM Studio, vLLM, llama.cpp, any OpenAI-compatible server, Anthropic and
-   Gemini. One default model.
+9. **Models.** Ollama and LM Studio on this computer are found on their own. Any other server is
+   added by address (an API key is optional; `/v1` is found on its own), and cloud providers
+   (Anthropic, OpenAI, Gemini) by key. Several servers at once; one default model, and each chat
+   can pick another.
 10. **Connections.** One paste box for an MCP link, an MCP command or an API address. Keys are
     encrypted on disk.
 11. **Skills.** The Agent Skills format: a folder with `SKILL.md`. Stored as folders on disk. Paste a
@@ -116,7 +120,11 @@ Each stage ends with its tests passing on all three platforms.
    edit Word, Excel, PowerPoint, CSV, text and code), Python in a contained process, uploads into
    `Vault/Attachments`, attached folders, Stop, and several chats at once. A Docker sandbox for
    unattended agents comes with stage 5.
-2. **Vault.** Tree, preview, editor, wikilinks, Obsidian links, trash, full-text search, Graphify.
+2. **Vault.** Built. Tree, notes with clickable [[links]] and properties, a plain editor with a
+   conflict check, images and PDFs, Open in Obsidian, rename (links updated), trash, full-text
+   search over notes and office files, backlinks and a link graph, Graphify in the background
+   behind the egress proxy, and the Vault tools for chat. Model servers by address (any
+   OpenAI-compatible server, key optional) also landed here.
 3. **Mail.** Sync, send, folders, attachments, images, search.
 4. **Calendar.** CalDAV, calendar links, local calendar, views, meeting notes.
 5. **Agents and workflows.** Engine, Home, Library, Editor, Run, schedules.
@@ -134,6 +142,6 @@ Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
   verification must be on).
 - **Google and Outlook calendars** are read-only through their calendar link. iCloud, Fastmail,
   Nextcloud and other CalDAV servers can be edited.
-- **Graphify** needs a model pass for markdown, PDF and Office files, so the first map of a large
-  vault takes a while on a small local model. LM Studio and vLLM as Graphify backends wait on an
-  upstream release; Ollama and Anthropic work now.
+- **Graphify** maps notes, headings, links and properties without a model, offline. Its "With AI"
+  mode sends every note to the default model, which takes a while on a large vault; it works with
+  Ollama, any OpenAI-compatible server (LM Studio, vLLM, mlx-lm) and Anthropic.

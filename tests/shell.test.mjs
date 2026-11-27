@@ -32,10 +32,10 @@ await test("the hash picks the area and marks it", () => {
 });
 
 await test("moving between areas updates the view and the rail", async () => {
-  await goTo("#/vault");
-  assert.equal(text(document.querySelector(".bar h1")), "Vault");
+  await goTo("#/apps");
+  assert.equal(text(document.querySelector(".bar h1")), "Apps");
   assert.equal(rail().querySelectorAll('[aria-current="page"]').length, 1);
-  assert.equal(rail().querySelector('[aria-current="page"]').dataset.area, "vault");
+  assert.equal(rail().querySelector('[aria-current="page"]').dataset.area, "apps");
   assert.match(text(document.querySelector(".empty")), /Not built yet\./);
 });
 
@@ -49,6 +49,8 @@ await test("parseHash", () => {
   assert.deepEqual(main.parseHash("#/settings/privacy"), { name: "settings", sub: "privacy" });
   assert.deepEqual(main.parseHash(""), { name: "chat", sub: "" });
   assert.deepEqual(main.parseHash("#/bogus/privacy"), { name: "chat", sub: "" });
+  assert.deepEqual(main.parseHash("#/vault/Projects/Supplier%20review.md"), { name: "vault", sub: "Projects/Supplier review.md" });
+  assert.deepEqual(main.parseHash("#/vault"), { name: "vault", sub: "" });
 });
 
 await test("the egress line starts at none and opens Privacy", () => {

@@ -164,3 +164,22 @@ def test_list_models() -> None:
     assert run(TARGETS["anthropic"]) == ["claude-a", "claude-b"]
     assert run(Target("gemini", "https://generativelanguage.googleapis.com", "", api_key="k" * 10)) == ["gemini-x"]
     assert run(TARGETS["openai"]) == []
+
+
+def test_think_tags_become_reasoning_even_when_split() -> None:
+    splitter = providers.ThinkSplitter()
+    events = []
+    for chunk in ["<thi", "nk>Plan it.", " Check.</th", "ink>\n\nThe answer", " is 4. a<b"]:
+        events += splitter.feed(chunk)
+    events += splitter.flush()
+    reasoning = "".join(e["text"] for e in events if e["type"] == "reasoning")
+    text = "".join(e["text"] for e in events if e["type"] == "text")
+    assert reasoning == "Plan it. Check."
+    assert text == "The answer is 4. a<b"
+
+
+def test_think_tags_in_a_stream() -> None:
+    fake = FakeModel([[("text", "<think>hidden</think>Shown.")]])
+    events = collect(TARGETS["openai"], fake)
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Shown."
+    assert "".join(e["text"] for e in events if e["type"] == "reasoning") == "hidden"

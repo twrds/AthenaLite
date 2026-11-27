@@ -133,6 +133,7 @@ function applyEvent(entry, event) {
   switch (event.type) {
     case "start":
       entry.messages[entry.messages.length - 2] = event.userMessage;
+      if (event.title) store.emit("chat-title", { id: entry.id, title: event.title });
       break;
     case "text":
       // A new round of text after tools ran starts a new paragraph, as the saved chat does.
@@ -202,7 +203,13 @@ function send(entry, body) {
 
 function modelLabel(model) {
   if (!model) return "Choose a model";
-  return model.model || model.label || model.provider;
+  return model.display || model.model || model.label || model.provider;
+}
+
+function whereItRuns(model) {
+  if (model.kind === "cloud") return `${modelLabel(model)} runs at ${model.label || model.provider}.`;
+  if (model.kind === "server") return `${modelLabel(model)} runs on ${model.host || model.label}.`;
+  return `${modelLabel(model)} runs on this computer.`;
 }
 
 export function renderChat(route) {
@@ -264,9 +271,7 @@ export function renderChat(route) {
     modePill.title = st.mode === "ask" ? "Asks before changing anything" : "Works without asking, except for important steps";
     const model = currentModel();
     modelPill.querySelector("span").textContent = modelLabel(model);
-    hint.textContent = !model ? "Choose a model in Settings, Models."
-      : model.kind === "cloud" ? `${modelLabel(model)} runs at ${model.label || model.provider}.`
-        : `${modelLabel(model)} runs on this computer.`;
+    hint.textContent = !model ? "Choose a model in Settings, Models." : whereItRuns(model);
     const running = Boolean(st.entry?.running);
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
@@ -351,6 +356,11 @@ export function renderChat(route) {
 
   async function load() {
     if (!st.id) {
+      // "Ask about this" in the Vault opens a new chat with the file attached.
+      if (store.state.pendingAttachments?.length) {
+        st.attachments = store.state.pendingAttachments.map(({ path, name, display, rel }) => ({ path: rel ?? path, name, display }));
+        store.state.pendingAttachments = null;
+      }
       attach(entryFor("__new__", []));
       active.delete("__new__");
       renderAll();
@@ -500,8 +510,8 @@ export function renderChat(route) {
         h("div", { class: "menu-label", text: g.label }),
         g.models.map((m) => h("button", {
           class: "menu-item", type: "button", role: "option",
-          "aria-selected": String(Boolean(cur && cur.provider === m.provider && cur.model === m.model)),
-          text: m.model, onclick: () => pick(m),
+          "aria-selected": String(Boolean(cur && cur.model === m.model && (cur.endpointId ?? null) === (m.endpointId ?? null))),
+          text: m.display || m.model, title: m.model, onclick: () => pick(m),
         }))))
         : h("div", { class: "menu-note", text: "No models found. Add one in Settings, Models." }),
       h("a", { class: "menu-item", href: "#/settings/models", text: "Model settings" }));

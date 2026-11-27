@@ -215,6 +215,50 @@ def ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # Decoding streams.
 
 
+class ThinkSplitter:
+    """Some servers send a model's thinking inside the answer text, between
+    <think> and </think>. This moves it to reasoning events, also when a tag is
+    split across two chunks."""
+
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self) -> None:
+        self.inside = False
+        self.pending = ""
+        self.started = False
+
+    def feed(self, text: str) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        buffer = self.pending + text
+        self.pending = ""
+        while buffer:
+            tag = self.CLOSE if self.inside else self.OPEN
+            at = buffer.find(tag)
+            if at >= 0:
+                self._emit(out, buffer[:at])
+                buffer = buffer[at + len(tag):]
+                self.inside = not self.inside
+                if not self.inside:
+                    buffer = buffer.lstrip("\n")
+                continue
+            # Keep a possible start of the tag for the next chunk.
+            keep = next((n for n in range(len(tag) - 1, 0, -1) if buffer.endswith(tag[:n])), 0)
+            self._emit(out, buffer[: len(buffer) - keep] if keep else buffer)
+            self.pending = buffer[len(buffer) - keep:] if keep else ""
+            break
+        return out
+
+    def flush(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        self._emit(out, self.pending)
+        self.pending = ""
+        return out
+
+    def _emit(self, out: list[dict[str, Any]], text: str) -> None:
+        if text:
+            out.append({"type": "reasoning" if self.inside else "text", "text": text})
+
+
 async def _sse(response: httpx.Response) -> AsyncIterator[tuple[str, str]]:
     """(event, data) pairs from a server-sent event stream."""
     event = ""
@@ -238,6 +282,7 @@ async def _sse(response: httpx.Response) -> AsyncIterator[tuple[str, str]]:
 
 
 async def _stream_openai(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    splitter = ThinkSplitter()
     calls: dict[int, dict[str, Any]] = {}
     stop = ""
     usage = {"input": 0, "output": 0}
@@ -258,7 +303,8 @@ async def _stream_openai(response: httpx.Response) -> AsyncIterator[dict[str, An
             if thinking:
                 yield {"type": "reasoning", "text": thinking}
             if delta.get("content"):
-                yield {"type": "text", "text": delta["content"]}
+                for event in splitter.feed(delta["content"]):
+                    yield event
             for part in delta.get("tool_calls") or []:
                 slot = calls.setdefault(int(part.get("index", len(calls))), {"id": "", "name": "", "arguments": ""})
                 if part.get("id"):
@@ -270,6 +316,8 @@ async def _stream_openai(response: httpx.Response) -> AsyncIterator[dict[str, An
                     slot["arguments"] += function["arguments"] if isinstance(function["arguments"], str) else json.dumps(function["arguments"])
             if choice.get("finish_reason"):
                 stop = choice["finish_reason"]
+    for event in splitter.flush():
+        yield event
     if calls:
         yield {"type": "tool_calls", "calls": [
             {"id": c["id"] or f"call_{uuid.uuid4().hex[:12]}", "name": c["name"], "arguments": parse_arguments(c["arguments"])}
@@ -313,6 +361,7 @@ async def _stream_anthropic(response: httpx.Response) -> AsyncIterator[dict[str,
 
 
 async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, Any]]:
+    splitter = ThinkSplitter()
     calls: list[dict[str, Any]] = []
     stop = ""
     usage = {"input": 0, "output": 0}
@@ -329,7 +378,8 @@ async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, An
         if message.get("thinking"):
             yield {"type": "reasoning", "text": message["thinking"]}
         if message.get("content"):
-            yield {"type": "text", "text": message["content"]}
+            for event in splitter.feed(message["content"]):
+                yield event
         for call in message.get("tool_calls") or []:
             function = call.get("function") or {}
             calls.append({"id": call.get("id") or f"call_{uuid.uuid4().hex[:12]}", "name": function.get("name", ""),
@@ -337,6 +387,8 @@ async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, An
         if chunk.get("done"):
             stop = chunk.get("done_reason") or "stop"
             usage = {"input": int(chunk.get("prompt_eval_count") or 0), "output": int(chunk.get("eval_count") or 0)}
+    for event in splitter.flush():
+        yield event
     if calls:
         yield {"type": "tool_calls", "calls": [c for c in calls if c["name"]]}
     yield {"type": "done", "stop": stop or "stop", "usage": usage}
