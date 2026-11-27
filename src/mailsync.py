@@ -11,9 +11,12 @@ special folders (Trash, Sent) an account has.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import tempfile
+import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -118,6 +121,26 @@ def _store_new(db: Session, row: MailMessage, item: mail.Fetched, *, keep_files:
             store_files(db, row.id, item.files)
 
 
+#: One sync or backfill per folder at a time. Adding an Outlook mailbox starts
+#: the worker's sync and the page's sync together; without this both store
+#: the same mail and the second fails on the unique (account, folder, uid).
+_folder_locks: dict[tuple[str, str], threading.Lock] = {}
+_folder_locks_guard = threading.Lock()
+
+
+@contextlib.contextmanager
+def folder_lock(db: Session, account: MailAccount, folder: str) -> Iterator[None]:
+    """Wait for any other sync of this folder, then read the account afresh so
+    this one sees what the other stored."""
+    key = (str(account.id), folder)
+    with _folder_locks_guard:
+        lock = _folder_locks.setdefault(key, threading.Lock())
+    with lock:
+        if account in db and not db.is_modified(account):
+            db.refresh(account)
+        yield
+
+
 def sync_folder(
     db: Session,
     account: MailAccount,
@@ -129,7 +152,28 @@ def sync_folder(
     keep_files: bool = True,
 ) -> SyncResult:
     """Fetch the newest `limit` messages of `folder` and bring the database in
-    line. A passed `client` is reused and left open for its owner."""
+    line. See `_sync_folder`."""
+    with folder_lock(db, account, folder):
+        return _sync_folder(db, account, folder=folder, limit=limit, guard=guard, client=client, keep_files=keep_files)
+
+
+def _sync_folder(
+    db: Session,
+    account: MailAccount,
+    *,
+    folder: str = "INBOX",
+    limit: int = mail.DEFAULT_LIMIT,
+    guard: Guard | None = None,
+    client: Any = None,
+    keep_files: bool = True,
+) -> SyncResult:
+    """Fetch the newest `limit` messages of `folder` and bring the database in
+    line. A passed `client` is reused and left open for its owner. An Outlook
+    account is read through Outlook instead (`src/outlookmail.py`)."""
+    if getattr(account, "is_outlook", False):
+        from src import outlookmail
+
+        return outlookmail.sync_folder(db, account, folder=folder, limit=limit, keep_files=keep_files)
     owned = client is None
     if client is None:
         client = mail.connect(account, guard=guard)
@@ -193,6 +237,17 @@ def backfill_batch(
     db: Session, account: MailAccount, *, folder: str, guard: Guard | None = None, batch: int = BATCH, keep_files: bool = False,
 ) -> tuple[int, int, list[MailMessage]]:
     """Fetch one batch of what is missing. Returns (stored, still missing, rows)."""
+    with folder_lock(db, account, folder):
+        return _backfill_batch(db, account, folder=folder, guard=guard, batch=batch, keep_files=keep_files)
+
+
+def _backfill_batch(
+    db: Session, account: MailAccount, *, folder: str, guard: Guard | None = None, batch: int = BATCH, keep_files: bool = False,
+) -> tuple[int, int, list[MailMessage]]:
+    if getattr(account, "is_outlook", False):
+        from src import outlookmail
+
+        return outlookmail.backfill_batch(db, account, folder=folder, batch=batch, keep_files=keep_files)
     client = mail.connect(account, guard=guard)
     try:
         wanted = missing_uids(db, account.id, folder, mail.all_uids(client, folder))
@@ -214,6 +269,10 @@ def backfill_batch(
 
 def refetch(db: Session, account: MailAccount, message: MailMessage, *, guard: Guard | None = None, keep_files: bool = True) -> MailMessage:
     """The message again from the server, parsed as mail is parsed now."""
+    if getattr(account, "is_outlook", False):
+        from src import outlookmail
+
+        return outlookmail.refetch(db, account, message, keep_files=keep_files)
     if not account.can_connect:
         raise BadRequest("That account has no password saved.")
     client = mail.connect(account, guard=guard)
@@ -253,6 +312,10 @@ def attachment_bytes(
     part = stored_file(db, message.id, index)
     if part is not None and part.data:
         return str(part.name or "attachment"), str(part.content_type or "application/octet-stream"), bytes(part.data)
+    if getattr(account, "is_outlook", False):
+        from src import outlookmail
+
+        return outlookmail.attachment_bytes(db, account, message, index, keep=keep)
     if not account.can_connect:
         raise BadRequest("That attachment was not kept and the account has no password saved.")
     client = mail.connect(account, guard=guard)

@@ -1,4 +1,4 @@
-/** Settings: Models, Privacy (network and the log) and General. */
+/** Settings: Models, Mail (IMAP and Outlook on this PC), Privacy (network and the log) and General. */
 
 import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
@@ -12,6 +12,7 @@ let entries = [
 
 let mailAccounts = [];
 let testFails = false;
+let outlookStatus = { available: false, reason: "Outlook on this PC needs Windows and classic Outlook.", stores: [] };
 let servers = [{ id: "e1", label: "Box", provider: "openai-compatible", baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: true, keyHint: "wxyz" }];
 
 const routes = {
@@ -37,7 +38,18 @@ const routes = {
   "GET /api/mail/accounts": () => ({ accounts: mailAccounts, settings: {} }),
   "GET /api/mail/guess": (_, url) => ({ imapHost: "imap.fastmail.example", imapPort: 993, imapTls: true, smtpHost: "smtp.fastmail.example", smtpPort: 465, smtpTls: true,
     note: url.searchParams.get("email").endsWith("@outlook.example") ? "Outlook needs a Microsoft sign-in." : "" }),
+  "GET /api/mail/outlook/status": () => outlookStatus,
+  "POST /api/mail/accounts/o1/sync": () => {
+    mailAccounts = mailAccounts.map((a) => (a.id === "o1" ? { ...a, lastSyncAt: NOW } : a));
+    return { ok: true, new: 8 };
+  },
+  "DELETE /api/mail/accounts/o1": () => { mailAccounts = mailAccounts.filter((a) => a.id !== "o1"); return { ok: true }; },
   "POST /api/mail/accounts": (body) => {
+    if (body.provider === "outlook") {
+      const account = { id: "o1", provider: "outlook", name: "morgan.lee@contoso.example", address: "morgan.lee@contoso.example", host: "", canSend: true, lastSyncAt: null };
+      mailAccounts = [...mailAccounts, account];
+      return { account };
+    }
     const account = { id: "a1", name: body.address, address: body.address, host: body.host, port: body.port, useTls: body.useTls, smtpHost: body.smtpHost, smtpPort: body.smtpPort, smtpUseTls: body.smtpUseTls, passwordSaved: true };
     mailAccounts = [account];
     return { account };
@@ -92,6 +104,8 @@ await test("Mail: add an account with the servers guessed from the address", asy
   assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Mail");
   click(byText(".spane .add-row", "Add an account"));
   await settle();
+  assert.equal(pane().querySelector('[aria-label="Account type"]'), null, "no Outlook choice where Outlook cannot be used");
+  assert.ok(!text(pane()).includes("Outlook on this PC"));
   const form = pane().querySelector(".account-form");
   const email = form.querySelector('[aria-label="Email address"]');
   email.value = "sara@fastmail.example";
@@ -151,6 +165,41 @@ await test("Mail: an account can be removed", async () => {
   await settle(60);
   assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/mail/accounts/a1"));
   assert.ok(byText(".spane .add-row", "Add an account"));
+});
+
+await test("Mail: Outlook on this PC is offered when Outlook answers, and adds a mailbox", async () => {
+  outlookStatus = { available: true, reason: "", stores: [
+    { id: "s1", name: "morgan.lee@contoso.example", address: "morgan.lee@contoso.example" },
+    { id: "s2", name: "Personal Folders", address: "" }] };
+  await goTo("#/settings/general");
+  await goTo("#/settings/mail");
+  await settle(40);
+  click(byText(".spane .add-row", "Add an account"));
+  await settle();
+  const choice = pane().querySelector('[aria-label="Account type"]');
+  assert.deepEqual([...choice.querySelectorAll("button")].map(text), ["Email (IMAP)", "Outlook on this PC"]);
+  assert.equal(choice.querySelector('[aria-pressed="true"]').textContent, "Email (IMAP)");
+  assert.ok(pane().querySelector('.account-form [aria-label="Email address"]'), "the IMAP form comes first");
+  click(byText('.spane [aria-label="Account type"] button', "Outlook on this PC"));
+  await settle();
+  assert.equal(pane().querySelector('[aria-label="Email address"]'), null);
+  const outlookForm = pane().querySelector(".outlook-form");
+  assert.match(text(outlookForm), /Mail is read and sent through Outlook\. No password needed\./);
+  assert.match(text(outlookForm), /Personal FoldersIn Outlook on this PC/);
+  click(outlookForm.querySelector('[aria-label="Add morgan.lee@contoso.example"]'));
+  await settle(60);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/mail/accounts" && c.method === "POST").at(-1).body, { provider: "outlook", store: "s1" });
+  assert.deepEqual(calls.filter((c) => c.path === "/api/mail/accounts/o1/sync").at(-1).body, { folder: "INBOX" });
+  assert.equal(text(document.querySelector(".toast")), "Account added. Fetching mail.");
+  const row = byText(".spane .srow", "morgan.lee@contoso.example");
+  assert.match(text(row), /Outlook on this PC · Synced /);
+  assert.equal(byText(".spane .srow .btn", "Edit"), null, "an Outlook account has nothing to edit");
+  let asked = "";
+  window.confirm = (message) => { asked = message; return true; };
+  click(row.querySelector('[aria-label="Remove morgan.lee@contoso.example"]'));
+  await settle(60);
+  assert.equal(asked, "Remove morgan.lee@contoso.example? Mail stays in Outlook; the copy here is deleted.");
+  assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/mail/accounts/o1"));
 });
 
 await test("Privacy shows today and the log", async () => {

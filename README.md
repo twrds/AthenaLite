@@ -10,8 +10,8 @@ is listed in Settings, Privacy.
 
 > **Status:** in development, nothing released yet. Built so far: first run, the app shell,
 > Chat (with files, office documents, Python, web search and answer cards), the Vault (your
-> Obsidian folder with search, links and a knowledge graph), Mail (any IMAP account), and
-> Settings for model servers, mail, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
+> Obsidian folder with search, links and a knowledge graph), Mail (any IMAP account, or Outlook on a
+> Windows PC), and Settings for model servers, mail, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
 > [mockups](docs/mockups/index.html).
 
 ## What's inside
@@ -68,7 +68,26 @@ Athena needs one model. Either:
 
 Use your email address and an app password. Gmail needs 2-step verification turned on to make an
 app password. Outlook.com and most Microsoft 365 mailboxes do not allow app passwords, so they
-cannot be added yet. Google and Outlook calendars can be added read-only with their calendar link.
+cannot be added with IMAP. On Windows, a work mailbox can be used through Outlook instead (below).
+Google and Outlook calendars can be added read-only with their calendar link.
+
+### Outlook at work (Windows)
+
+If your work mail is Microsoft 365 and IMAP is switched off, Athena can read and send it through
+classic Outlook on the same PC. No password and no extra sign-in: it uses the Outlook that is
+already signed in.
+
+1. Install from source on Windows (see [Run from source](#run-from-source)). `pip install -r
+   requirements.txt` adds pywin32, which Athena uses to talk to Outlook.
+2. With Outlook open, run `python -m src.outlookbridge check` in the AthenaLite folder. It shows
+   whether Outlook answers, your mailboxes, the newest mail in your Inbox, and whether Outlook
+   understands the date filter used for quick syncs on your Windows date format. It changes nothing.
+3. Start Athena, then Settings, Mail, **Add an account**, **Outlook on this PC**, and pick your
+   mailbox.
+
+Classic Outlook must be running. The new Outlook for Windows and Outlook for Mac cannot be used
+this way. On first use Outlook may ask whether to allow a program to access your mail; that
+question comes from Outlook.
 
 ## Use it from Claude Desktop
 

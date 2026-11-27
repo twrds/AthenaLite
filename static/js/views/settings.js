@@ -210,12 +210,69 @@ function accountForm({ onDone, account = null }) {
   return h("form", { class: "pad account-form", onsubmit: submit }, body);
 }
 
+/** Add a mailbox from classic Outlook on this PC: pick one, it is added and synced. */
+function outlookForm({ stores, onDone }) {
+  const st = { busy: "", error: "" };
+  const body = h("div");
+
+  const add = async (store) => {
+    st.busy = store.id;
+    st.error = "";
+    render();
+    try {
+      const { account } = await api.post("/api/mail/accounts", { provider: "outlook", store: store.id });
+      try {
+        await api.post(`/api/mail/accounts/${account.id}/sync`, { folder: "INBOX" });
+      } catch (error) {
+        onDone?.(account, false, error.message);
+        return;
+      }
+      onDone?.(account, true);
+    } catch (error) {
+      st.error = error.message;
+      st.busy = "";
+      render();
+    }
+  };
+
+  const render = () => mount(body,
+    h("p", { class: "sub", style: { margin: "0 0 8px" }, text: "Mail is read and sent through Outlook. No password needed." }),
+    stores.length
+      ? stores.map((store) => h("div", { class: "srow" },
+        icon("mail"),
+        h("div", { class: "txt" },
+          h("div", { class: "t", text: store.name || store.address }),
+          h("div", { class: "s", text: store.address && store.address !== store.name ? store.address : "In Outlook on this PC" })),
+        h("span", { class: "sp" }),
+        h("button", { class: "btn primary sm", type: "button", disabled: st.busy ? true : null, "aria-label": `Add ${store.name || store.address}`,
+          text: st.busy === store.id ? "Adding..." : "Add", onclick: () => add(store) })))
+      : h("p", { class: "faint", style: { margin: 0 }, text: "Outlook has no mailbox open." }),
+    st.error ? errorLine(st.error) : null,
+    h("div", { class: "actions" },
+      h("button", { class: "btn ghost sm", type: "button", text: "Cancel", onclick: () => onDone?.(null, false) })));
+  render();
+  return h("div", { class: "pad account-form outlook-form" }, body);
+}
+
 function mailSection() {
   const body = h("div");
   let accounts = null;
   let adding = false;
   let editing = null;
   let error = "";
+  // Shown only when classic Outlook on this PC can be used.
+  let outlook = null;
+  let kind = "imap";
+
+  const loadOutlook = async () => {
+    try {
+      outlook = await api.get("/api/mail/outlook/status");
+    } catch {
+      outlook = null;
+    }
+    if (!outlook?.available) kind = "imap";
+    render();
+  };
 
   const load = async () => {
     try {
@@ -229,7 +286,8 @@ function mailSection() {
   };
 
   const remove = async (account) => {
-    if (!window.confirm(`Remove ${account.address || account.name}? Mail stays on the server; the copy here is deleted.`)) return;
+    const where = account.provider === "outlook" ? "in Outlook" : "on the server";
+    if (!window.confirm(`Remove ${account.address || account.name}? Mail stays ${where}; the copy here is deleted.`)) return;
     try {
       await api.del(`/api/mail/accounts/${account.id}`);
       await load();
@@ -270,11 +328,24 @@ function mailSection() {
             h("span", { class: "av", "aria-hidden": "true", text: (account.address || account.name || "?").slice(0, 1).toUpperCase() }),
             h("div", { class: "txt" },
               h("div", { class: "t", text: account.address || account.name }),
-              h("div", { class: "s", text: `${account.host} · ${status(account)}` })),
+              h("div", { class: "s", text: `${account.provider === "outlook" ? "Outlook on this PC" : account.host} · ${status(account)}` })),
             h("span", { class: "sp" }),
-            h("button", { class: "btn sm ghost", type: "button", text: "Edit", onclick: () => { editing = account.id; render(); } }),
+            account.provider === "outlook" ? null
+              : h("button", { class: "btn sm ghost", type: "button", text: "Edit", onclick: () => { editing = account.id; render(); } }),
             h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${account.address || account.name}`, onclick: () => remove(account) }))),
-        adding
+        adding && outlook?.available
+          ? h("div", { class: "pad add-kind" }, seg([{ value: "imap", label: "Email (IMAP)" }, { value: "outlook", label: "Outlook on this PC" }], kind,
+            (value) => { kind = value; render(); }, "Account type"))
+          : null,
+        adding && kind === "outlook" && outlook?.available
+          ? outlookForm({ stores: outlook.stores ?? [], onDone: async (saved, ok, problem) => {
+            if (saved) toast(ok ? "Account added. Fetching mail." : `Added, but the first sync failed: ${problem}`);
+            adding = false;
+            kind = "imap";
+            await load();
+          } })
+          : null,
+        adding && kind !== "outlook"
           ? accountForm({ onDone: async (saved, ok) => {
             adding = !saved ? false : !ok;
             if (saved) toast(ok ? "Account added. Fetching mail." : "Saved. Fix the sign-in below.");
@@ -282,6 +353,8 @@ function mailSection() {
             adding = false;
             await load();
           } })
+          : null,
+        adding ? null
           : h("button", { class: "srow add-row", type: "button", onclick: () => { adding = true; render(); } },
             icon("plus"), h("div", { class: "txt" }, h("div", { class: "t", text: "Add an account" }), h("div", { class: "s", text: "Any email with IMAP: Gmail, iCloud, Fastmail and most others." }))),
       )),
@@ -313,6 +386,7 @@ function mailSection() {
 
   render();
   load();
+  loadOutlook();
   const offAdv = store.on("advanced", render);
   const offLive = store.on("live:mail", () => { if (!adding && !editing) load(); });
   return {

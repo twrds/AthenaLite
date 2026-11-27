@@ -33,6 +33,11 @@ chat can be tried without a real model; its docstring lists the words that trigg
 (no TLS, on this computer only); its file holds the test login. Add it in Settings, Mail with server
 127.0.0.1 and TLS off.
 
+`ATHENA_LITE_FAKE_OUTLOOK=1 python app.py` makes "Outlook on this PC" use the stand-in in
+`tests/fake_outlook.py` (an in-memory Outlook object model with a made-up work mailbox), so that
+account type can be tried on a Mac or Linux. The file is loaded by path, and only when the variable
+is set. `ATHENA_LITE_FAKE_OUTLOOK=1 python -m src.outlookbridge check` shows what the bridge sees.
+
 For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
 `ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
 

@@ -12,6 +12,10 @@ every redirect. It never takes a URL, so it cannot be used as a proxy.
 to a server are plain `def` and FastAPI runs them in its thread pool.
 
 Passwords are write-only: no response ever carries one.
+
+**Outlook accounts go through Outlook.** For an account on "Outlook on this
+PC" (`provider` "outlook") every action below is handed to
+`src/outlookmail.py`, which asks classic Outlook through the COM bridge.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ from core.database import (
 )
 from core.egress import HostScope, assert_allowed
 from core.exceptions import AthenaError, BadRequest, EgressDenied, NotFound
-from src import mail, mailcompose, mailhtml, mailindex, mailsend, mailservice, mailsync
+from src import mail, mailcompose, mailhtml, mailindex, mailsend, mailservice, mailsync, outlookbridge, outlookmail
 
 log = logging.getLogger("athena.routes.mail")
 
@@ -83,6 +87,8 @@ def _wake_worker() -> None:
 def _needs_password(account: MailAccount) -> None:
     if account.enabled is False:
         raise BadRequest(f"{account.name} is switched off.")
+    if account.is_outlook and not account.can_connect:
+        raise BadRequest(f"{account.name} is not linked to a mailbox in Outlook.")
     if not account.can_connect:
         raise BadRequest(f"{account.name} has no password saved.")
 
@@ -126,6 +132,12 @@ def list_accounts(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
+@router.get("/outlook/status")
+def outlook_status() -> dict[str, Any]:
+    """Whether classic Outlook on this PC can be used, and its mailboxes."""
+    return outlookbridge.default().status()
+
+
 @router.get("/guess")
 def guess(email: str = "") -> dict[str, Any]:
     """Server settings for an address, for fields the person can see and change."""
@@ -135,7 +147,16 @@ def guess(email: str = "") -> dict[str, Any]:
 @router.post("/accounts")
 def upsert_account(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Add or edit an account. Blank passwords leave the saved ones alone;
-    blank servers are guessed from the address."""
+    blank servers are guessed from the address. `{"provider": "outlook",
+    "store": id}` adds a mailbox in Outlook on this PC."""
+    if payload.get("provider") == "outlook" and not payload.get("id"):
+        account = outlookmail.add_account(db, payload)
+        _wake_worker()
+        return {"account": account.to_dict()}
+    if payload.get("id"):
+        existing = _account(db, str(payload["id"]))
+        if existing.is_outlook:
+            return _edit_outlook(db, existing, payload)
     address = str(payload.get("address") or "").strip()[:255]
     guessed = mailsend.guess_servers(address) if address else {}
     host = str(payload.get("host") or guessed.get("imapHost") or "").strip()[:255]
@@ -194,6 +215,25 @@ def upsert_account(payload: dict[str, Any] = Body(...), db: Session = Depends(ge
     return {"account": account.to_dict()}
 
 
+def _edit_outlook(db: Session, account: MailAccount, payload: dict[str, Any]) -> dict[str, Any]:
+    """An Outlook account has no servers or password to edit: its name, its
+    signature and whether it is on."""
+    if str(payload.get("name") or "").strip():
+        account.name = str(payload["name"]).strip()[:120]
+    if "enabled" in payload:
+        account.enabled = bool(payload.get("enabled"))
+    if "signature" in payload:
+        signature = str(payload.get("signature") or "")
+        account.signature = (mailcompose.clean(signature, embed=False)["html"] or None) if signature.strip() else None
+    if "signatureAuto" in payload:
+        account.signature_auto = bool(payload.get("signatureAuto"))
+    account.fail_count = 0
+    account.updated_at = now_ms()
+    db.commit()
+    _wake_worker()
+    return {"account": account.to_dict()}
+
+
 @router.delete("/accounts/{account_id}")
 def delete_account(account_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Remove the account and everything cached from it."""
@@ -216,6 +256,8 @@ def delete_account(account_id: str, db: Session = Depends(get_db)) -> dict[str, 
 def test_account(account_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Connect, log in, list folders, disconnect. A failure is a sentence, not an error page."""
     account = _account(db, account_id)
+    if account.is_outlook:
+        return outlookmail.test(db, account)
     if not account.can_connect:
         return {"ok": False, "error": "No password saved for this account yet."}
     try:
@@ -513,6 +555,13 @@ def flag_message(message_id: str, payload: dict[str, Any] = Body(...), db: Sessi
         row.flagged = bool(flagged)
         changes.append(("\\Flagged", bool(flagged)))
     db.commit()
+    if changes and account.is_outlook:
+        try:
+            outlookmail.set_flags(account, row, seen=None if seen is None else bool(seen),
+                                  flagged=None if flagged is None else bool(flagged))
+        except AthenaError as exc:
+            return {"message": row.to_dict(), "serverError": exc.message}
+        return {"message": row.to_dict()}
     if changes and account.can_connect:
         try:
             client = mail.connect(account, guard=mailsync.guard_for(db))
@@ -542,6 +591,9 @@ def move_message(message_id: str, payload: dict[str, Any] = Body(default={}), db
             raise BadRequest("Could not tell which folder is Trash on this account. Pick a folder.")
     if not permanent and destination == row.folder:
         return {"ok": True, "movedTo": destination}
+    if account.is_outlook:
+        outlookmail.move(db, account, row, destination=destination, permanent=permanent)
+        return {"ok": True, "movedTo": None if permanent else destination}
     client = mail.connect(account, guard=mailsync.guard_for(db))
     try:
         if permanent:
@@ -567,6 +619,8 @@ def create_folder(payload: dict[str, Any] = Body(...), db: Session = Depends(get
     if not name:
         raise BadRequest("A folder needs a name.")
     _needs_password(account)
+    if account.is_outlook:
+        return {"ok": True, "folders": outlookmail.create_folder(db, account, name)}
     client = mail.connect(account, guard=mailsync.guard_for(db))
     try:
         mail.create_folder(client, name)
@@ -589,12 +643,15 @@ def remove_folder(payload: dict[str, Any] = Body(...), db: Session = Depends(get
     if str(payload.get("confirm") or "").strip() != name:
         raise BadRequest(f"Type the folder's name, '{name}', to confirm. Every message in it is deleted on the server.")
     _needs_password(account)
-    client = mail.connect(account, guard=mailsync.guard_for(db))
-    try:
-        mail.delete_folder(client, name)
-        folders = [f.to_dict() for f in mail.list_folders(client)]
-    finally:
-        mail.close(client)
+    if account.is_outlook:
+        folders = outlookmail.delete_folder(db, account, name)
+    else:
+        client = mail.connect(account, guard=mailsync.guard_for(db))
+        try:
+            mail.delete_folder(client, name)
+            folders = [f.to_dict() for f in mail.list_folders(client)]
+        finally:
+            mail.close(client)
     ids = list(db.scalars(select(MailMessage.id).where(MailMessage.account_id == account.id, MailMessage.folder == name)))
     mailsync.forget(db, ids)
     account.folders_json = MailAccount.dumps(folders)

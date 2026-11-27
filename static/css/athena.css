@@ -37,6 +37,7 @@
   --c3: #A86A00; --c3-bg: #FBF2DE;
   --c4: #B3403A; --c4-bg: #FBE9E8;
   --c5: #6A4FB0; --c5-bg: #EFEBF8;
+  --sheet: #FFFFFF; --sheet-ink: #191918; --sheet-ink-2: #56564F; --sheet-ink-3: #85857E; --sheet-line: #DADAD5; --sheet-sunken: #F4F4F2;
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -56,6 +57,7 @@
   --c3: #E3B24F; --c3-bg: rgba(227, 178, 79, .13);
   --c4: #EE8A83; --c4-bg: rgba(238, 138, 131, .13);
   --c5: #AE98EC; --c5-bg: rgba(174, 152, 236, .14);
+  --sheet: #F7F7F5; --sheet-ink: #191918; --sheet-ink-2: #56564F; --sheet-ink-3: #85857E; --sheet-line: #DADAD5; --sheet-sunken: #EDEDEA;
 }
 
 /* ---------- Base ---------- */
@@ -193,6 +195,7 @@ select.input { padding-right: 28px; }
 .add-row:hover { background: var(--hover); }
 .account-form { border-bottom: 1px solid var(--line); }
 .account-form:last-child { border-bottom: 0; }
+.add-kind { padding-bottom: 0; }
 .server-fields { margin-top: 4px; }
 .field-row { display: grid; grid-template-columns: 1fr 96px 56px; gap: 8px; align-items: end; }
 .field.tls { align-items: flex-start; }
@@ -727,6 +730,14 @@ a.blink:hover { background: var(--hover); color: var(--ink); }
 .mailbar-text { flex: 1; min-width: 0; }
 .mailbar.loaded { border-style: dashed; }
 .mailhtml { max-width: 100%; overflow-x: auto; font-size: 14px; line-height: 1.6; color: var(--ink); }
+/* HTML mail is written for a light page and often sets dark text. In dark mode it
+   sits on a light sheet so that text stays readable; plain-text mail follows the theme. */
+[data-theme="dark"] .mailhtml {
+  color-scheme: light;
+  --ink: var(--sheet-ink); --ink-2: var(--sheet-ink-2); --ink-3: var(--sheet-ink-3);
+  --line-2: var(--sheet-line); --sunken: var(--sheet-sunken);
+  background: var(--sheet); color: var(--ink); padding: 16px 20px; border-radius: var(--r);
+}
 .mailhtml table { max-width: 100%; border-collapse: collapse; }
 .mailhtml td, .mailhtml th { padding: 2px 4px; vertical-align: top; }
 .mailhtml p { margin: 0 0 12px; }

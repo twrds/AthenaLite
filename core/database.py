@@ -173,7 +173,10 @@ class JSONMixin:
 
 
 class MailAccount(Base, JSONMixin):
-    """A mailbox: IMAP in, SMTP out. Without `smtp_host` it reads and cannot send."""
+    """A mailbox: IMAP in, SMTP out. Without `smtp_host` it reads and cannot send.
+
+    With `provider` "outlook" it is a mailbox in classic Outlook on this PC,
+    read and sent through `src/outlookbridge.py`: no servers, no password."""
 
     __tablename__ = "mail_accounts"
 
@@ -211,20 +214,37 @@ class MailAccount(Base, JSONMixin):
     #: The signature, as the restricted HTML the composer produces.
     signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     signature_auto: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    #: None or "imap" for an IMAP account, "outlook" for Outlook on this PC.
+    provider: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: Outlook's StoreID of the mailbox this account reads.
+    outlook_store: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Per folder, when the last pass started (ms): the next pass asks Outlook what changed since.
+    outlook_sync_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
     updated_at: Mapped[int | None] = mapped_column(Integer, nullable=True, default=now_ms)
 
     @property
+    def is_outlook(self) -> bool:
+        return (self.provider or "").strip().lower() == "outlook"
+
+    @property
     def can_connect(self) -> bool:
+        if self.is_outlook:
+            return bool(self.outlook_store)
         return bool(self.password) and bool((self.host or "").strip())
 
     @property
     def can_send(self) -> bool:
+        if self.is_outlook:
+            return bool(self.outlook_store)
         return bool((self.smtp_host or "").strip())
 
     def to_dict(self) -> dict[str, Any]:
+        if self.is_outlook:
+            return self._outlook_dict()
         return {
             "id": self.id,
+            "provider": "imap",
             "name": self.name or "",
             "address": self.address or "",
             "host": self.host or "",
@@ -244,6 +264,39 @@ class MailAccount(Base, JSONMixin):
             "canSend": self.can_send,
             "canConnect": self.can_connect,
             "idleEnabled": self.idle_enabled is not False,
+            "special": self.loads(self.special_json, {}),
+            "unread": self.loads(self.unread_json, {}),
+            "backfill": self.loads(self.backfill_json, {}),
+            "signature": self.signature or "",
+            "signatureAuto": bool(self.signature_auto),
+        }
+
+    def _outlook_dict(self) -> dict[str, Any]:
+        """An Outlook account has no servers and no password: those fields
+        are empty, and Outlook does the sending."""
+        return {
+            "id": self.id,
+            "provider": "outlook",
+            "outlookStore": self.outlook_store or "",
+            "name": self.name or "",
+            "address": self.address or "",
+            "host": "",
+            "port": None,
+            "useTls": True,
+            "username": "",
+            "passwordSaved": False,
+            "enabled": self.enabled is not False,
+            "folders": self.loads(self.folders_json, []),
+            "lastSyncAt": self.last_sync_at,
+            "lastError": self.last_error,
+            "smtpHost": "",
+            "smtpPort": None,
+            "smtpUseTls": True,
+            "smtpUsername": "",
+            "smtpPasswordSaved": False,
+            "canSend": self.can_send,
+            "canConnect": self.can_connect,
+            "idleEnabled": False,
             "special": self.loads(self.special_json, {}),
             "unread": self.loads(self.unread_json, {}),
             "backfill": self.loads(self.backfill_json, {}),
@@ -286,6 +339,9 @@ class MailMessage(Base, JSONMixin):
     seen: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
     flagged: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
     answered: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    #: For Outlook mail: the item's EntryID, and its folder's. `uid` is made from the EntryID.
+    remote_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    remote_folder: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
 
     def to_dict(self, *, include_body: bool = False) -> dict[str, Any]:
@@ -353,6 +409,8 @@ class MailOutgoing(Base, JSONMixin):
     in_reply_to: Mapped[str | None] = mapped_column(String(512), nullable=True)
     references: Mapped[str | None] = mapped_column(Text, nullable=True)
     reply_to_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: The message this forwards, so Outlook can forward the item itself.
+    forward_of_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: queued, sending, sent, failed or cancelled.
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     send_at: Mapped[int | None] = mapped_column(Integer, nullable=True)

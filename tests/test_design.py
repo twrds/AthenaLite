@@ -95,3 +95,13 @@ def test_no_em_dashes_or_curly_quotes() -> None:
 def test_the_name_is_athena_lite() -> None:
     index = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     assert "<title>Athena Lite</title>" in index
+
+
+def test_html_mail_sits_on_a_light_sheet_in_dark_mode() -> None:
+    # Mail sets its own dark text; on the dark page it would be unreadable.
+    rules = dict(_rules(_strip_comments(CSS.read_text(encoding="utf-8"))))
+    dark = rules['[data-theme="dark"] .mailhtml']
+    assert "background: var(--sheet)" in dark and "--ink: var(--sheet-ink)" in dark and "color-scheme: light" in dark
+    for block in (':root, [data-theme="light"]', '[data-theme="dark"]'):
+        assert "--sheet:" in rules[block] and "--sheet-ink:" in rules[block]
+    assert "background" not in rules[".mailhtml"], "light mode keeps the page as it is"

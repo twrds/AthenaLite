@@ -199,7 +199,7 @@ def send_message(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     account = _account_for(db, payload, sending=True)
     if not account.can_send:
         raise BadRequest(f"{account.name or account.address} has no outgoing server. Add one in Settings, Mail.")
-    if not (account.address or account.smtp_username or account.username or "").strip():
+    if not account.is_outlook and not (account.address or account.smtp_username or account.username or "").strip():
         raise BadRequest(f"{account.name} has no address to send from.")
 
     to = mailsend.clean_addresses(_list(payload, "to"))
@@ -274,7 +274,8 @@ def send_message(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
         id=new_id(), account_id=account.id, to_json=MailOutgoing.dumps(to), cc_json=MailOutgoing.dumps(cc),
         bcc_json=MailOutgoing.dumps(bcc), subject=str(payload.get("subject") or "").strip()[:998], body=text,
         html=html or None, scheduled=scheduled, in_reply_to=in_reply_to, references=references,
-        reply_to_id=original.id if original is not None else None, status="queued", send_at=when, attempts=0,
+        reply_to_id=original.id if original is not None else None,
+        forward_of_id=forwarded.id if forwarded is not None and original is None else None, status="queued", send_at=when, attempts=0,
         created_at=now_ms(),
     )
     db.add(outgoing)

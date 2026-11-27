@@ -82,6 +82,9 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
             from src import mailwork
 
             await mailwork.stop_worker()
+        from src import outlookbridge
+
+        outlookbridge.shutdown()
         await vaultservice.stop()
         netlog.flush(timeout=2)
         live.attach(None)

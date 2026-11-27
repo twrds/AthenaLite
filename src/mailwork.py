@@ -12,6 +12,10 @@ so each call runs in `asyncio.to_thread` and the event loop stays free.
 **IDLE is an optimisation.** A poll still runs on the configured interval; a
 server that advertises IDLE and never speaks costs latency, not mail.
 
+**Outlook accounts are polled.** An account on "Outlook on this PC" is read
+through `src/outlookbridge.py` every `mailPollSeconds` (at least a minute),
+with no IDLE, and its outbox rows are sent by Outlook.
+
 **Failures back off and are recorded.** A wrong password must not become a
 login every thirty seconds. `fail_count` grows, the wait grows with it, and
 `last_error` keeps the server's words for the page.
@@ -51,6 +55,8 @@ BACKOFF = (30, 60, 300, 900, 1800)
 MAX_ATTEMPTS = 4
 #: Other folders refreshed on each poll, in rotation.
 FOLDER_SWEEP = 3
+#: The shortest poll of an Outlook account, in seconds.
+OUTLOOK_MIN_POLL = 60
 #: The search index: a batch and a breath until caught up, then a look a minute.
 INDEX_PAUSE = 2.0
 INDEX_IDLE = 60.0
@@ -132,6 +138,8 @@ def _wait_for_mail(account_id: str) -> bool:
         account = db.get(MailAccount, account_id)
         if account is None or account.enabled is False or not account.can_connect or account.idle_enabled is False:
             return False
+        if account.is_outlook:
+            return False
         client = mail.connect(account, guard=guard)
     try:
         if not mail.supports_idle(client):
@@ -175,8 +183,15 @@ def _backfill_once(account_id: str, prefs: dict[str, Any]) -> int:
         return remaining
 
 
+def _is_outlook(account_id: str) -> bool:
+    with session_scope() as db:
+        account = db.get(MailAccount, account_id)
+        return bool(account is not None and account.is_outlook)
+
+
 async def _account_loop(account_id: str, stop: asyncio.Event) -> None:
     """Keep one account current while the app runs."""
+    outlook = await asyncio.to_thread(_is_outlook, account_id)
     while not stop.is_set():
         prefs = await asyncio.to_thread(_prefs)
         try:
@@ -206,8 +221,8 @@ async def _account_loop(account_id: str, stop: asyncio.Event) -> None:
         if count:
             log.info("%s new message(s) for %s", count, account_id)
 
-        poll = max(30, int(prefs.get("mailPollSeconds") or 300))
-        if prefs.get("mailIdle", True):
+        poll = max(OUTLOOK_MIN_POLL if outlook else 30, int(prefs.get("mailPollSeconds") or 300))
+        if prefs.get("mailIdle", True) and not outlook:
             try:
                 woke = await asyncio.wait_for(asyncio.to_thread(_wait_for_mail, account_id), timeout=IDLE_SECONDS + 30)
                 if woke:
@@ -249,6 +264,8 @@ class _Job:
     bcc: list[str]
     guard: Guard
     folder: str | None
+    #: For an Outlook account: the message as the bridge sends it.
+    outlook: dict[str, Any] | None = None
 
 
 def sender_name(account: MailAccount) -> str:
@@ -274,6 +291,14 @@ def _claim(outgoing_id: str) -> _Job | None:
         # Inline parts first, in the order their cid: numbers were given.
         files = list(db.scalars(select(MailUpload).where(MailUpload.outgoing_id == row.id)
                                 .order_by(MailUpload.inline.desc(), MailUpload.created_at)))
+        if account.is_outlook:
+            from src import outlookmail
+
+            job = _Job(account=account, message=None, bcc=row.loads(row.bcc_json, []), guard=guard, folder=None,
+                       outlook=outlookmail.outgoing_mail(db, row, files))
+            db.flush()
+            db.expunge(account)
+            return job
         try:
             message = mailsend.build(
                 sender=(account.address or account.smtp_username or account.username or ""),
@@ -292,7 +317,7 @@ def _claim(outgoing_id: str) -> _Job | None:
         return job
 
 
-def _finish(outgoing_id: str, error: str | None) -> None:
+def _finish(outgoing_id: str, error: str | None, *, retry: bool = True) -> None:
     with session_scope() as db:
         row = db.get(MailOutgoing, outgoing_id)
         if row is None:
@@ -310,7 +335,7 @@ def _finish(outgoing_id: str, error: str | None) -> None:
             return
         row.error = error
         # Safe to retry: `sending` was committed first, so a message that left is never here.
-        row.status = "failed" if int(row.attempts or 0) >= MAX_ATTEMPTS else "queued"
+        row.status = "failed" if not retry or int(row.attempts or 0) >= MAX_ATTEMPTS else "queued"
         row.send_at = now_ms() + 60_000
 
 
@@ -320,9 +345,16 @@ def _send_one(outgoing_id: str) -> None:
     if job is None:
         return
     try:
-        mailsend.send(job.account, job.message, bcc=job.bcc, guard=job.guard)
+        if job.outlook is not None:
+            from src import outlookmail
+
+            # Outlook files it in Sent Items; the next pass brings it here.
+            outlookmail.send(job.account, job.outlook)
+        else:
+            mailsend.send(job.account, job.message, bcc=job.bcc, guard=job.guard)
     except AthenaError as exc:
-        _finish(outgoing_id, exc.message)
+        # Outlook that stopped answering may still send it: never try a second time.
+        _finish(outgoing_id, exc.message, retry=not (job.outlook is not None and exc.message == _outlook_timeout()))
         return
     except Exception as exc:  # noqa: BLE001  the row says what happened
         _finish(outgoing_id, f"The message could not be sent ({type(exc).__name__}).")
@@ -331,10 +363,16 @@ def _send_one(outgoing_id: str) -> None:
     _file_in_sent(job)
 
 
+def _outlook_timeout() -> str:
+    from src import outlookbridge
+
+    return outlookbridge.TIMED_OUT
+
+
 def _file_in_sent(job: _Job) -> None:
     """Copy the sent message into Sent. Best effort, after the send: a server
     that refuses the APPEND has not stopped the message from arriving."""
-    if not job.folder or not job.account.can_connect:
+    if not job.folder or not job.account.can_connect or job.outlook is not None:
         return
     try:
         client = mail.connect(job.account, guard=job.guard)

@@ -49,6 +49,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     live.reset()
     netlog.configure("public")
     database.init_db()
+    if "src.outlookbridge" in sys.modules:
+        sys.modules["src.outlookbridge"].DATE_FORM.update(checked=False, form=None)
     yield {"home": home, "data": tmp_path / "data", "obsidian": tmp_path / "obsidian.json"}
     netlog.flush()
     try:
