@@ -745,6 +745,8 @@ class Agent(Base, JSONMixin):
     created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
     updated_at: Mapped[int] = mapped_column(Integer, default=now_ms)
     last_run_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: The connections it may use when its "connections" ability is on: a JSON list of ids.
+    connections_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AgentRun(Base, JSONMixin):
@@ -863,6 +865,36 @@ class Schedule(Base, JSONMixin):
     last_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: When it started runs in the last hour, for the loop guard: a JSON list of ms.
     fired_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# Connections (src/connections.py): an MCP server by link or by command, or an
+# API by its address. The key and any variables typed before a command are
+# sealed and never sent to the page.
+
+
+class Connection(Base, JSONMixin):
+    __tablename__ = "connections"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    #: "mcp_url", "mcp_command" or "api".
+    kind: Mapped[str] = mapped_column(String(16), default="mcp_url")
+    #: The link, the command line (without leading NAME=value pairs) or the API's base address.
+    address: Mapped[str] = mapped_column(Text, default="")
+    #: A key or token, sent as `key_name` (a header for links and APIs, a variable for commands).
+    key: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    key_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    #: NAME=value pairs typed before a command: a JSON object, sealed.
+    env: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    #: "connected", "needs_key", "failed" or "" (not tried yet).
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The tools it offered when last connected: [{name, title, description, inputSchema, readOnly}].
+    tools_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    checked_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 _engine: Engine | None = None

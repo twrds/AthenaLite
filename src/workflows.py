@@ -794,7 +794,8 @@ def web_reason(db: Session) -> str:
 
 def services(db: Session) -> dict[str, bool]:
     """What is set up: a Vault, mail, a calendar, and whether the web can be used."""
-    return {**agents.services(db), "web": not web_reason(db)}
+    have = {k: v for k, v in agents.services(db).items() if k != "connectionNames"}
+    return {**have, "web": not web_reason(db)}
 
 
 def _missing_words(db: Session, missing: list[str]) -> str:

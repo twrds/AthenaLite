@@ -17,6 +17,11 @@ Sending mail always asks. App records (Vault/Apps) follow the mode like Vault
 writes. Calendar: adding or changing an event in your own
 calendars runs in Auto; an event with people (invites) and any delete ask.
 
+Connections (src/connections.py) add tools of their own, in `extra`: in Auto
+an MCP tool marked read-only and an API GET run, everything else asks; in Ask
+first every one of them asks. Skills add `skill_read`, which only reads the
+skill folders; a skill's scripts run only through `run_python`.
+
 An agent run narrows this further (src/agents.py): `allowed` names the only
 tools it is offered and may call, and `read_only` lists roots it may read but
 never change. The rules above still apply on top.
@@ -67,6 +72,10 @@ class ToolContext:
     read_only: list[Path] = field(default_factory=list)
     #: Nobody is watching (a scheduled run): Python runs in Docker when it is ready.
     unattended: bool = False
+    #: Tools of enabled connections, by wire name (src/connections.py `chat_tools`).
+    extra: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Enabled skills, [{name, description, ...}] (src/skills.py), listed in the system prompt.
+    skills: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def roots(self) -> list[Path]:
@@ -200,8 +209,16 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
     """The tools offered to the model for this chat."""
     names = [n for n, t in TOOLS.items()
              if (ctx.web or t["effect"] != "web") and (ctx.mail or not n.startswith("mail_"))
-             and (ctx.calendar or not n.startswith("calendar_")) and (ctx.allowed is None or n in ctx.allowed)]
-    return [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
+             and (ctx.calendar or not n.startswith("calendar_")) and (ctx.skills or t["effect"] != "skill")
+             and (ctx.allowed is None or n in ctx.allowed)]
+    out = [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
+    out += [{"name": n, "description": t["description"], "parameters": t["parameters"]} for n, t in ctx.extra.items()
+            if ctx.allowed is None or n in ctx.allowed]
+    return out
+
+
+def spec_of(name: str, ctx: ToolContext) -> dict[str, Any] | None:
+    return TOOLS.get(name) or ctx.extra.get(name)
 
 
 def paths_of(name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
@@ -223,12 +240,19 @@ def paths_of(name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
 
 def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
     """Whether a call runs, asks first, or is refused. Python rules only."""
-    spec = TOOLS.get(name)
+    spec = spec_of(name, ctx)
     if spec is None:
         return Decision("deny", detail=f"There is no tool called {name}.")
     if ctx.allowed is not None and name not in ctx.allowed:
         return Decision("deny", detail=f"This agent may not use {name}.")
     effect = spec["effect"]
+    if effect == "connection":
+        from src import connections
+
+        action, title, detail = connections.decision(spec, args, "ask" if ctx.mode == "ask" else "auto")
+        return Decision(action, title, detail)
+    if effect == "skill":
+        return Decision("allow") if ctx.skills else Decision("deny", detail="No skills are turned on.")
     if effect == "web" and not ctx.web:
         return Decision("deny", detail="Web search is off for this chat.")
     if effect == "send":
@@ -580,9 +604,12 @@ async def move_to_trash(args: dict[str, Any], ctx: ToolContext) -> Outcome:
 
 @tool("run_python", "Run Python 3 code in a contained folder, for calculations, data work and making files. "
       "No web access. openpyxl, python-docx, python-pptx and pypdf are available. "
-      "Files listed in input_files are copied into the working folder by name; files the code saves are kept in save_to.",
+      "Files listed in input_files are copied into the working folder by name; files the code saves are kept in save_to. "
+      "A skill's scripts are copied in the same way with skill_files; run one with runpy.run_path(\"name.py\").",
       _schema({"code": {"type": "string"},
                "input_files": {"type": "array", "items": {"type": "string"}, "description": "Vault paths the code needs."},
+               "skill_files": {"type": "array", "items": {"type": "string"},
+                               "description": "Files of a skill, as skill-name/path, like pdf-tools/scripts/fill.py."},
                "save_to": {"type": "string", "description": "Vault folder for files the code makes. Default: Athena/Outputs"}}, ["code"]), "run")
 async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     from src import sandbox
@@ -591,6 +618,7 @@ async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     missing = [display(ctx, p) for p in inputs if not p.is_file()]
     if missing:
         raise ToolError(f"Not found: {', '.join(missing)}")
+    inputs += skill_inputs(args.get("skill_files"), ctx)
     work_root = config.settings.data_dir / "work" / (ctx.session_id or "chat")
     if ctx.unattended:
         from src import dockerbox
@@ -627,6 +655,56 @@ async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     ok = result["exit"] == 0
     step = "Ran Python" + ("" if ok else f", {status}") + (f", saved {len(files)} file{'s' if len(files) != 1 else ''}" if files else "")
     return Outcome(_cap("\n\n".join(parts)), step, ok=ok, files=files)
+
+
+def skill_inputs(raw: Any, ctx: ToolContext) -> list[Path]:
+    """Files of enabled skills for run_python, checked to be inside their skill."""
+    from src import skills
+
+    if not raw:
+        return []
+    if not isinstance(raw, list) or len(raw) > 20:
+        raise ToolError("Give skill_files as a list of up to 20 files, like pdf-tools/scripts/fill.py.")
+    allowed = {s["name"] for s in ctx.skills}
+    out: list[Path] = []
+    for item in raw:
+        name, _, rel = str(item or "").strip().strip("/").partition("/")
+        if name not in allowed:
+            raise ToolError(f"There is no skill called {name or '(none)'} turned on.")
+        try:
+            out.append(skills.file_path(name, rel))
+        except AthenaError as exc:
+            raise ToolError(exc.message) from exc
+    return out
+
+
+@tool("skill_read", "Load one of your skills: its SKILL.md instructions and the list of its files. Give file to read one of "
+      "its other files (references, templates). Do this before following a skill.",
+      _schema({"name": {"type": "string", "description": "The skill's name, as listed in your instructions."},
+               "file": {"type": "string", "description": "Optional: a file of the skill, like references/style.md."}}, ["name"]), "skill")
+async def skill_read(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import skills
+
+    name = str(args.get("name") or "").strip()
+    if name not in {s["name"] for s in ctx.skills}:
+        raise ToolError(f"There is no skill called {name or '(none)'} turned on.")
+    rel = str(args.get("file") or "").strip().strip("/")
+
+    def work() -> tuple[str, str]:
+        if rel and rel != skills.SKILL_FILE:
+            return skills.read_file(name, rel), f"Read {rel} of the skill {name}"
+        folder_files = [f for f in skills.read_file_list(name) if f["path"] != skills.SKILL_FILE]
+        text = skills.read_file(name, skills.SKILL_FILE)
+        listing = "\n".join(f"- {f['path']} ({f['size']} bytes)" for f in folder_files) or "- none"
+        scripts = [f["path"] for f in folder_files if f["path"].lower().endswith(".py")]
+        how = (f"\n\nTo run a script, call run_python with skill_files [\"{name}/{scripts[0]}\"] and runpy.run_path(\"{Path(scripts[0]).name}\")."
+               if scripts else "")
+        return f"Skill {name}:\n\n{text}\n\nIts other files (read one with skill_read and file):\n{listing}{how}", f"Loaded the skill {name}"
+
+    text, step = await asyncio.to_thread(work)
+    return Outcome(_cap(text, 60_000), step)
 
 
 def _addresses(value: Any) -> list[str]:
@@ -1149,7 +1227,7 @@ async def app_write(args: dict[str, Any], ctx: ToolContext) -> Outcome:
 
 async def run(name: str, args: dict[str, Any], ctx: ToolContext) -> Outcome:
     """Run one call. Failures come back as text for the model, never raise."""
-    spec = TOOLS.get(name)
+    spec = spec_of(name, ctx)
     if spec is None:
         return Outcome(f"There is no tool called {name}.", f"Unknown tool {name}", ok=False)
     if "_raw" in args:
@@ -1163,7 +1241,7 @@ async def run(name: str, args: dict[str, Any], ctx: ToolContext) -> Outcome:
 
 
 def _label(name: str) -> str:
-    return name.replace("_", " ").capitalize()
+    return name.split("__", 1)[-1].replace("_", " ").capitalize()
 
 
 def summarize_args(args: dict[str, Any]) -> str:

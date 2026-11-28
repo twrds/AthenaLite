@@ -35,6 +35,7 @@ TOPICS: dict[str, str] = {
     "workflows": "agents",
     "workflow_runs": "agents",
     "schedules": "agents",
+    "connections": "connections",
 }
 
 _installed = False

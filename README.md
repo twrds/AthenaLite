@@ -13,8 +13,10 @@ is listed in Settings, Privacy.
 > Obsidian folder with search, links and a knowledge graph), Mail (any IMAP account, or Outlook on a
 > Windows PC), Calendar (CalDAV, calendar links, a local calendar, or Outlook on a Windows PC), Agents
 > and workflows with schedules, Apps (five templates, or your own described to a model, saved as files in
-> your Vault), and Settings for model servers, mail, calendars, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
-> [mockups](docs/mockups/index.html).
+> your Vault), Connections (MCP servers by link or command, and REST APIs), Skills (the Agent Skills
+> format, from GitHub, a folder or a zip), and Settings for model servers, mail, calendars, connections,
+> skills, privacy, web search and appearance. Claude Desktop comes next. See the [plan](docs/PLAN.md)
+> and the [mockups](docs/mockups/index.html).
 
 ## What's inside
 
@@ -33,8 +35,12 @@ is listed in Settings, Privacy.
   network access at all.
 - **Vault.** Your Obsidian folder. Athena maps it with [Graphify](https://github.com/Graphify-Labs/graphify)
   so the AI can find related files. Open any note in Obsidian with one click.
-- **Settings.** Models, mail, calendar, connections (MCP servers and APIs), skills, Claude Desktop
-  and privacy.
+- **Connections.** Paste an MCP link, an MCP command or an API address in Settings, Connections.
+  Chat and agents get its tools. Tools that only read run on their own; the rest ask first.
+- **Skills.** Paste a GitHub link to a skill in Settings, Skills or in chat, or install one from a
+  folder or a zip file. Chat and agents follow the skills you turn on.
+- **Settings.** Models, mail, calendar, connections, skills, Claude Desktop (coming next) and
+  privacy.
 
 Athena works without asking for permission. It always asks before it sends mail or invites,
 deletes files, installs software, or spends money.
@@ -100,6 +106,34 @@ this way. On first use Outlook may ask whether to allow a program to access your
 question comes from Outlook. Do not start Athena Lite from a window opened as administrator:
 Windows then keeps it from reaching Outlook.
 
+## Connections and skills
+
+**Connections** (Settings, Connections) take one of three things:
+
+- an **MCP link**, such as `https://mcp.example.com/mcp`, for a server that runs elsewhere;
+- an **MCP command**, such as `npx -y @scope/server`, for a server that runs on this computer.
+  Athena Lite shows exactly what will run and waits for your OK. It starts the program when a tool
+  is used and stops it after 5 minutes without use. The program gets no keys from your computer,
+  and what it fetches goes through the same network guard and shows in Privacy. Pipes, `;` and
+  `&&` are not run: there is no shell;
+- an **API address**, such as `https://api.example.com/v1`. Chat gets one tool that sends requests
+  under that address, with your key added by Athena Lite.
+
+A key or token is optional. It is stored encrypted and never shown again. For a link or an API it
+is sent as `Authorization: Bearer`; for a command it is the variable `API_KEY`. Show advanced
+settings to choose another header or variable name. In Auto mode, MCP tools marked read-only and
+API GET requests run on their own; everything else shows the OK card. Agents use only the
+connections you pick for them.
+
+**Skills** are folders with a `SKILL.md` ([Agent Skills](https://agentskills.io) format), kept in
+the app's data folder under `skills/`. Paste a GitHub link to a repository, a folder or a SKILL.md;
+Athena Lite shows what the skill holds before anything is installed. Chat lists the skills you turned
+on and loads one when a task needs it. A skill's scripts run only in the Python sandbox. New agent,
+**From a skill** makes an agent that follows one.
+
+To try both without the internet, `tests/fake_mcp_server.py`, `tests/fake_api_server.py` and
+`tests/fake_github.py` are stand-ins; their files say how to use them.
+
 ## Use it from Claude Desktop
 
 Settings, Claude Desktop, **Install in Claude Desktop**. Claude can then create and edit your
@@ -154,6 +188,8 @@ To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Once a day Athena Lite asks GitHub whether there is newer code. Turn it off in Settings,
   General. New packages after an update come from pypi.org.
 - Keys are encrypted on disk.
+- Connections and skill installs are listed in Privacy too, and so is what a command connection
+  fetches.
 
 ## Licence
 

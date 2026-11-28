@@ -101,9 +101,11 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
 
         await calendarwork.stop_worker()
         await scheduler.stop_worker()
-        from src import outlookbridge
+        from src import connections, outlookbridge
 
         outlookbridge.shutdown()
+        # Helper processes of command connections, and their proxies.
+        await asyncio.to_thread(connections.shutdown)
         await vaultservice.stop()
         netlog.flush(timeout=2)
         live.attach(None)

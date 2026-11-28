@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules) and 6 (apps) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps) and 7 (Settings: connections and skills) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -158,7 +158,7 @@ Each stage ends with its tests passing on all three platforms.
    editor (Identity and Abilities), and the run view, live through `GET /api/agents/runs/<id>/events`
    and the `agents` live topic. Templates: Weekly summary, Inbox digest, Meeting prep, each offered
    when what it needs is set up. Export and import as one JSON file, without folders or recipients.
-   Left for stage 7: connections (MCP) and skills as abilities, and "From a skill".
+   Connections and skills as abilities, and "From a skill", came with stage 7.
    5b built: workflows (`src/workflows.py` for the graph, `src/workflowrun.py` for runs, tables `workflows` and
    `workflow_runs`). A workflow is a graph of steps with a layout. An agent step is a 5a agent run (a hidden chat,
    its agent's abilities and model) given "What to do" with inserts for the request, the previous answer, feedback
@@ -234,7 +234,44 @@ Each stage ends with its tests passing on all three platforms.
    page says what was taken out. Chat has `app_list`, `app_read` and `app_write` (writes follow Auto and Ask first like
    Vault writes; agents get them with the Vault abilities). App records are Vault files, so @ brings them into a message
    like any note. Left for stage 8: app definitions from Claude Desktop under Needs you.
-7. **Settings.** Connections, skills, privacy log, accounts, general.
+7. **Settings.** Built. Connections, skills, and the rest of Settings finished. **Connections** (`src/connections.py`, table
+   `connections`, `routes/connection_routes.py`, `views/connections.js`): one paste box takes an MCP link, an MCP command or an
+   API address and works out which (`detect`; the page shows the guess and it can be changed), with a name and an optional key
+   (EncryptedText, never sent to the page; a header for links and APIs, `Authorization: Bearer` unless another is named, a variable
+   for commands, `API_KEY` unless another is named; NAME=value pairs typed before a command are sealed too and shown as names only).
+   The MCP client is `src/mcp.py`, no new packages: JSON-RPC 2.0 with `initialize`, `notifications/initialized`, `tools/list`
+   (paged) and `tools/call`, over stdio for commands and streamable HTTP for links (JSON or SSE answers, the session id sent back,
+   a server `ping` answered, a forgotten session started again once, no redirects followed, 4 MB a message, 200 tools). A link
+   or an API is contacted through the network guard with its own address counted as turned on and logged as `connection:<name>`;
+   an API check counts any answer but 401 and 403. A command is never run through a shell (pipes, `;`, `&&`, redirects and
+   substitutions are refused), and adding one shows exactly what runs (the program found on PATH, its arguments, the variable
+   names) and needs Run and add. It runs as a helper process in a folder of its own (`<data>/connections/<id>/`), from an
+   environment with only what finds programs and caches (no keys), behind an egress proxy of its own (`helper:<name>` in the log,
+   loopback included, metadata addresses refused), started on demand, stopped after 5 minutes idle, when turned off, removed, or
+   when the app stops. The list shows kind, where, the tool count, status (Connected, Needs a key, Failed with the reason), the
+   tools with "Reads only" (expandable), a key form, Check again, Remove and a switch; `connections` is a live topic. Chat gets
+   the tools of enabled connections (not ones that need a key) as `<connection>__<tool>`, wire-safe, at most 64 characters; an API
+   gets one tool, `<connection>_request` (method, path, query, body), kept under its base address (no other host, no `..`, no
+   redirects followed, 1 MB read, the key added server-side). `decide()`: in Auto an MCP tool marked `readOnlyHint` and an API
+   GET run, everything else shows the OK card (tool, connection and arguments); Ask first asks for all. Agents have the ability
+   Use connections with a switch per connection (`agents.connections_json`, left out of exports); an unattended run that needs
+   an OK waits under Needs you. **Skills** (`src/skills.py`, `routes/skill_routes.py`, `views/skills.js`): folders with `SKILL.md`
+   in `<data>/skills/<name>/`; on and off and where each came from are preferences. Install from a GitHub link (a repository, a
+   folder, a SKILL.md, also raw.githubusercontent.com; a repository with several skills offers a choice) through the guard,
+   logged as `skill`, from a folder on this computer, or a zip file. Every path is checked (no absolute paths, `..`, drive letters
+   or backslashes; links and hidden files left out), with 60 files, 500 KB a file and 3 MB in all, a zip up to 20 MB; the sizes
+   GitHub lists are checked before anything is fetched and each download is capped. What was found is staged and shown (name,
+   description, files, scripts, what was left out, Replace when the name is taken); Install installs exactly that. The list has
+   View (the instructions and files), Remove and a switch; `skills` is a live topic. Chat's system prompt lists enabled skills
+   by name and description; `skill_read` loads a SKILL.md and its file list, or one file, inside the skill only; a skill's scripts
+   run only through `run_python` with `skill_files`. A GitHub skill link in a chat message gets a "Learn this skill" card that shows
+   the skill before Install. Agents: Use skills, and New agent, From a skill (an agent that loads the skill first).
+   `ATHENA_LITE_GITHUB_API` and `ATHENA_LITE_GITHUB_RAW` point installs at a stand-in (`tests/fake_github.py`).
+   **The rest:** the nav is Models, Mail, Calendar, Connections, Skills, Privacy, General, each with a one-line lede; Privacy
+   names connection, helper program, skill, update, mail image and Python image traffic; on a narrow window the sections move
+   above the page; the knowledge graph row keeps its status line, and choices no longer wrap. Stand-ins for trying it:
+   `tests/fake_mcp_server.py` (stdio, or `--http PORT`), `tests/fake_api_server.py`, `tests/fake_github.py`, and the stand-in
+   model's new words (`use the connection`, `add a note`, `call the api`, `use the skill`, `fetch a page`).
 8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.
 9. **Release.** Desktop shell, installers, release workflow, install guide.
 

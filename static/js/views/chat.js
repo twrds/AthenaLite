@@ -13,6 +13,7 @@ import { renderMarkdown } from "../markdown.js";
 import { mentionPalette } from "../mention.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
+import { learnCard, skillLinks } from "./skills.js";
 
 /** sessionId -> {messages, running, stream, listeners:Set} */
 const active = new Map();
@@ -117,6 +118,8 @@ function renderUser(message) {
   return h("div", { class: "msg-user", dataset: message.id ? { id: message.id } : null },
     chips.length ? h("div", { class: "chips" }, chips) : null,
     message.text ? h("div", { class: "bubble", text: message.text }) : null,
+    // A GitHub link to a skill: offer to learn it. Installing asks first.
+    skillLinks(message.text).slice(0, 3).map((link) => learnCard(link)),
     stamp(message.at));
 }
 

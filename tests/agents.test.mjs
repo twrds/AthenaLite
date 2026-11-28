@@ -41,6 +41,13 @@ const ABILITIES = [
   { key: "web", label: "Search the web", words: "Searches the web and reads pages", needs: [], service: "" },
   { key: "mail", label: "Read mail and write drafts", words: "Reads your mail and writes drafts", needs: [], service: "mail" },
   { key: "mail_send", label: "Send mail", words: "Sends mail, always after your OK", needs: ["mail"], service: "mail" },
+  { key: "skills", label: "Use skills", words: "Follows the skills you turned on", needs: [], service: "skills" },
+  { key: "connections", label: "Use connections", words: "Uses the connections you pick for it", needs: [], service: "connections" },
+];
+let skillList = [];
+const CONNECTIONS = [
+  { id: "k1", name: "Tracker", kindLabel: "MCP link", enabled: true, toolCount: 6 },
+  { id: "k2", name: "Weather", kindLabel: "API", enabled: false, toolCount: 1 },
 ];
 const TEMPLATES = [
   { slug: "weekly-summary", name: "Weekly summary", description: "Sums up the Vault notes you name.", ready: true, setup: "" },
@@ -67,10 +74,12 @@ const routes = {
   "GET /api/state": () => baseState(),
   "GET /api/egress/summary": () => baseState().egress,
   "GET /api/chat/sessions": () => ({ sessions: [] }),
-  "GET /api/agents": () => ({ agents, needs, templates: TEMPLATES, abilities: ABILITIES, services: { vault: true, mail: false, calendar: false } }),
+  "GET /api/agents": () => ({ agents, needs, templates: TEMPLATES, abilities: ABILITIES, services: { vault: true, mail: false, calendar: false, skills: skillList.length > 0, connections: true },
+    skills: skillList, connections: CONNECTIONS }),
   "GET /api/agents/a1": () => ({ agent: agents.find((a) => a.id === "a1"), runs: runs.a1 }),
   "GET /api/agents/a2": () => ({ agent: agents.find((a) => a.id === "a2"), runs: runs.a2 }),
   "GET /api/agents/a3": () => ({ agent: agents.find((a) => a.id === "a3"), runs: [] }),
+  "GET /api/agents/a5": () => ({ agent: agents.find((a) => a.id === "a5"), runs: [] }),
   "PATCH /api/agents/a1": (body) => {
     agents = agents.map((a) => (a.id === "a1" ? { ...a, ...body } : a));
     return { agent: agents.find((a) => a.id === "a1") };
@@ -80,6 +89,11 @@ const routes = {
     return { agent: agents.find((a) => a.id === "a3") };
   },
   "POST /api/agents": (body) => {
+    if (body.fromSkill) {
+      const made = agentOf({ id: "a5", name: "Contract review", abilities: { skills: true, vault_read: true } });
+      agents = [...agents, made];
+      return { agent: made };
+    }
     const made = agentOf({ id: "a3", name: body.template ? "Weekly summary 2" : "New agent" });
     agents = [...agents, made];
     return { agent: made };
@@ -252,7 +266,9 @@ await test("New offers Blank, ready templates and Import", async () => {
   const menu = document.querySelector(".ag-new");
   assert.equal(menu.hidden, false);
   const names = [...menu.querySelectorAll(".ag-new-name")].map(text);
-  assert.deepEqual(names, ["Blank", "Weekly summary", "Inbox digest", "Import from a file"]);
+  assert.deepEqual(names, ["Blank", "Weekly summary", "Inbox digest", "No skills yet", "Import from a file"]);
+  assert.equal(byText(".ag-new-item", "No skills yet", menu).getAttribute("aria-disabled"), "true");
+  assert.match(text(byText(".ag-new-item", "No skills yet", menu)), /Install one in Settings, Skills\./);
   const inbox = byText(".ag-new-item", "Inbox digest", menu);
   assert.equal(inbox.getAttribute("aria-disabled"), "true");
   assert.match(text(inbox), /Add a mail account in Settings, Mail\./);
@@ -324,6 +340,7 @@ await test("the editor has Identity and Abilities, and Save sends the whole agen
   assert.equal(sent.abilities.mail, true);
   assert.equal(sent.abilities.folders, true);
   assert.equal(sent.enabled, true);
+  assert.deepEqual(sent.connections, []);
   assert.equal(text(byText(".bar button", "Saved")), "Saved");
 });
 
@@ -349,6 +366,48 @@ await test("Import reads an exported file and opens the new agent", async () => 
   assert.deepEqual(calls.find((c) => c.path === "/api/agents/import").body, { agent: exported });
   assert.equal(window.location.hash, "#/agents/a4");
   assert.equal(text(document.querySelector(".toast")), "Imported Shared helper.");
+});
+
+await test("Use connections lists each connection with its own switch, and Save sends the picks", async () => {
+  await goTo("#/agents/a3/edit");
+  await settle(80);
+  click(byText(".ag-tab", "Abilities"));
+  await settle();
+  const row = () => document.querySelector(".srow[data-ability='connections']");
+  assert.equal(text(row().querySelector(".t")), "Use connections");
+  assert.equal(document.querySelector("[data-group='connections']"), null);
+  click(row().querySelector(".switch"));
+  await settle();
+  const group = document.querySelector("[data-group='connections']");
+  assert.match(text(group.querySelector("h3")), /Connections it can use/);
+  const names = [...group.querySelectorAll(".srow .t")].map(text);
+  assert.deepEqual(names, ["Tracker", "Weather"]);
+  assert.match(text(group), /API · off in Settings/);
+  assert.match(text(group), /Tools that change things wait for your OK, as in chat\./);
+  click(byText(".srow", "Tracker", group).querySelector(".switch"));
+  await settle();
+  click(byText(".bar button", "Save"));
+  await settle(60);
+  const sent = calls.filter((c) => c.method === "PATCH" && c.path === "/api/agents/a3").at(-1).body;
+  assert.equal(sent.abilities.connections, true);
+  assert.deepEqual(sent.connections, ["k1"]);
+  const skillRow = document.querySelector(".srow[data-ability='skills']");
+  assert.equal(text(skillRow.querySelector(".s")), "No skills are on yet. Install one in Settings, Skills.");
+});
+
+await test("New, From a skill makes an agent that follows the skill", async () => {
+  skillList = [{ name: "contract-review", title: "Contract review", description: "Checks a contract for risky terms." }];
+  await goTo("#/agents/a1");
+  await settle(80);
+  click(document.querySelector("[aria-label='New agent']"));
+  const menu = document.querySelector(".ag-new");
+  const item = byText(".ag-new-item", "Contract review", menu);
+  assert.ok(item, "the skill is offered");
+  assert.match(text(item), /Checks a contract for risky terms\./);
+  click(item);
+  await settle(80);
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.path === "/api/agents").at(-1).body, { fromSkill: "contract-review" });
+  assert.equal(window.location.hash, "#/agents/a5/edit");
 });
 
 done();

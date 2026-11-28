@@ -1,6 +1,7 @@
 /**
- * Settings. Sections built so far: Models, Mail, Calendar, Privacy, General.
- * Later stages add Connections, Claude Desktop and Skills.
+ * Settings: Models, Mail, Calendar, Connections, Skills, Privacy, General.
+ * Connections and Skills live in views/connections.js and views/skills.js.
+ * Stage 8 adds Claude Desktop.
  */
 
 import { api } from "../api.js";
@@ -8,12 +9,16 @@ import { bytes, clockTime, dayLabel, h, mount, tildePath } from "../dom.js";
 import { icon } from "../icons.js";
 import * as store from "../store.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
+import { connectionsSection } from "./connections.js";
 import { modelPicker, vaultPicker } from "./pickers.js";
+import { skillsSection } from "./skills.js";
 
 export const SECTIONS = [
   { name: "models", label: "Models" },
   { name: "mail", label: "Mail" },
   { name: "calendar", label: "Calendar" },
+  { name: "connections", label: "Connections" },
+  { name: "skills", label: "Skills" },
   { name: "privacy", label: "Privacy" },
   { name: "general", label: "General" },
 ];
@@ -102,7 +107,8 @@ function modelsSection() {
   };
   render();
   loadServers();
-  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Models" }), body) };
+  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Models" }),
+    h("p", { class: "lede", text: "The model the chat and agents use, and the servers you added." }), body) };
 }
 
 /* ---------- Mail ---------- */
@@ -391,7 +397,8 @@ function mailSection() {
   const offAdv = store.on("advanced", render);
   const offLive = store.on("live:mail", () => { if (!adding && !editing) load(); });
   return {
-    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Mail" }), body),
+    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Mail" }),
+    h("p", { class: "lede", text: "Your accounts, and how mail is shown and sent." }), body),
     dispose: () => { offAdv(); offLive(); },
   };
 }
@@ -670,14 +677,26 @@ function calendarSection() {
   const offAdv = store.on("advanced", render);
   const offLive = store.on("live:calendar", () => { if (!editing && !refreshing.size) load(); });
   return {
-    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Calendar" }), body),
+    el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Calendar" }),
+    h("p", { class: "lede", text: "Your calendars and calendar links." }), body),
     dispose: () => { offAdv(); offLive(); },
   };
 }
 
 /* ---------- Privacy ---------- */
 
-const PURPOSES = { chat: "Chat", setup: "Setup", search: "Web search", mail: "Mail", calendar: "Calendar", agent: "Agent", graph: "Graphify", other: "Other" };
+const PURPOSES = {
+  chat: "Chat", setup: "Setup", search: "Web search", mail: "Mail", "mail images": "Mail images", calendar: "Calendar", agent: "Agent",
+  graph: "Graphify", update: "Updates", docker: "Python image", skill: "Skills", connection: "Connection", helper: "Helper program", other: "Other",
+};
+
+/** "connection:GitHub" is "Connection: GitHub"; "helper:GitHub" is "Helper program: GitHub". */
+export function purposeLabel(purpose) {
+  const [kind, ...rest] = String(purpose || "other").split(":");
+  const name = rest.join(":").trim();
+  const label = PURPOSES[kind] ?? kind;
+  return name && (kind === "connection" || kind === "helper") ? `${label}: ${name}` : PURPOSES[purpose] ?? label;
+}
 const RESULTS = { sent: "Sent", failed: "Failed", blocked: "Blocked" };
 
 function logTable(entries) {
@@ -689,7 +708,7 @@ function logTable(entries) {
     h("tbody", null, entries.map((e) => h("tr", null,
       h("td", { class: "mono", title: new Date(e.at).toLocaleString("en-US") }, `${dayLabel(e.at) === "Today" ? "" : `${dayLabel(e.at)} `}${clockTime(e.at)}`),
       h("td", { class: "host", title: `${e.host}${e.path || ""}` }, e.host),
-      h("td", { text: PURPOSES[e.purpose] ?? e.purpose }),
+      h("td", { class: "why", title: purposeLabel(e.purpose), text: purposeLabel(e.purpose) }),
       h("td", { class: "num", text: e.result === "blocked" ? "" : bytes(e.bytesOut) }),
       h("td", { class: `res-${e.result}`, title: e.reason || null, text: RESULTS[e.result] ?? e.result }),
     ))),
@@ -841,7 +860,8 @@ function generalSection() {
   };
   const updates = updateGroup();
   render();
-  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }), body), dispose: updates.dispose };
+  return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }),
+    h("p", { class: "lede", text: "The Vault, the look, web search and updates." }), body), dispose: updates.dispose };
 }
 
 /* ---------- Updates (in General) ---------- */
@@ -983,7 +1003,7 @@ const GRAPH_HELP = {
 };
 
 function graphRows() {
-  const wrap = h("div");
+  const wrap = h("div", { class: "rows" });
   let status = null;
   let setting = "links";
   const describe = () => {
@@ -996,7 +1016,7 @@ function graphRows() {
     return "Waiting for its next update.";
   };
   const render = () => mount(wrap,
-    h("div", { class: "srow" },
+    h("div", { class: "srow srow-pair" },
       h("div", { class: "txt" }, h("div", { class: "t", text: "Knowledge graph" }), h("div", { class: "s", text: GRAPH_HELP[setting] })),
       h("span", { class: "sp" }),
       seg([{ value: "links", label: "Links only" }, { value: "ai", label: "With AI" }, { value: "off", label: "Off" }], setting, async (value) => {
@@ -1007,7 +1027,7 @@ function graphRows() {
           toast(e.message);
         }
       }, "Knowledge graph")),
-    h("div", { class: "srow" },
+    h("div", { class: "srow srow-sub" },
       h("div", { class: "s", text: describe() }),
       h("span", { class: "sp" }),
       h("button", { class: "btn sm", type: "button", text: "Rebuild", disabled: status?.graph?.state === "running" || status?.graph?.state === "unavailable" || null,
@@ -1029,7 +1049,7 @@ function graphRows() {
 /** Docker when it answers and has the Python image, else contained; a button
  *  fetches the image when Docker is here without it (src/dockerbox.py). */
 function pythonRow() {
-  const wrap = h("div");
+  const wrap = h("div", { class: "rows" });
   let status = null;
   let error = "";
   let timer = 0;
@@ -1130,7 +1150,10 @@ function webSearchRows(prefs, rerender) {
 
 /* ---------- Page ---------- */
 
-const BUILDERS = { models: modelsSection, mail: mailSection, calendar: calendarSection, privacy: privacySection, general: generalSection };
+const BUILDERS = {
+  models: modelsSection, mail: mailSection, calendar: calendarSection, connections: connectionsSection, skills: skillsSection,
+  privacy: privacySection, general: generalSection,
+};
 
 export function renderSettings(route) {
   const name = BUILDERS[route.sub] ? route.sub : "models";

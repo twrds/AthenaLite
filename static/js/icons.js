@@ -53,6 +53,7 @@ export const ICONS = {
   chart: '<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>',
   pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   spark: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3"/>',
+  plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>',
 };
 
 /** An icon as an <svg> element. Unknown names draw nothing rather than fail. */

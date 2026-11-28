@@ -11,8 +11,11 @@ is offered are filtered to its abilities (`tools_for`), a call to any other
 tool is refused, and every consent rule of src/chattools.py still applies
 (sending mail always asks, so do invites and deletes).
 
-Stage 7 adds connections (MCP) and skills as more entries in ABILITIES and
-their tools in `tools_for`; "From a skill" joins TEMPLATES then.
+Skills and connections are abilities too. "Use skills" offers `skill_read`
+and lists the enabled skills in the run's prompt. "Use connections" offers the
+tools of the connections picked for the agent (`connections_of`), with the
+same consent as in chat: an unattended run that needs an OK waits under Needs
+you. "From a skill" makes an agent that follows one skill (`from_skill`).
 """
 
 from __future__ import annotations
@@ -57,6 +60,8 @@ ABILITIES: list[dict[str, Any]] = [
     {"key": "calendar", "label": "Read the calendar", "words": "Reads your calendar", "service": "calendar"},
     {"key": "calendar_write", "label": "Add and change events", "words": "Adds and changes events; invites and deletes wait for your OK",
      "needs": ["calendar"], "service": "calendar"},
+    {"key": "skills", "label": "Use skills", "words": "Follows the skills you turned on", "service": "skills"},
+    {"key": "connections", "label": "Use connections", "words": "Uses the connections you pick for it", "service": "connections"},
 ]
 KEYS = [a["key"] for a in ABILITIES]
 DEFAULT_ABILITIES = {"vault_read": True}
@@ -106,6 +111,8 @@ def tools_for(abilities: dict[str, bool]) -> list[str]:
         tools += ["calendar_agenda", "calendar_search"]
     if a["calendar_write"]:
         tools += ["calendar_add", "calendar_edit"]
+    if a["skills"]:
+        tools += ["skill_read"]
     return tools
 
 
@@ -138,11 +145,18 @@ def safe_name(text: str, limit: int = 80) -> str:
     return name[:limit].rstrip(" .")
 
 
+def connections_of(agent: Agent) -> list[str]:
+    """The connections it may use, by id, when its "connections" ability is on."""
+    raw = _loads(agent.connections_json, [])
+    return [str(i) for i in raw if isinstance(i, str) and i][:50] if isinstance(raw, list) else []
+
+
 def mode_of(agent: Agent) -> str:
     return agent.mode if agent.mode in MODES else "auto"
 
 
-def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None) -> list[str]:
+def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None,
+         connection_names: dict[str, str] | None = None) -> list[str]:
     """What it can use, in plain words, for the library."""
     a = abilities_of(agent)
     words_of = {ability["key"]: ability["words"] for ability in ABILITIES}
@@ -150,6 +164,11 @@ def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None
     words += [words_of[key] for key in ("folders", "office", "web", "python", "mail", "mail_send") if a[key]]
     if a["calendar"]:
         words.append(words_of["calendar_write" if a["calendar_write"] else "calendar"])
+    if a["skills"]:
+        words.append(words_of["skills"])
+    if a["connections"]:
+        names = [connection_names[i] for i in connections_of(agent) if i in (connection_names or {})]
+        words.append(f"Uses {_and(names)}" if names else "No connections picked yet")
     if a["office"] and not (a["vault_write"] or a["folders"]):
         words.append("Office files need Write in the Vault or a folder")
     if mail is False and a["mail"]:
@@ -157,6 +176,10 @@ def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None
     if calendar is False and a["calendar"]:
         words.append("No calendar is set up yet")
     return words or ["Nothing yet: it can only answer from what it knows"]
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def result_words(agent: Agent) -> str:
@@ -177,6 +200,7 @@ def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | 
         "instructions": agent.instructions or "",
         "model": _loads(agent.model_json, None),
         "abilities": abilities_of(agent),
+        "connections": connections_of(agent),
         "mode": mode_of(agent),
         "folders": [str(p) for p in _loads(agent.folders_json, [])],
         "output": output_of(agent),
@@ -187,18 +211,23 @@ def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | 
         "updatedAt": agent.updated_at,
         "lastRunAt": agent.last_run_at,
         "running": running,
-        "uses": uses(agent, mail=services.get("mail"), calendar=services.get("calendar")),
+        "uses": uses(agent, mail=services.get("mail"), calendar=services.get("calendar"),
+                     connection_names=services.get("connectionNames")),
         "results": result_words(agent),
     }
 
 
-def services(db: Session) -> dict[str, bool]:
-    """What is set up: a Vault, mail, a calendar."""
-    from src import calendarservice
+def services(db: Session) -> dict[str, Any]:
+    """What is set up: a Vault, mail, a calendar, skills, connections (and their names)."""
+    from core.database import Connection
+    from src import calendarservice, skills
     from src.chat import _has_mail
 
     vault = get_pref(db, "vaultPath")
-    return {"vault": bool(vault and Path(vault).is_dir()), "mail": _has_mail(db), "calendar": calendarservice.has_calendar(db)}
+    rows = list(db.scalars(select(Connection)))
+    return {"vault": bool(vault and Path(vault).is_dir()), "mail": _has_mail(db), "calendar": calendarservice.has_calendar(db),
+            "skills": bool(skills.enabled(db)), "connections": any(r.enabled is not False for r in rows),
+            "connectionNames": {r.id: r.name for r in rows}}
 
 
 def running_ids(db: Session) -> set[str]:
@@ -295,6 +324,21 @@ def _clean_output(raw: Any) -> str:
     return json.dumps(out, ensure_ascii=False)
 
 
+def _clean_connections(db: Session, raw: Any) -> list[str]:
+    from core.database import Connection
+
+    if not isinstance(raw, list):
+        raise BadRequest("Connections come as a list.")
+    # A connection removed since the editor opened is left out, so the agent still saves.
+    known = {r.id for r in db.scalars(select(Connection))}
+    out = []
+    for item in raw[:50]:
+        text = str(item or "")
+        if text in known and text not in out:
+            out.append(text)
+    return out
+
+
 def update(db: Session, agent: Agent, payload: dict[str, Any]) -> Agent:
     """Change the fields given. Everything is checked before anything is saved."""
     if "name" in payload:
@@ -310,6 +354,8 @@ def update(db: Session, agent: Agent, payload: dict[str, Any]) -> Agent:
         agent.model_json = _clean_model(db, payload["model"])
     if "abilities" in payload:
         agent.abilities_json = json.dumps(clean_abilities(payload["abilities"]))
+    if "connections" in payload:
+        agent.connections_json = json.dumps(_clean_connections(db, payload["connections"]))
     if "mode" in payload:
         if payload["mode"] not in MODES:
             raise BadRequest("Choose Auto or Ask first.")
@@ -345,6 +391,7 @@ def create(db: Session, payload: dict[str, Any] | None = None) -> Agent:
 def duplicate(db: Session, agent: Agent) -> Agent:
     copy = Agent(id=new_id(), name=unique_name(db, f"{agent.name} copy"), description=agent.description, instructions=agent.instructions,
                  model_json=agent.model_json, abilities_json=agent.abilities_json, mode=agent.mode, folders_json=agent.folders_json,
+                 connections_json=agent.connections_json,
                  output_json=agent.output_json, starred=False, enabled=agent.enabled, template=agent.template, created_at=now_ms())
     db.add(copy)
     db.commit()
@@ -368,8 +415,8 @@ def delete(db: Session, agent: Agent) -> None:
     db.commit()
 
 
-# Export and import: one JSON file. Folders and mail recipients belong to this
-# computer and this person, so they stay out of it.
+# Export and import: one JSON file. Folders, mail recipients and connections
+# belong to this computer and this person, so they stay out of it.
 
 
 def export(agent: Agent) -> dict[str, Any]:
@@ -473,6 +520,25 @@ def templates(db: Session) -> list[dict[str, Any]]:
         out.append({"slug": t["slug"], "name": t["name"], "description": t["description"], "ready": not missing,
                     "setup": " ".join(NEEDS_WORDS[n] for n in missing)})
     return out
+
+
+def from_skill(db: Session, name: str) -> Agent:
+    """An agent that follows one skill: it loads the skill first and does the task its way."""
+    from src import skills
+
+    skill = next((s for s in skills.enabled(db) if s["name"] == name), None)
+    if skill is None:
+        raise NotFound("That skill is not installed or is off. Turn it on in Settings, Skills.")
+    abilities = {"skills": True, "vault_read": True, "python": bool(skill["hasScripts"])}
+    instructions = (f"Follow the skill \"{skill['name']}\". Load it with skill_read before anything else, then do the task "
+                    "the way it says. Read its other files when it points to them.")
+    if skill["hasScripts"]:
+        instructions += " Its scripts run only with run_python, given in skill_files."
+    agent = create(db, {"name": skill["title"], "description": skill["description"][:DESCRIPTION_LIMIT],
+                        "instructions": instructions, "abilities": abilities})
+    agent.template = f"skill:{skill['name']}"[:40]
+    db.commit()
+    return agent
 
 
 def from_template(db: Session, slug: str) -> Agent:
@@ -604,7 +670,7 @@ def snapshot(agent: Agent) -> dict[str, Any]:
     """What a run uses, read once when it starts: later edits do not change a run."""
     return {"id": agent.id, "name": agent.name, "description": agent.description or "", "instructions": agent.instructions or "",
             "abilities": abilities_of(agent), "mode": mode_of(agent), "output": output_of(agent),
-            "folders": [str(p) for p in _loads(agent.folders_json, [])]}
+            "folders": [str(p) for p in _loads(agent.folders_json, [])], "connections": connections_of(agent)}
 
 
 def shaper(config: dict[str, Any]):
@@ -618,7 +684,12 @@ def shaper(config: dict[str, Any]):
         names += [t for t in extra if t not in names]
     tools = frozenset(names)
 
+    picked = set(config.get("connections") or []) if a.get("connections") else set()
+
     def shape(ctx: Any) -> None:
+        if not a.get("skills"):
+            ctx.skills = []
+        ctx.extra = {n: t for n, t in ctx.extra.items() if t["connection"]["id"] in picked}
         if not (a["vault_read"] or a["vault_write"]):
             ctx.vault = None
         elif not a["vault_write"] and ctx.vault is not None:
@@ -627,7 +698,7 @@ def shaper(config: dict[str, Any]):
             ctx.folders = [p for p in ctx.folders if run_folder is not None and p.resolve() == run_folder.resolve()]
         ctx.web = bool(a["web"])
         ctx.mode = config["mode"]
-        ctx.allowed = tools
+        ctx.allowed = tools | frozenset(ctx.extra)
         ctx.unattended = bool(config.get("unattended"))
 
     return shape

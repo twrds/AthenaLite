@@ -1,4 +1,4 @@
-/** Settings: Models, Mail (IMAP and Outlook on this PC), Privacy (network and the log) and General. */
+/** Settings: Models, Mail (IMAP and Outlook on this PC), Calendar, Privacy (network and the log) and General. Connections and Skills are in connections.test.mjs and skills.test.mjs. */
 
 import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
@@ -99,7 +99,7 @@ const patches = () => calls.filter((c) => c.method === "PATCH" && c.path === "/a
 
 await test("Settings opens on Models with the current model", () => {
   const nav = [...document.querySelectorAll(".snav .nav")].map(text);
-  assert.deepEqual(nav, ["Models", "Mail", "Calendar", "Privacy", "General"]);
+  assert.deepEqual(nav, ["Models", "Mail", "Calendar", "Connections", "Skills", "Privacy", "General"]);
   assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Models");
   assert.match(text(pane()), /qwen3:14bOllama on this computer/);
   assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "settings");
@@ -341,6 +341,23 @@ await test("Privacy shows today and the log", async () => {
   const blocked = pane().querySelector("td.res-blocked");
   assert.match(blocked.getAttribute("title"), /known tracker/);
   assert.equal(pane().querySelector("td.host").getAttribute("title"), "www.google-analytics.com");
+});
+
+await test("Privacy names connection, helper program, skill and update traffic", async () => {
+  const before = entries;
+  entries = [
+    { id: 7, at: NOW - 500, method: "POST", host: "mcp.tracker.example", path: "/mcp", scope: "public", purpose: "connection:Tracker", bytesOut: 300, bytesIn: 900, status: 200, ms: 40, result: "sent", reason: "" },
+    { id: 6, at: NOW - 600, method: "CONNECT", host: "api.files.example", path: "", scope: "public", purpose: "helper:Files", bytesOut: 2000, bytesIn: 5000, status: 200, ms: 90, result: "sent", reason: "" },
+    { id: 5, at: NOW - 700, method: "GET", host: "raw.githubusercontent.com", path: "/owner/repo/main/SKILL.md", scope: "public", purpose: "skill", bytesOut: 0, bytesIn: 900, status: 200, ms: 50, result: "sent", reason: "" },
+    { id: 4, at: NOW - 800, method: "GET", host: "api.github.com", path: "/repos/owner/repo/compare", scope: "public", purpose: "update", bytesOut: 0, bytesIn: 900, status: 200, ms: 50, result: "sent", reason: "" },
+  ];
+  await goTo("#/settings/general");
+  await goTo("#/settings/privacy");
+  const why = [...pane().querySelectorAll("tbody tr td:nth-child(3)")].map(text);
+  assert.deepEqual(why, ["Connection: Tracker", "Helper program: Files", "Skills", "Updates"]);
+  entries = before;
+  await goTo("#/settings/general");
+  await goTo("#/settings/privacy");
 });
 
 await test("turning on the allow list saves it and shows the hosts", async () => {

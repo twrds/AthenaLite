@@ -111,7 +111,8 @@ def pull_now() -> dict[str, Any]:
 
     if command() is None:
         raise RuntimeError("Docker is not on this computer.")
-    netlog.note_service(REGISTRY, 443, "docker pull", tls=True)
+    with netlog.purpose("docker"):
+        netlog.note_service(REGISTRY, 443, "docker pull", tls=True)
     done = _call(["pull", IMAGE], PULL_SECONDS)
     forget()
     if done is None:

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.exceptions import BadRequest
 from routes.live_routes import SSE_HEADERS
-from src import agentrun, agents, chat
+from src import agentrun, agents, chat, connections, skills
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -26,15 +26,20 @@ def library(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"agents": agents.listing(db), "needs": agents.needs(db), "templates": agents.templates(db),
             "abilities": [{k: a[k] for k in ("key", "label", "words") if k in a} | {"needs": a.get("needs", []), "service": a.get("service", "")}
                           for a in agents.ABILITIES],
-            "services": agents.services(db)}
+            "services": {k: v for k, v in agents.services(db).items() if k != "connectionNames"},
+            "skills": [{"name": s["name"], "title": s["title"], "description": s["description"]} for s in skills.enabled(db)],
+            "connections": [{"id": c["id"], "name": c["name"], "kindLabel": c["kindLabel"], "enabled": c["enabled"], "toolCount": c["toolCount"]}
+                            for c in connections.listing(db)]}
 
 
 @router.post("")
 def create(payload: dict[str, Any] = Body(default={}), db: Session = Depends(get_db)) -> dict[str, Any]:
     if payload.get("template"):
         agent = agents.from_template(db, str(payload["template"]))
+    elif payload.get("fromSkill"):
+        agent = agents.from_skill(db, str(payload["fromSkill"]))
     else:
-        agent = agents.create(db, {k: v for k, v in payload.items() if k != "template"})
+        agent = agents.create(db, {k: v for k, v in payload.items() if k not in ("template", "fromSkill")})
     return {"agent": agents.to_dict(agent, services=agents.services(db))}
 
 

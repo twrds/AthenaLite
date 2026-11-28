@@ -136,9 +136,10 @@ select.input { padding-right: 28px; }
 .switch[aria-checked="true"] { background: var(--ink); }
 .switch[aria-checked="true"]::after { transform: translateX(12px); }
 .switch:disabled { opacity: .4; cursor: default; }
-.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); }
-.seg button { padding: 3px 12px; border-radius: 5px; font-size: 13px; color: var(--ink-2); }
+.seg { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); }
+.seg button { padding: 3px 12px; border-radius: 5px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
+.seg button:not([aria-pressed="true"]):active { background: var(--press); }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
 .card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); font-size: 12px; color: var(--ink-2); }
@@ -211,6 +212,11 @@ select.input { padding-right: 28px; }
 .srow .s { font-size: 12.5px; color: var(--ink-3); }
 .srow .txt { min-width: 0; }
 .srow .path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Rows grouped in a wrapper keep the line under the group, unless it ends the card. */
+.rows:not(:last-child) > .srow:last-child { border-bottom: 1px solid var(--line); }
+/* A row and the status line under it read as one. */
+.srow.srow-pair { border-bottom: 0; padding-bottom: 6px; }
+.srow.srow-sub { padding-top: 6px; }
 .pad { padding: 14px 16px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -219,6 +225,94 @@ table.t td { padding: 8px 14px; border-bottom: 1px solid var(--line); }
 table.t tr:last-child td { border-bottom: 0; }
 table.t .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.t td.host { max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+table.t td.why { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.empty-line { margin: 0; }
+.field-hint { font-size: 12px; color: var(--ink-3); }
+.cal-add-t + .inline { margin-top: 0; }
+
+/* Connections (views/connections.js) */
+.conn { border-bottom: 1px solid var(--line); }
+.conn:last-child { border-bottom: 0; }
+.conn > .srow { border-bottom: 0; }
+.conn .srow > svg.i, .skill-row .srow > svg.i { color: var(--ink-2); }
+.conn-status { flex: none; white-space: nowrap; }
+.conn-status .dot { width: 6px; height: 6px; background: var(--ink-3); }
+.conn-status.st-connected { color: var(--ink); }
+.conn-status.st-connected .dot { background: var(--ink); }
+.conn-status.st-needs_key .dot, .conn-status.st-failed .dot { background: transparent; border: 1.5px solid var(--ink); }
+.conn-status.st-failed { color: var(--ink); font-weight: 500; }
+.conn-more { flex: none; margin: 0 -4px; }
+.conn-more svg.i { transition: transform .2s var(--ease); }
+.conn-more[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+.conn-detail { padding: 0 16px 16px 46px; }
+.conn-detail > .error:first-child, .conn-addr + .error { margin-top: 0; margin-bottom: 8px; }
+.conn-addr { display: flex; gap: 8px; min-width: 0; font-size: 12.5px; }
+.conn-addr .mono { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.conn-note { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.conn-tools { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.conn-tools li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+.conn-tool-name { font-weight: 500; }
+.conn-tool-desc { flex-basis: 100%; font-size: 12.5px; color: var(--ink-3); }
+.conn-key { margin-top: 14px; }
+.conn-key .input { height: 28px; font-size: 13px; }
+.conn-acts { justify-content: flex-start; margin-top: 12px; }
+.conn-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.conn-kind:not(:empty) { margin-top: 10px; }
+.conn-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
+.conn-fields .field:nth-child(3) { grid-column: 1 / -1; }
+.conn-plan { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--ink); border-radius: var(--r); }
+.conn-plan-t { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.conn-plan-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; font-size: 13px; }
+.conn-plan-list dt { color: var(--ink-3); }
+.conn-plan-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.conn-plan-warn { font-weight: 500; }
+.conn-plan .actions { margin-top: 14px; }
+
+/* Skills (views/skills.js) */
+.skill-row { border-bottom: 1px solid var(--line); }
+.skill-row:last-child { border-bottom: 0; }
+.skill-row > .srow { border-bottom: 0; padding-bottom: 4px; }
+.skill-desc { margin: 0; padding: 0 16px 13px 46px; font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
+.skill-view { margin: 0 16px 16px 46px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunken); }
+.skill-md { max-height: 420px; overflow: auto; font-size: 13.5px; }
+.skill-md > :first-child { margin-top: 0; }
+.skill-md > :last-child { margin-bottom: 0; }
+.skill-files-t { margin-top: 12px; }
+.skill-files { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.skill-files li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; }
+.skill-files .mono { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.skill-link-form { margin-top: 0; }
+.skill-preview { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); }
+.skill-preview-head { display: flex; align-items: center; gap: 8px; }
+.skill-preview-head .t { font-weight: 500; }
+.skill-preview-desc { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
+.skill-preview-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: 8px; }
+.skill-preview-meta .more { margin-top: 0; font-size: inherit; }
+.skill-note { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.skill-preview .actions { margin-top: 14px; }
+.skill-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.learn-card { max-width: 560px; }
+.learn-card .skill-preview { margin-top: 0; border: 0; padding: 0; }
+.learn-line { margin: 0; font-size: 13px; color: var(--ink-2); }
+.learn-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.learn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.msg-user .learn-card { align-self: flex-end; width: min(560px, 100%); margin: 8px 0 0; text-align: left; }
+
+/* Narrow windows: the sections move above the page. */
+@media (max-width: 1080px) {
+  .settings { grid-template-columns: 180px minmax(0, 1fr); }
+  .spane { padding: 28px 28px 56px; }
+}
+@media (max-width: 880px) {
+  .settings { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .snav { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 12px; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+  .snav .nav { flex: none; width: auto; white-space: nowrap; }
+  .snav .adv { flex: none; margin: 0 0 0 auto; padding: 6px 8px; white-space: nowrap; }
+  .spane { padding: 24px 20px 48px; }
+  .conn-fields { grid-template-columns: minmax(0, 1fr); }
+  .conn-detail, .skill-desc { padding-left: 16px; }
+  .skill-view { margin-left: 16px; }
+}
 .res-blocked { font-weight: 600; }
 .res-failed { color: var(--ink-2); text-decoration: underline dotted; }
 .res-sent { color: var(--ink-2); }

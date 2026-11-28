@@ -14,7 +14,15 @@ by default, so first run finds it as "LM Studio" with a model named
     "search"   searches the web for "Apache License 2.0" (a real request)
     "python"   runs a little Python
     "slow"     streams a long answer slowly
+    "use the connection"  calls the echo tool of an MCP connection (Settings, Connections)
+    "add a note"          calls add_note of an MCP connection (it asks first)
+    "call the api"        sends GET /items to an API connection
+    "use the skill"       loads the first skill listed in its instructions
+    "fetch a page"        asks the newest MCP connection's fetch_url for http://127.0.0.1:8933/v1/
     anything else: a short markdown answer
+
+tests/fake_mcp_server.py and tests/fake_api_server.py are connections to try
+these with; tests/fake_github.py has skills to install.
 
 For development only. It never calls the internet.
 """
@@ -41,11 +49,37 @@ CHART = """Q3 revenue was ==blue:2.41 M==, up ==green:+7.2%== on Q2. South fell 
 """
 
 
-def plan(messages: list[dict]) -> list[tuple]:
+def _tool(tools: list[dict], ending: str, *, last: bool = False) -> str:
+    names = [t.get("function", {}).get("name", "") for t in tools or []]
+    found = [n for n in names if n.endswith(ending)]
+    return (found[-1] if last else found[0]) if found else ""
+
+
+def _first_skill(messages: list[dict]) -> str:
+    system = str(messages[0].get("content", "")) if messages else ""
+    _, _, rest = system.partition("Skills you can use")
+    for line in rest.splitlines():
+        if line.startswith("- ") and ":" in line:
+            return line[2:].split(":", 1)[0].strip()
+    return ""
+
+
+def plan(messages: list[dict], tools: list[dict] | None = None) -> list[tuple]:
     last = messages[-1]
-    if last.get("role") == "tool":
-        return [("text", "Done. " + ("Here is what I found:\n\n" + last.get("content", "")[:400] if "files" in _user(messages) else "That worked."))]
     text = _user(messages)
+    shown = ("files", "use the connection", "add a note", "call the api", "use the skill", "fetch a page")
+    if last.get("role") == "tool":
+        return [("text", "Done. " + ("Here is what came back:\n\n" + last.get("content", "")[:400] if any(w in text for w in shown) else "That worked."))]
+    if "use the connection" in text and _tool(tools, "__echo"):
+        return [("call", _tool(tools, "__echo"), {"text": "hello from chat"})]
+    if "add a note" in text and _tool(tools, "__add_note"):
+        return [("call", _tool(tools, "__add_note"), {"title": "From chat", "body": "Written by the stand-in model."})]
+    if "call the api" in text and _tool(tools, "_request"):
+        return [("call", _tool(tools, "_request"), {"method": "GET", "path": "/items"})]
+    if "fetch a page" in text and _tool(tools, "__fetch_url"):
+        return [("call", _tool(tools, "__fetch_url", last=True), {"url": "http://127.0.0.1:8933/v1/"})]
+    if "use the skill" in text and _first_skill(messages):
+        return [("call", "skill_read", {"name": _first_skill(messages)})]
     if "files" in text:
         return [("call", "list_files", {})]
     if "word" in text:
@@ -109,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
 
         calls = 0
         try:
-            for part in plan(request.get("messages") or []):
+            for part in plan(request.get("messages") or [], request.get("tools") or []):
                 if part[0] in ("text", "slow"):
                     words = part[1].split(" ")
                     for i, word in enumerate(words):

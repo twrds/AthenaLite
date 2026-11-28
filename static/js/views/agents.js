@@ -34,6 +34,14 @@ export const STATUS_WORDS = {
 };
 const LIVE = new Set(["working", "needs_you"]);
 
+/** What an ability's row says when what it needs is not set up. */
+const SERVICE_WORDS = {
+  mail: "Mail is not set up yet.",
+  calendar: "No calendar is set up yet.",
+  skills: "No skills are on yet. Install one in Settings, Skills.",
+  connections: "No connections yet. Add one in Settings, Connections.",
+};
+
 const MODE_WORDS = {
   auto: ["Auto", "Works without asking, except for important steps"],
   ask: ["Ask first", "Asks before changing anything"],
@@ -350,7 +358,7 @@ export function runThread(runId, { onRun = () => {} } = {}) {
 
 export function renderAgents(route) {
   const el = h("section", { class: "view agents", "aria-labelledby": "view-title" });
-  const data = { agents: [], needs: [], templates: [], abilities: [], services: {}, loaded: false, error: "" };
+  const data = { agents: [], needs: [], templates: [], abilities: [], services: {}, skills: [], connections: [], loaded: false, error: "" };
   const runsOf = new Map();
   let screen = null;
   let current = null;
@@ -640,6 +648,10 @@ export function renderAgents(route) {
         option("Blank", "Name it and write what it does yourself.", () => create({})),
         h("div", { class: "menu-label", text: "Templates" }),
         data.templates.map((t) => option(t.name, t.description, () => create({ template: t.slug }), t.ready, t.setup)),
+        h("div", { class: "menu-label", text: "From a skill" }),
+        (data.skills ?? []).length
+          ? data.skills.map((skill) => option(skill.title || skill.name, skill.description, () => create({ fromSkill: skill.name })))
+          : option("No skills yet", "", () => {}, false, "Install one in Settings, Skills."),
         h("div", { class: "menu-group" },
           option("Import from a file", "An agent exported from Athena Lite.", () => fileInput.click())));
       newMenu.hidden = false;
@@ -786,8 +798,7 @@ export function renderAgents(route) {
 
     function abilityRow(ability) {
       const on = Boolean(st.draft.abilities[ability.key]);
-      const service = ability.service && data.services[ability.service] === false
-        ? (ability.service === "mail" ? "Mail is not set up yet." : "No calendar is set up yet.") : "";
+      const service = ability.service && data.services[ability.service] === false ? SERVICE_WORDS[ability.service] ?? "" : "";
       const forced = (data.abilities ?? []).some((other) => other.key !== ability.key && st.draft.abilities[other.key] && (other.needs ?? []).includes(ability.key));
       return h("div", { class: "srow", dataset: { ability: ability.key } },
         h("div", { class: "txt" },
@@ -830,6 +841,24 @@ export function renderAgents(route) {
         h("p", { class: "ag-hint", text: "A full path inside your home folder. It reads and writes there; outside it always asks." }));
     }
 
+    function connectionsGroup() {
+      const list = data.connections ?? [];
+      return h("div", { class: "group", dataset: { group: "connections" } },
+        h("h3", { text: "Connections it can use" }),
+        h("div", { class: "card" },
+          list.length ? list.map((c) => h("div", { class: "srow" },
+            icon("plug"),
+            h("div", { class: "txt" }, h("div", { class: "t", text: c.name }),
+              h("div", { class: "s", text: [c.kindLabel, c.enabled ? "" : "off in Settings"].filter(Boolean).join(" · ") })),
+            h("span", { class: "sp" }),
+            switchEl({ on: st.draft.connections.includes(c.id), label: `Use ${c.name}`, onChange: (on) => {
+              st.draft.connections = on ? [...new Set([...st.draft.connections, c.id])] : st.draft.connections.filter((id) => id !== c.id);
+              touch();
+            } })))
+            : h("div", { class: "srow faint small", text: "No connections yet. Add one in Settings, Connections." })),
+        h("p", { class: "ag-hint", text: "Tools that change things wait for your OK, as in chat." }));
+    }
+
     function abilitiesTab() {
       const d = st.draft;
       const out = d.output;
@@ -851,6 +880,7 @@ export function renderAgents(route) {
           h("h3", { text: "What it can use" }),
           h("div", { class: "card" }, (data.abilities ?? []).map(abilityRow))),
         d.abilities.folders ? foldersGroup() : null,
+        d.abilities.connections ? connectionsGroup() : null,
         h("div", { class: "group" },
           h("h3", { text: "Permission" }),
           seg([{ value: "auto", label: "Auto" }, { value: "ask", label: "Ask first" }], d.mode, (value) => { d.mode = value; touch(); paintBody(); }, "Permission"),
@@ -881,7 +911,7 @@ export function renderAgents(route) {
       try {
         const { agent } = await api.patch(`/api/agents/${encodeURIComponent(agentId)}`, {
           name: d.name, description: d.description, instructions: d.instructions, model: d.model, abilities: d.abilities,
-          mode: d.mode, folders: d.folders, output: d.output, enabled: d.enabled,
+          mode: d.mode, folders: d.folders, output: d.output, enabled: d.enabled, connections: d.connections,
         });
         st.agent = agent;
         st.draft = draftOf(agent);
@@ -907,6 +937,7 @@ export function renderAgents(route) {
       return {
         name: agent.name, description: agent.description, instructions: agent.instructions, model: agent.model,
         abilities: { ...agent.abilities }, mode: agent.mode, folders: [...agent.folders], enabled: agent.enabled,
+        connections: [...(agent.connections ?? [])],
         output: { kind: agent.output.kind, folder: agent.output.folder, to: [...agent.output.to] },
       };
     }
