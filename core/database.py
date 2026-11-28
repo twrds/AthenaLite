@@ -897,6 +897,44 @@ class Connection(Base, JSONMixin):
     checked_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+# Claude Desktop (src/claudeserver.py, src/proposals.py). What Claude makes or
+# changes waits here until the person turns it on, applies it or discards it.
+
+
+class ClaudeProposal(Base, JSONMixin):
+    """A change Claude Desktop asked for. `kind` is agent, workflow, schedule or
+    app; `action` is create or edit. A new agent, workflow or schedule exists
+    at once, switched off (`target_id`); a new app and every edit exist only
+    here (`payload_json`) until the person applies them."""
+
+    __tablename__ = "claude_proposals"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(16), default="agent")
+    action: Mapped[str] = mapped_column(String(8), default="create")
+    target_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    #: The name it had when proposed, for the card when the item is gone.
+    name: Mapped[str] = mapped_column(String(120), default="")
+    payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: "pending", "applied" or "discarded".
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    updated_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    resolved_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ClaudeRequest(Base):
+    """One request from Claude Desktop: when, and the tool or method name.
+    Never its arguments or what was answered."""
+
+    __tablename__ = "claude_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[int] = mapped_column(Integer, default=now_ms, index=True)
+    what: Mapped[str] = mapped_column(String(64), default="")
+    ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+
 _engine: Engine | None = None
 SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False)
 

@@ -14,9 +14,10 @@ is listed in Settings, Privacy.
 > Windows PC), Calendar (CalDAV, calendar links, a local calendar, or Outlook on a Windows PC), Agents
 > and workflows with schedules, Apps (five templates, or your own described to a model, saved as files in
 > your Vault), Connections (MCP servers by link or command, and REST APIs), Skills (the Agent Skills
-> format, from GitHub, a folder or a zip), and Settings for model servers, mail, calendars, connections,
-> skills, privacy, web search and appearance. Claude Desktop comes next. See the [plan](docs/PLAN.md)
-> and the [mockups](docs/mockups/index.html).
+> format, from GitHub, a folder or a zip), Claude Desktop (an extension that lets Claude build agents,
+> workflows, schedules and apps, which wait for your OK), and Settings for model servers, mail, calendars,
+> connections, skills, privacy, web search and appearance. Installers come next. See the
+> [plan](docs/PLAN.md) and the [mockups](docs/mockups/index.html).
 
 ## What's inside
 
@@ -39,8 +40,9 @@ is listed in Settings, Privacy.
   Chat and agents get its tools. Tools that only read run on their own; the rest ask first.
 - **Skills.** Paste a GitHub link to a skill in Settings, Skills or in chat, or install one from a
   folder or a zip file. Chat and agents follow the skills you turn on.
-- **Settings.** Models, mail, calendar, connections, skills, Claude Desktop (coming next) and
-  privacy.
+- **Claude Desktop.** Install a small extension and Claude can build your agents, workflows,
+  schedules and apps. What it makes waits for your OK.
+- **Settings.** Models, mail, calendar, connections, skills, Claude Desktop and privacy.
 
 Athena works without asking for permission. It always asks before it sends mail or invites,
 deletes files, installs software, or spends money.
@@ -136,9 +138,27 @@ To try both without the internet, `tests/fake_mcp_server.py`, `tests/fake_api_se
 
 ## Use it from Claude Desktop
 
-Settings, Claude Desktop, **Install in Claude Desktop**. Claude can then create and edit your
-agents, workflows and apps. It cannot see your mail, calendar, chats, vault files or keys, and its
-changes wait for your OK.
+Settings, Claude Desktop, **Install in Claude Desktop**. Athena Lite builds a small extension
+(`athena-lite.mcpb`, in its data folder) and opens it, and Claude Desktop offers to install it. The
+extension runs with the Node that comes with Claude Desktop and only talks to Athena Lite on this
+computer, with a key from the data folder. Athena Lite must be running when Claude uses it; if it is
+not, Claude says so.
+
+Claude can list, read, create and edit your **agents, workflows, schedules and apps** (an app's
+page, name and description). That is all: 16 tools, fixed in the code. It never sees your mail,
+calendar, chats, Vault files, what apps saved, connections, skills, keys, settings or what runs did,
+and it cannot start a run.
+
+Everything Claude makes or changes waits under **Needs you** on the Agents page. A new agent,
+workflow or schedule is made switched off, marked "Proposed by Claude", until you press **Turn on**
+(or **Keep off**). A change to one you have shows what it changes, now and after, and nothing
+changes until you press **Apply** (or **Discard**). A new app is only made when you press **Add the
+app**, and a change to an app's page becomes a new version you can undo.
+
+The same page has **Download the extension**, **Use the config file instead** (the lines to add to
+Claude Desktop's `claude_desktop_config.json`, for which Node.js must be installed; Athena Lite never
+touches that file), **Reset key** (the old key stops working; install the extension again), the
+last request from Claude (its time and tool, nothing else), and a switch that turns it all off.
 
 ## Run from source
 
@@ -190,6 +210,7 @@ To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Keys are encrypted on disk.
 - Connections and skill installs are listed in Privacy too, and so is what a command connection
   fetches.
+- The Claude Desktop extension only reaches Athena Lite on this computer, and only with its key.
 
 ## Licence
 

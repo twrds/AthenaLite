@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps) and 7 (Settings: connections and skills) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills) and 8 (Claude Desktop) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -25,7 +25,7 @@ have never set up an AI tool.
 | Agents | Agents, workflows and schedules |
 | Apps | Interfaces you build by describing them: dashboards, tasks, notes, trackers, docs |
 | Vault | Your Obsidian folder, mapped with Graphify |
-| Settings | Models, Mail, Calendar, Connections, Claude Desktop, Skills, Privacy, General |
+| Settings | Models, Mail, Calendar, Connections, Skills, Claude Desktop, Privacy, General |
 
 ## Principles
 
@@ -208,8 +208,8 @@ Each stage ends with its tests passing on all three platforms.
    runs in Docker when it is ready (`src/dockerbox.py`: the `docker` command answers and `python:3.12-slim` is here; no
    network, read-only system, memory, process and time limits, only the work folder mounted), otherwise in the contained
    sandbox; never a shell. Settings, General says which, with Get the image when Docker is here without it (the pull is
-   logged with `netlog.note_service` and shows in Privacy). Live updates use the `agents` topic. Left for later: schedules
-   proposed by Claude Desktop under Needs you (stage 8), and showing a workflow's schedules in its library detail.
+   logged with `netlog.note_service` and shows in Privacy). Live updates use the `agents` topic. Left for later: showing a
+   workflow's schedules in its library detail. (Schedules proposed by Claude Desktop came with stage 8.)
 6. **Apps.** Built. `#/apps` has the gallery (cards with name, kind and last changed, and the same list in a sidebar),
    `#/apps/new` with the templates Dashboard, Tasks, Notes, Tracker and Docs (each works without a model) and Describe
    your own, and `#/apps/<name>` with the app full size, Change this app under it, Undo, Versions and More (rename, data
@@ -233,7 +233,7 @@ Each stage ends with its tests passing on all three platforms.
    elsewhere are taken out, network calls and browser storage in its script are turned into calls that say why, and the
    page says what was taken out. Chat has `app_list`, `app_read` and `app_write` (writes follow Auto and Ask first like
    Vault writes; agents get them with the Vault abilities). App records are Vault files, so @ brings them into a message
-   like any note. Left for stage 8: app definitions from Claude Desktop under Needs you.
+   like any note. App definitions from Claude Desktop under Needs you came with stage 8.
 7. **Settings.** Built. Connections, skills, and the rest of Settings finished. **Connections** (`src/connections.py`, table
    `connections`, `routes/connection_routes.py`, `views/connections.js`): one paste box takes an MCP link, an MCP command or an
    API address and works out which (`detect`; the page shows the guess and it can be changed), with a name and an optional key
@@ -272,7 +272,54 @@ Each stage ends with its tests passing on all three platforms.
    above the page; the knowledge graph row keeps its status line, and choices no longer wrap. Stand-ins for trying it:
    `tests/fake_mcp_server.py` (stdio, or `--http PORT`), `tests/fake_api_server.py`, `tests/fake_github.py`, and the stand-in
    model's new words (`use the connection`, `add a note`, `call the api`, `use the skill`, `fetch a page`).
-8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.
+8. **Claude Desktop.** Built. **The server** (`src/claudeserver.py`, `routes/claude_routes.py`): `POST /mcp` (outside `/api`),
+   streamable HTTP, stateless, plain JSON answers, JSON-RPC 2.0 with `initialize` (2025-11-25, 2025-06-18, 2025-03-26 and
+   2024-11-05; anything else gets 2025-06-18), `ping`, `tools/list` and `tools/call`; notifications get 202, batches are taken,
+   `GET` and `DELETE` get 405. Every answer carries `X-Athena-Lite: mcp`. While the connector is off (the `claudeDesktopOn`
+   preference, off until Install, Download or the config file turns it on) every request gets 403. Every request needs the key in
+   `<data>/claude-desktop.key` (random, 0600) as a bearer token, compared with `hmac.compare_digest`; without it 401. Reset key
+   writes a new one, so the old one stops at once, and removes the built files that held it. The middleware's host and origin
+   checks apply as everywhere. Each request is logged as its time and tool or method name only (table `claude_requests`, the last
+   200; refusals as `(turned off)` or `(wrong key)`), for the status line. **The tools**, fixed in `TOOL_NAMES` and pinned by a
+   test: `list_agents`, `read_agent`, `create_agent`, `edit_agent`, `list_workflows`, `read_workflow`, `create_workflow`,
+   `edit_workflow`, `list_schedules`, `read_schedule`, `create_schedule`, `edit_schedule`, `list_apps`, `read_app`, `create_app`,
+   `edit_app`. Reading gives definitions only, through serializers that name each field: an agent's name, description,
+   instructions, abilities, mode, where results go (kind and Vault folder) and its model's name, never its folders, mail
+   recipients, connections, the model's server or its runs; a workflow's graph and problems; a schedule's target, trigger, cron,
+   words, task and output, never its last status; an app's name, kind, description and page, never its records or data file.
+   Unknown fields are refused, so Claude cannot set `enabled`, folders, recipients, connections or a model. The initialize
+   instructions carry the app kit guide (from `src/prompts/apps.md`), and pages go through the app maker's check
+   (`apppage.clean_page`). A test seeds a marker in mail, calendar, chats, Vault files, app records and data files, connections,
+   model servers, keys, preferences, skills' files, agent folders and recipients, run tasks, errors, results and steps, and a
+   schedule's last status, calls every tool with good, bad and probing arguments, and finds none of them in any answer or error.
+   **Proposals** (`src/proposals.py`, table `claude_proposals`): a new agent, workflow or schedule is made switched off with a
+   pending `create` proposal; it cannot run (runs refuse what is off, a workflow on an agent that is off has a problem, the
+   worker skips a schedule that is off) and Claude has no tool that runs anything. Claude may change it again before it is on.
+   A change to an existing one is a pending `edit` proposal holding the checked fields; the live item does not change, and a
+   second change merges into it. A new app exists only as a proposal (`proposed:<id>`, which `read_app` and `edit_app` take)
+   until the person adds it; an app change becomes a new version (note "Before Claude's change", so Undo works) only when
+   applied. At most 100 wait at once. Switching a new item on anywhere counts as Turn on; deleting it ends the proposal. Needs
+   you on Home (`views/proposals.js`, from `proposals.views()` in `GET /api/home`) shows them first: a new item in words (what it
+   does, can use, mode, results; steps, links and Python; when, works on; kind and page), a change as each changed field now and
+   after (long values folded with Show all), notes such as what stops it from running, and Turn on / Keep off, Add the app /
+   Discard or Apply / Discard, with a link to the item. The library and the Schedule card mark them "Proposed by Claude".
+   **The extension** (`src/claudeext.py`, `src/claude/relay.js`): `<data>/claude-desktop/athena-lite.mcpb`, a zip with
+   `manifest.json` (MCPB manifest 0.3: name, display name, version, description, author, licence, icon, `server` with
+   `type: node`, `entry_point: server/relay.js`, `mcp_config` running `node ${__dirname}/server/relay.js` with
+   `ATHENA_LITE_URL` and `ATHENA_LITE_KEY` in `env`, the 16 tools, platforms), the relay and the icon, plus the same files
+   unpacked in `extension/` for the config-file way. The relay uses Node built-ins only (`fs`, `http`, `path`), reads MCP lines
+   on stdin and posts each to the loopback URL with the key (any other host is refused). When Athena Lite is not running, or
+   another program answers on its port (no `X-Athena-Lite` header), or the key or switch refuses, it answers by itself:
+   `initialize` works, `tools/list` gives the tools from the manifest, and each call is an error result that says why; once
+   Athena Lite answers again it sends `notifications/tools/list_changed`. **Settings, Claude Desktop** (`views/claude.js`,
+   after Skills): the status (on or off, extension built, the last request in words, changes waiting with Open Needs you), a
+   switch, Install in Claude Desktop (builds and opens the file with `open`, `os.startfile` or `xdg-open`; tests replace
+   `claudeext.opener`), Download the extension, Use the config file instead (the `claude_desktop_config.json` lines and where
+   the file is, with Copy; the file itself is never read or written), Claude can, Claude never sees, and the key with Reset key.
+   Tests: `tests/test_claude.py`, `tests/test_claude_relay.py` (the real Node relay as a stdio server, driven by `src/mcp.py`,
+   against the app on a free port, and with nothing, another program, an old key or the switch off on that port) and
+   `tests/claude.test.mjs`. Not done here: Claude Desktop's own install dialog was not driven (the `.mcpb` was not opened on this
+   computer), and a preview of a proposed app page before adding it.
 9. **Release.** Desktop shell, installers, release workflow, install guide.
 
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.

@@ -98,7 +98,7 @@ function workflowRunHash(need) {
  * A workflow's entries name the workflow and open its run. `onDone(runId)`
  * after an answer, `onError()` after a failed one.
  */
-export function needsSection(needs, { onDone, onError }) {
+export function needsSection(needs, { onDone, onError, first = [] }) {
   async function answerNeed(need, allow) {
     try {
       await api.post(`/api/agents/runs/${encodeURIComponent(need.runId)}/answer`, { allow });
@@ -151,6 +151,7 @@ export function needsSection(needs, { onDone, onError }) {
   }
   return h("section", { class: "ag-sect ag-needs", "aria-labelledby": "ag-needs-h" },
     h("h3", { id: "ag-needs-h", text: "Needs you" }),
+    first,
     needs.map((need) => needCard(need)));
 }
 
@@ -468,7 +469,7 @@ export function renderAgents(route) {
         h("span", { class: "ag-item-name", text: a.name }),
         h("span", { class: "ag-item-line", text: a.description || "No description yet" })),
       a.starred ? h("span", { class: "ag-star", role: "img", "aria-label": "Starred" }, icon("star", { size: 13 })) : null,
-      a.enabled ? null : h("span", { class: "chip", text: "Off" }),
+      a.proposed ? h("span", { class: "chip", text: "Proposed by Claude" }) : a.enabled ? null : h("span", { class: "chip", text: "Off" }),
       a.running ? h("span", { class: "dot", role: "img", "aria-label": "Running now" }) : null)));
     }
 
@@ -514,7 +515,8 @@ export function renderAgents(route) {
       return h("article", { class: "ag-detail fade", "aria-labelledby": "ag-name" },
         h("div", { class: "ag-head" },
           h("div", { class: "ag-head-text" },
-            h("h2", { class: "title", id: "ag-name" }, h("span", { text: agent.name }), agent.enabled ? null : h("span", { class: "chip", text: "Off" })),
+            h("h2", { class: "title", id: "ag-name" }, h("span", { text: agent.name }),
+              agent.proposed ? h("span", { class: "chip", text: "Proposed by Claude" }) : agent.enabled ? null : h("span", { class: "chip", text: "Off" })),
             agent.description ? h("p", { class: "lede", text: agent.description }) : null),
           h("div", { class: "ag-acts" }, runWrap,
             h("a", { class: "btn primary", href: `#/agents/${encodeURIComponent(agent.id)}/edit` }, icon("pen"), "Edit"),

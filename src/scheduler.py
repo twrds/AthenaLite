@@ -269,9 +269,12 @@ def to_dict(s: Schedule, known: dict[tuple[str, str], Any], *, now: int) -> dict
 
 def listing(db: Session, *, now: int | None = None) -> dict[str, Any]:
     """Times first, soonest first, then email and run triggers; with Pause all and the next time."""
+    from src import proposals
+
     now = now or now_ms()
     known = known_targets(db)
-    rows = [to_dict(s, known, now=now) for s in db.scalars(select(Schedule))]
+    new = proposals.pending_ids(db, "schedule")
+    rows = [{**to_dict(s, known, now=now), "proposed": s.id in new} for s in db.scalars(select(Schedule))]
     order = {"time": 0, "mail": 1, "run": 2}
     rows.sort(key=lambda r: (order.get(r["trigger"], 3), r["next"] or 2**62, r["name"].lower()))
     held = paused(db)

@@ -411,7 +411,7 @@ def running_ids(db: Session) -> set[str]:
     return set(db.scalars(select(WorkflowRun.workflow_id).where(WorkflowRun.status.in_(LIVE))))
 
 
-def to_dict(flow: Workflow, *, running: bool = False, known: dict[str, Agent] | None = None) -> dict[str, Any]:
+def to_dict(flow: Workflow, *, running: bool = False, known: dict[str, Agent] | None = None, proposed: bool = False) -> dict[str, Any]:
     graph = graph_of(flow)
     return {
         "id": flow.id,
@@ -426,6 +426,8 @@ def to_dict(flow: Workflow, *, running: bool = False, known: dict[str, Agent] | 
         "lastRunAt": flow.last_run_at,
         "running": running,
         "problems": problems(graph, known),
+        # Made by Claude Desktop and waiting under Needs you to be turned on.
+        "proposed": proposed,
     }
 
 
@@ -438,11 +440,14 @@ def get(db: Session, flow_id: str) -> Workflow:
 
 def listing(db: Session) -> list[dict[str, Any]]:
     """Starred first, then the most recently run, then the newest."""
+    from src import proposals
+
     running = running_ids(db)
     known = agents_by_id(db)
+    new = proposals.pending_ids(db, "workflow")
     rows = list(db.scalars(select(Workflow)))
     rows.sort(key=lambda f: (not f.starred, -(f.last_run_at or 0), -(f.created_at or 0), f.name.lower()))
-    return [to_dict(f, running=f.id in running, known=known) for f in rows]
+    return [to_dict(f, running=f.id in running, known=known, proposed=f.id in new) for f in rows]
 
 
 def unique_name(db: Session, wanted: str, *, other_than: str | None = None) -> str:

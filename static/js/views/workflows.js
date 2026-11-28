@@ -188,7 +188,7 @@ function libraryScreen(selectedId, shared) {
     },
     h("span", { class: "ag-item-text" }, h("span", { class: "ag-item-name", text: f.name }), h("span", { class: "ag-item-line", text: f.description || stepCount(f) })),
     f.starred ? h("span", { class: "ag-star", role: "img", "aria-label": "Starred" }, icon("star", { size: 13 })) : null,
-    f.enabled ? null : h("span", { class: "chip", text: "Off" }),
+    f.proposed ? h("span", { class: "chip", text: "Proposed by Claude" }) : f.enabled ? null : h("span", { class: "chip", text: "Off" }),
     f.running ? h("span", { class: "dot", role: "img", "aria-label": "Running now" }) : null)));
   }
 
@@ -243,7 +243,8 @@ function libraryScreen(selectedId, shared) {
     return h("article", { class: "ag-detail fade", "aria-labelledby": "wf-name" },
       h("div", { class: "ag-head" },
         h("div", { class: "ag-head-text" },
-          h("h2", { class: "title", id: "wf-name" }, h("span", { text: flow.name }), flow.enabled ? null : h("span", { class: "chip", text: "Off" })),
+          h("h2", { class: "title", id: "wf-name" }, h("span", { text: flow.name }),
+            flow.proposed ? h("span", { class: "chip", text: "Proposed by Claude" }) : flow.enabled ? null : h("span", { class: "chip", text: "Off" })),
           flow.description ? h("p", { class: "lede", text: flow.description }) : null),
         h("div", { class: "ag-acts" }, runWrap,
           h("a", { class: "btn primary", href: workflowHash(flow.id, "edit") }, icon("pen"), "Edit"),

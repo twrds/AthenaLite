@@ -191,7 +191,7 @@ def result_words(agent: Agent) -> str:
     return "Shown in the run"
 
 
-def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | None = None) -> dict[str, Any]:
+def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | None = None, proposed: bool = False) -> dict[str, Any]:
     services = services or {}
     return {
         "id": agent.id,
@@ -214,6 +214,8 @@ def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | 
         "uses": uses(agent, mail=services.get("mail"), calendar=services.get("calendar"),
                      connection_names=services.get("connectionNames")),
         "results": result_words(agent),
+        # Made by Claude Desktop and waiting under Needs you to be turned on.
+        "proposed": proposed,
     }
 
 
@@ -243,11 +245,14 @@ def get(db: Session, agent_id: str) -> Agent:
 
 def listing(db: Session) -> list[dict[str, Any]]:
     """Starred first, then the most recently run, then the newest."""
+    from src import proposals
+
     running = running_ids(db)
     have = services(db)
+    new = proposals.pending_ids(db, "agent")
     rows = list(db.scalars(select(Agent)))
     rows.sort(key=lambda a: (not a.starred, -(a.last_run_at or 0), -(a.created_at or 0), a.name.lower()))
-    return [to_dict(a, running=a.id in running, services=have) for a in rows]
+    return [to_dict(a, running=a.id in running, services=have, proposed=a.id in new) for a in rows]
 
 
 def unique_name(db: Session, wanted: str, *, other_than: str | None = None) -> str:

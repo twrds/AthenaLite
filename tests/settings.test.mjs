@@ -99,7 +99,7 @@ const patches = () => calls.filter((c) => c.method === "PATCH" && c.path === "/a
 
 await test("Settings opens on Models with the current model", () => {
   const nav = [...document.querySelectorAll(".snav .nav")].map(text);
-  assert.deepEqual(nav, ["Models", "Mail", "Calendar", "Connections", "Skills", "Privacy", "General"]);
+  assert.deepEqual(nav, ["Models", "Mail", "Calendar", "Connections", "Skills", "Claude Desktop", "Privacy", "General"]);
   assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Models");
   assert.match(text(pane()), /qwen3:14bOllama on this computer/);
   assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "settings");

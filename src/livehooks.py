@@ -36,6 +36,9 @@ TOPICS: dict[str, str] = {
     "workflow_runs": "agents",
     "schedules": "agents",
     "connections": "connections",
+    # Claude Desktop's proposals show under Needs you on Home; its requests in Settings.
+    "claude_proposals": "agents",
+    "claude_requests": "claude",
 }
 
 _installed = False

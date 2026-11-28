@@ -124,8 +124,11 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=422, content={"error": {"kind": "bad-request", "message": "The request was not understood."}})
 
     from routes import api_router
+    from routes.claude_routes import mcp_router
 
     app.include_router(api_router)
+    # Claude Desktop's MCP endpoint: outside /api, behind its own key.
+    app.include_router(mcp_router)
     app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
 
     @app.get("/", include_in_schema=False)

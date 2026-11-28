@@ -17,6 +17,7 @@ import { clockTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { needsSection } from "./agents.js";
+import { proposalCard } from "./proposals.js";
 import { vaultHash } from "./vault.js";
 
 const LIVE = new Set(["working", "needs_you"]);
@@ -175,18 +176,25 @@ export function homeScreen() {
     }
     const working = data.working ?? [];
     const needs = data.needs ?? [];
+    const proposals = data.proposals ?? [];
     mount(inner,
       h("header", { class: "hm-head" },
         h("div", { class: "hm-head-text" },
           h("h1", { class: "title", id: "view-title", text: "Agents and workflows" }),
-          h("p", { class: "lede hm-sentence", text: headSentence(working.length, needs.length) })),
+          h("p", { class: "lede hm-sentence", text: headSentence(working.length, needs.length + proposals.length) })),
         h("a", { class: "btn", href: "#/agents/library" }, h("span", { text: "All agents and workflows" }), icon("chevron", { size: 14 }))),
       st.error ? errorLine(st.error) : null,
       h("div", { class: "hm-grid" },
         h("div", { class: "hm-main" },
-          needs.length ? needsSection(needs, {
+          needs.length || proposals.length ? needsSection(needs, {
             onDone: (runId) => { st.data.needs = st.data.needs.filter((n) => n.runId !== runId); paint(); },
             onError: () => refresh(),
+            // What Claude Desktop made or changed comes first: nothing of it runs until answered here.
+            first: proposals.map((p) => proposalCard(p, {
+              // The agents live topic brings the rest (a schedule switched on, the library).
+              onDone: (id) => { st.data.proposals = (st.data.proposals ?? []).filter((x) => x.id !== id); paint(); },
+              onError: () => refresh(),
+            })),
           }) : null,
           workingSection(working, data),
           finishedSection(data.finished ?? [])),
@@ -292,7 +300,8 @@ export function homeScreen() {
   }
 
   function scheduleRow(s) {
-    const note = s.lastStatus && s.lastStatus !== "Started" ? s.lastStatus : "";
+    const note = s.proposed ? "Proposed by Claude. It stays off until you turn it on under Needs you."
+      : s.lastStatus && s.lastStatus !== "Started" ? s.lastStatus : "";
     const body = h("button", { class: "hm-sbody", type: "button", "aria-label": `Edit ${s.name}`, "aria-haspopup": "dialog" },
       h("span", { class: "hm-sname", text: s.name }),
       h("span", { class: "hm-swhen", text: s.name === s.target.name ? whenText(s) : `${whenText(s)} · ${s.target.name}` }),

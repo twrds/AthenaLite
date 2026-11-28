@@ -116,6 +116,9 @@ def targets(db: Session) -> dict[str, list[dict[str, Any]]]:
 
 
 def build(db: Session, *, now: int | None = None) -> dict[str, Any]:
+    from src import proposals
+
     now = now or now_ms()
-    return {"needs": agents.needs(db), "working": working(db), "finished": finished(db, now=now), "schedule": scheduler.listing(db, now=now),
-            "targets": targets(db), "mail": agents.services(db).get("mail", False)}
+    # Claude Desktop's proposals wait under Needs you beside the runs' OKs.
+    return {"needs": agents.needs(db), "proposals": proposals.views(db), "working": working(db), "finished": finished(db, now=now),
+            "schedule": scheduler.listing(db, now=now), "targets": targets(db), "mail": agents.services(db).get("mail", False)}
