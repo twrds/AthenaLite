@@ -80,6 +80,8 @@ def pack_app(app: Path, out: Path, arch: str) -> Path:
 def sign(file: Path) -> str:
     """The updater signature of a file (the text of the .sig Tauri's signer writes)."""
     npx = shutil.which("npx") or "npx"
+    # The signer runs in desktop/ (where Tauri's CLI is), so it gets the whole path.
+    file = file.resolve()
     subprocess.run([npx, "--no-install", "tauri", "signer", "sign", str(file)], cwd=HERE, check=True)
     sig = file.with_name(file.name + ".sig")
     text = sig.read_text(encoding="utf-8").strip()
@@ -158,7 +160,7 @@ def main(argv: list[str]) -> int:
     if not os.environ.get("TAURI_SIGNING_PRIVATE_KEY"):
         print("No TAURI_SIGNING_PRIVATE_KEY: no update files (this build cannot update itself).")
         return 0
-    out = Path(argv[1])
+    out = Path(argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     found = collect(out)
     system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")

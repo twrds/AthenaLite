@@ -201,3 +201,25 @@ def test_without_the_key_a_build_makes_no_update_files(tmp_path, monkeypatch, ca
     assert module.main(["updater_files.py", str(tmp_path / "out")]) == 0
     assert not (tmp_path / "out").exists()
     assert "No TAURI_SIGNING_PRIVATE_KEY" in capsys.readouterr().out
+
+
+def test_the_frozen_backend_uses_utf8_mode_with_the_option_pyinstaller_documents() -> None:
+    spec = (ROOT / "desktop" / "athena-lite.spec").read_text(encoding="utf-8")
+    assert '[("X utf8", None, "OPTION")]' in spec, "the documented spelling; X utf8_mode=1 is ignored"
+    assert "utf8_mode=1\", None" not in spec
+
+
+def test_update_files_are_signed_by_their_whole_path(tmp_path, monkeypatch) -> None:
+    module = _updater_module()
+    seen: list[list[str]] = []
+
+    def fake_run(args, cwd, check):
+        seen.append(args)
+        Path(args[-1] + ".sig").write_text("sig\n", encoding="utf-8")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "file.bin").write_bytes(b"x")
+    assert module.sign(Path("out") / "file.bin") == "sig"
+    assert Path(seen[0][-1]).is_absolute(), "the signer runs in desktop/, so a relative path would miss the file"

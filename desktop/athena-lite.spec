@@ -143,7 +143,8 @@ exe = EXE(  # noqa: F821
     pyz,
     a.scripts,
     # UTF-8 everywhere, as on macOS and Linux: Windows would use its code page.
-    [("X utf8_mode=1", None, "OPTION")],
+    # The spelling PyInstaller documents ("X utf8"); "X utf8_mode=1" was ignored.
+    [("X utf8", None, "OPTION")],
     exclude_binaries=True,
     name="athena-lite-backend",
     debug=False,

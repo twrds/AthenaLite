@@ -230,6 +230,10 @@ def desktop_mode(binary: Path, scratch: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
+    # A Windows console has a code page: a failure message with any character still prints.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     if len(argv) != 1:
         print(__doc__)
         return 2
