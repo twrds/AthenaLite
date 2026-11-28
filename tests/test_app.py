@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import asyncio
 
-from core import netlog
+from core import config, netlog
 from core.middleware import CSP
 
 
 def test_health_and_headers(client) -> None:
     response = client.get("/api/health")
-    assert response.json() == {"ok": True, "version": "0.1.0"}
+    assert response.json() == {"ok": True, "version": config.VERSION}
     headers = response.headers
     assert headers["content-security-policy"] == CSP
     assert "connect-src 'self'" in CSP and "script-src 'self'" in CSP and "unsafe-eval" not in CSP

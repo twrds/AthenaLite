@@ -5,9 +5,11 @@ when its secrets exist, and one version for everything."""
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from core import config
@@ -173,6 +175,7 @@ def test_latest_json_links_each_system_to_its_signed_file(tmp_path) -> None:
     assert module.merge(tmp_path, "v0.2.1") is None, "no signed files, no latest.json"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need extra rights on Windows; the app is only packed on macOS")
 def test_update_file_names_match_the_installers_and_the_app_keeps_its_links(tmp_path, monkeypatch) -> None:
     import tarfile
 

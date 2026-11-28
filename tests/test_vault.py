@@ -16,7 +16,8 @@ from src import vault
 def put(root: Path, rel: str, text: str = "") -> Path:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    # The bytes given, on every system (write_text would add \r on Windows).
+    path.write_bytes(text.encode("utf-8"))
     return path
 
 

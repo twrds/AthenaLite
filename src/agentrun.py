@@ -380,7 +380,7 @@ def save_note(db: Session, config: dict[str, Any], task: str, text: str) -> dict
         f"ran: {when:%Y-%m-%d %H:%M}",
         "---",
     ])
-    path.write_text(f"{front}\n\n{text.strip()}\n", encoding="utf-8")
+    path.write_text(f"{front}\n\n{text.strip()}\n", encoding="utf-8", newline="")
     rel = path.relative_to(vault).as_posix()
     vaultservice.touch(rel)
     return {"path": str(path), "rel": rel, "name": path.name, "display": f"Vault/{rel}", "kind": "md"}

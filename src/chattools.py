@@ -491,7 +491,7 @@ async def read_file(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     path = resolve(ctx, args.get("path"))
     if not path.is_file():
         raise ToolError(f"{display(ctx, path)} does not exist.")
-    result = office.read_file(path)
+    result = office.read_file(path, hints=True)
     meta = result.get("meta") or {}
     extra = f", {plural(meta['pages'], 'page')}" if meta.get("pages") else f", {plural(len(meta['sheets']), 'sheet')}" if meta.get("sheets") else ""
     note = "\n[the file was longer and was cut]" if result.get("truncated") else ""
@@ -539,7 +539,7 @@ async def write_file(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     backup(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_text(str(args.get("content") or ""), encoding="utf-8")
+    tmp.write_text(str(args.get("content") or ""), encoding="utf-8", newline="")
     os.replace(tmp, path)
     return _write_step(ctx, path, existed, "")
 
@@ -552,13 +552,19 @@ async def edit_file(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     path = resolve(ctx, args.get("path"))
     if not path.is_file():
         raise ToolError(f"{display(ctx, path)} does not exist.")
-    text = path.read_text(encoding="utf-8")
+    # As it is on disk: Windows line endings stay Windows line endings, and \n stays \n.
+    with path.open(encoding="utf-8", newline="") as handle:
+        text = handle.read()
     find = str(args.get("find") or "")
+    replace = str(args.get("replace") or "")
+    if find and find not in text and "\r\n" in text and "\r\n".join(find.split("\n")) in text:
+        # The model reads text with \n line endings; this file has Windows ones.
+        find, replace = "\r\n".join(find.split("\n")), "\r\n".join(replace.replace("\r\n", "\n").split("\n"))
     if not find or find not in text:
         raise ToolError("The text to replace was not found. Read the file first and copy the exact text.")
     count = text.count(find) if args.get("all") else 1
     backup(path)
-    path.write_text(text.replace(find, str(args.get("replace") or ""), count if not args.get("all") else -1), encoding="utf-8")
+    path.write_text(text.replace(find, replace, count if not args.get("all") else -1), encoding="utf-8", newline="")
     return _write_step(ctx, path, True, f"{count} change{'s' if count != 1 else ''}.")
 
 

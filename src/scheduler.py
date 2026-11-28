@@ -464,7 +464,7 @@ def save_workflow_note(db: Session, s: Schedule, run: WorkflowRun) -> dict[str, 
     front = "\n".join(["---", f"workflow: {json.dumps(name, ensure_ascii=False)}",
                        f"request: {json.dumps((run.request or '').splitlines()[0][:200] if run.request else '', ensure_ascii=False)}",
                        f"ran: {when:%Y-%m-%d %H:%M}", "---"])
-    path.write_text(f"{front}\n\n{text}\n", encoding="utf-8")
+    path.write_text(f"{front}\n\n{text}\n", encoding="utf-8", newline="")
     rel = path.relative_to(vault).as_posix()
     vaultservice.touch(rel)
     note = {"path": str(path), "rel": rel, "name": path.name, "display": f"Vault/{rel}", "kind": "md"}

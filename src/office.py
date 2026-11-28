@@ -98,12 +98,13 @@ _KIND_LABEL = {"docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint"}
 # ─────────────────────────────── Reading ───────────────────────────────
 
 
-def read_file(path: Path, *, max_chars: int = 60000) -> dict:
+def read_file(path: Path, *, max_chars: int = 60000, hints: bool = False) -> dict:
     """A file as text: `{"kind", "text", "truncated", "meta"}`.
 
     `kind` is text, pdf, docx, xlsx, pptx or csv. When the text is longer
     than `max_chars` it is cut there, a line saying so is added, and
-    `truncated` is true.
+    `truncated` is true. With `hints` (text a model reads), a PDF also names
+    its pages with drawings, charts or images.
     """
     path = Path(path)
     if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars < 1:
@@ -114,7 +115,7 @@ def read_file(path: Path, *, max_chars: int = 60000) -> dict:
         raise BadRequest(LEGACY[suffix])
 
     if suffix == ".pdf":
-        kind, text, meta = "pdf", *_read_pdf(path, max_chars)
+        kind, text, meta = "pdf", *_read_pdf(path, max_chars, hints)
     elif suffix == ".docx":
         _check_zip(path, "docx")
         kind, text, meta = "docx", *_read_docx(path)
@@ -182,8 +183,10 @@ def _open_failed(path: Path, kind: str, exc: BaseException) -> BadRequest:
     return BadRequest(f"Could not open {path.name} as a {_KIND_LABEL.get(kind, kind)} file: {reason.rstrip('.')}.")
 
 
-def _read_pdf(path: Path, max_chars: int) -> tuple[str, dict]:
+def _read_pdf(path: Path, max_chars: int, hints: bool = False) -> tuple[str, dict]:
     from pypdf import PdfReader
+
+    from src import pageview
 
     try:
         reader = PdfReader(str(path), strict=False)
@@ -206,7 +209,10 @@ def _read_pdf(path: Path, max_chars: int) -> tuple[str, dict]:
     read = 0
     with_text = 0
     stopped = False
+    drawn: list[int] = []
     for index, page in enumerate(pages[:MAX_PAGES]):
+        if hints and index < pageview.SCAN_PAGES and pageview.drawn(page):
+            drawn.append(index + 1)
         if used > max_chars:
             stopped = True
             break
@@ -226,9 +232,6 @@ def _read_pdf(path: Path, max_chars: int) -> tuple[str, dict]:
         notes.append(f"Only the first {MAX_PAGES} of {len(pages)} pages were read.")
     if pages and not with_text:
         notes.append("This PDF has no text layer (most likely a scan), so there is no text to read. Look at its pages with look_at.")
-    from src import pageview
-
-    drawn = pageview.drawn_pages(path)
     if drawn and with_text:
         # A drawing, chart or timeline has no text to read: the model is told where to look.
         meta["drawn_pages"] = drawn
@@ -524,6 +527,8 @@ def _read_csv(path: Path, delimiter: str) -> tuple[str, dict]:
 
 def _read_text(path: Path) -> tuple[str, dict]:
     text, encoding = _decode(path.read_bytes(), path.name)
+    # Windows (\r\n) and old Mac (\r) line endings read as \n, as on every other system.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     return text, {"encoding": encoding, "lines": text.count("\n") + (1 if text and not text.endswith("\n") else 0)}
 
 

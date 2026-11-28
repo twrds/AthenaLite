@@ -521,3 +521,19 @@ def test_an_answer_cut_off_at_a_length_limit_says_so(db, vault) -> None:
     assert [e["text"] for e in events if e["type"] == "notice"] == [note]
     assert chat.transcript(db, session.id)[1]["notices"] == [note]
     assert chat.transcript(db, session.id)[1]["text"] == "VM670 is released in Oct"
+
+
+def test_files_keep_their_own_line_endings_when_edited_on_any_system(db, vault) -> None:
+    (vault / "Notes" / "windows.md").write_bytes(b"# List\r\nmilk\r\neggs\r\n")
+    (vault / "Notes" / "plain.md").write_bytes(b"# List\nmilk\neggs\n")
+    session = chat.create_session(db)
+    fake = FakeModel([
+        [("call", "edit_file", {"path": "Notes/windows.md", "find": "milk\neggs", "replace": "milk\nbread\neggs"})],
+        [("call", "edit_file", {"path": "Notes/plain.md", "find": "milk\neggs", "replace": "milk\nbread\neggs"})],
+        [("call", "write_file", {"path": "Notes/new.md", "content": "# New\nline\n"})],
+        [("text", "Done.")],
+    ])
+    run(session.id, "Add bread", fake)
+    assert (vault / "Notes" / "windows.md").read_bytes() == b"# List\r\nmilk\r\nbread\r\neggs\r\n", "a Windows file stays Windows"
+    assert (vault / "Notes" / "plain.md").read_bytes() == b"# List\nmilk\nbread\neggs\n", "and \\n stays \\n, on Windows too"
+    assert (vault / "Notes" / "new.md").read_bytes() == b"# New\nline\n"

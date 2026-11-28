@@ -71,16 +71,52 @@ def picture_parts(request: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def test_reading_a_pdf_names_the_pages_with_drawings(vault) -> None:
-    read = office.read_file(vault / "plan.pdf")
+    read = office.read_file(vault / "plan.pdf", hints=True)
     assert read["meta"]["drawn_pages"] == [2]
+    plain = office.read_file(vault / "plan.pdf")
+    assert "drawn_pages" not in plain["meta"] and "look_at" not in plain["text"], "the search index does not need it"
     assert "Pages with drawings, charts or images: 2. Their text does not show what is drawn; look at a page with look_at" in read["text"]
     assert "Release timeline VM670 VM640" in read["text"]
+
+
+def test_a_chart_in_a_form_counts_text_does_not(tmp_path) -> None:
+    from pypdf import PdfReader
+
+    path = make_pdf(tmp_path / "p.pdf")
+    pages = PdfReader(str(path)).pages
+    assert [pageview.drawn(p) for p in pages] == [False, True]
+    assert pageview._paints(b"BT (S s f F B b) Tj ET <0F3B> Tj /F1 12 Tf") == 0, "letters in text and names are not shapes"
+    assert pageview._paints(b"0 0 10 10 re f 1 1 m 2 2 l S 3 3 4 4 re B*") == 3
+
+
+def test_pdfium_is_used_by_one_thread_at_a_time(vault) -> None:
+    import threading
+
+    order: list[str] = []
+    real = pageview._render_pdf
+
+    def slow(path, pages):
+        order.append("in")
+        result = real(path, pages)
+        order.append("out")
+        return result
+
+    pageview._render_pdf = slow
+    try:
+        threads = [threading.Thread(target=pageview.render, args=(vault / "plan.pdf", "2")) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        pageview._render_pdf = real
+    assert order == ["in", "out"] * 4, "never two renders at once"
 
 
 def test_a_scan_says_to_look_at_its_pages(tmp_path) -> None:
     path = tmp_path / "scan.pdf"
     Image.new("RGB", (800, 1000), (250, 250, 250)).save(path, "PDF")
-    read = office.read_file(path)
+    read = office.read_file(path, hints=True)
     assert "no text layer" in read["text"] and "Look at its pages with look_at." in read["text"]
     assert pageview.drawn_pages(path) == [1]
 

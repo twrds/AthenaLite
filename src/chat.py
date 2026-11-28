@@ -342,7 +342,7 @@ def _with_attachments(text: str, meta: dict[str, Any]) -> str:
             parts.append(f"{header}\n(An image. To see it, use look_at with the path {path}.)")
             continue
         try:
-            body = office.read_file(path, max_chars=min(ATTACHMENT_LIMIT, budget))["text"]
+            body = office.read_file(path, max_chars=min(ATTACHMENT_LIMIT, budget), hints=True)["text"]
         except AthenaError as exc:
             body = f"(could not read it: {exc.message})"
         budget -= len(body)

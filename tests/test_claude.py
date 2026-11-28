@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from core import config
 from core.database import (
     Agent,
     AgentRun,
@@ -588,7 +589,7 @@ def test_the_extension_is_a_valid_mcpb(client, key) -> None:
     assert sorted(bundle.namelist()) == ["icon.png", "manifest.json", "server/relay.js"]
     manifest = json.loads(bundle.read("manifest.json"))
     assert manifest["manifest_version"] == claudeext.MANIFEST_VERSION
-    assert manifest["name"] == "athena-lite" and manifest["display_name"] == "Athena Lite" and manifest["version"] == "0.1.0"
+    assert manifest["name"] == "athena-lite" and manifest["display_name"] == "Athena Lite" and manifest["version"] == config.VERSION
     assert manifest["description"] and manifest["author"]["name"] == "Athena Lite contributors" and manifest["license"] == "Apache-2.0"
     server = manifest["server"]
     assert server["type"] == "node" and server["entry_point"] == "server/relay.js"

@@ -598,3 +598,10 @@ def test_editing_such_a_workbook_writes_a_copy_and_keeps_the_original(tmp_path: 
                                         "so the changes are in a copy, Orders (edited).xlsx, and the original is unchanged.")
     second = office.edit_xlsx(path, cells={"B1": "Sum"})
     assert second["path"] == str(tmp_path / "Orders (edited 2).xlsx")
+
+
+def test_windows_and_old_mac_line_endings_read_as_newlines(tmp_path: Path) -> None:
+    (tmp_path / "crlf.md").write_bytes(b"# Hello\r\n\r\nSome notes.\r\n")
+    (tmp_path / "cr.txt").write_bytes(b"one\rtwo\r")
+    assert office.read_file(tmp_path / "crlf.md")["text"] == "# Hello\n\nSome notes.\n"
+    assert office.read_file(tmp_path / "cr.txt")["text"] == "one\ntwo\n"

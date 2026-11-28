@@ -847,7 +847,7 @@ class _Walk:
                            f"ran: {dt.datetime.now():%Y-%m-%d %H:%M}", "---"])
         # Text from several rounds (around tool calls) leaves runs of blank lines.
         body = re.sub(r"\n{3,}", "\n\n", text.strip())
-        path.write_text(f"{front}\n\n{body}\n", encoding="utf-8")
+        path.write_text(f"{front}\n\n{body}\n", encoding="utf-8", newline="")
         rel = path.relative_to(self.vault).as_posix()
         vaultservice.touch(rel)
         return {"path": str(path), "rel": rel, "name": path.name, "display": f"Vault/{rel}", "kind": "md"}

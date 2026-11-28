@@ -2,10 +2,13 @@
 
 A PDF's text says nothing about a drawing, a chart or a timeline: a bar that
 ends under OCT is a shape on a grid. `render` turns pages into pictures the
-model looks at (chattools `look_at`), and `drawn_pages` names the pages that
+model looks at (chattools `look_at`), and `drawn` tells, page by page, which
 have drawings, charts or images, so the text a model reads says where to look.
 
-PDF pages are drawn with PDFium (pypdfium2, Apache-2.0 or BSD-3-Clause).
+`drawn` reads the page with pypdf, which is already reading its text: images,
+and how many shapes the page paints. It is plain Python, safe in any thread.
+PDF pages are drawn with PDFium (pypdfium2, Apache-2.0 or BSD-3-Clause), which
+must never run in two threads at once, so every use of it holds `_PDFIUM`.
 Pictures are JPEG, at most `MAX_SIDE` pixels on the long side: sharp enough
 to read small labels, small enough to send several in one message.
 """
@@ -16,6 +19,7 @@ import base64
 import io
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +38,15 @@ SCAN_PAGES = 200
 DRAWN_PATHS = 25
 #: Image files above this are refused before they are opened.
 MAX_IMAGE_BYTES = 40_000_000
+#: Bytes of drawing commands `drawn` reads on one page, and in each form on it.
+SCAN_BYTES = 4_000_000
+
+#: PDFium is not thread-safe: one call into it at a time, from any thread.
+_PDFIUM = threading.Lock()
+#: Text in a content stream: literal strings, and hex strings (not << dictionaries >>).
+_STRINGS = re.compile(rb"\((?:\\.|[^\\)])*\)|<(?!<)[0-9A-Fa-f\s]*>")
+#: The operators that paint a path: fill, stroke, both.
+_PAINT = re.compile(rb"(?<!\S)(?:f\*?|F|S|s|B\*?|b\*?)(?!\S)")
 
 
 def can_look(path: Path) -> bool:
@@ -80,6 +93,38 @@ def _jpeg(image: Any) -> dict[str, Any]:
             "width": image.width, "height": image.height}
 
 
+def _paints(data: bytes) -> int:
+    return len(_PAINT.findall(_STRINGS.sub(b"()", data[:SCAN_BYTES])))
+
+
+def drawn(page: Any, threshold: int = DRAWN_PATHS) -> bool:
+    """A pypdf page with images, or with enough painted shapes to be a drawing or chart."""
+    try:
+        resources = page.get("/Resources")
+        resources = resources.get_object() if resources is not None else {}
+        xobjects = resources.get("/XObject") if hasattr(resources, "get") else None
+        xobjects = xobjects.get_object() if xobjects is not None else {}
+        paints = 0
+        for ref in xobjects.values():
+            obj = ref.get_object()
+            subtype = obj.get("/Subtype")
+            if subtype == "/Image":
+                return True
+            if subtype == "/Form":
+                # A chart pasted from Office is often a form: its shapes count too.
+                paints += _paints(obj.get_data())
+        contents = page.get_contents()
+        if contents is not None:
+            data = contents.get_data()
+            if re.search(rb"(?<!\S)BI(?!\S)", data[:SCAN_BYTES]):
+                return True
+            paints += _paints(data)
+        return paints >= threshold
+    except Exception:  # noqa: BLE001  a hint is never worth failing a read
+        log.debug("could not tell whether a page is drawn", exc_info=True)
+        return False
+
+
 def _open_pdf(path: Path) -> Any:
     import pypdfium2 as pdfium
 
@@ -110,6 +155,11 @@ def render(path: Path, pages: Any = None) -> tuple[list[dict[str, Any]], int]:
         return [{**picture, "label": path.name}], 1
     if suffix != ".pdf":
         raise BadRequest("look_at shows PDF pages and images (PNG, JPEG, WebP, GIF, BMP, TIFF).")
+    with _PDFIUM:
+        return _render_pdf(path, pages)
+
+
+def _render_pdf(path: Path, pages: Any) -> tuple[list[dict[str, Any]], int]:
     doc = _open_pdf(path)
     try:
         count = len(doc)
@@ -130,35 +180,15 @@ def render(path: Path, pages: Any = None) -> tuple[list[dict[str, Any]], int]:
 
 def drawn_pages(path: Path, limit: int = SCAN_PAGES) -> list[int]:
     """Pages (from 1) with images, or with enough shapes to be a drawing or chart."""
+    from pypdf import PdfReader
+
     try:
-        import pypdfium2 as pdfium
-        import pypdfium2.raw as raw
-    except ImportError:
-        return []
-    try:
-        doc = pdfium.PdfDocument(str(path))
+        reader = PdfReader(str(path), strict=False)
+        if reader.is_encrypted and not reader.decrypt(""):
+            return []
+        return [n + 1 for n, page in enumerate(reader.pages[:limit]) if drawn(page)]
     except Exception:  # noqa: BLE001  the text reader reports a broken PDF itself
         return []
-    found = []
-    try:
-        for index in range(min(len(doc), limit)):
-            page = doc[index]
-            try:
-                images = paths = 0
-                for obj in page.get_objects(max_depth=2):
-                    if obj.type == raw.FPDF_PAGEOBJ_IMAGE:
-                        images += 1
-                    elif obj.type == raw.FPDF_PAGEOBJ_PATH:
-                        paths += 1
-                if images or paths >= DRAWN_PATHS:
-                    found.append(index + 1)
-            finally:
-                page.close()
-    except Exception:  # noqa: BLE001  a hint is never worth failing a read
-        log.debug("drawn pages not found in %s", path, exc_info=True)
-    finally:
-        doc.close()
-    return found
 
 
 def page_list(numbers: list[int], limit: int = 30) -> str:

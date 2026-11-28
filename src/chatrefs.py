@@ -160,7 +160,7 @@ def context(references: list[dict[str, Any]] | None, vault: Path | None) -> str:
                 parts.append(f"{header}\n(That file no longer exists.)")
                 continue
             try:
-                body = office.read_file(path, max_chars=min(REFERENCE_LIMIT, budget))["text"]
+                body = office.read_file(path, max_chars=min(REFERENCE_LIMIT, budget), hints=True)["text"]
             except AthenaError as exc:
                 body = f"(could not read it: {exc.message})"
         else:

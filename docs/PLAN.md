@@ -386,8 +386,10 @@ Each stage ends with its tests passing on all three platforms.
    be read in that turn. The "Learn this skill" card under a message hides once the answer uses these tools (steps
    carry their tool's name). **Looking at pages** (`src/pageview.py`): `look_at` shows the model up to 4 PDF pages,
    or an image file, as JPEG pictures at most 1,600 px on the long side, drawn with PDFium (pypdfium2, shipped).
-   Reading a PDF names the pages with drawings, charts or images (image objects, or 25 or more shapes), and a scan
-   says to look at its pages. Pictures go to the model in each server's own form (after the tool results as one user
+   Reading a PDF for the model names the pages with drawings, charts or images (images, or 25 or more painted
+   shapes, counted by pypdf while it reads the text; the search index skips this), and a scan says to look at its
+   pages. PDFium is used only to draw pages, one thread at a time (it is not thread-safe: calling it from the
+   indexer and a request at once crashed the Linux test run). Pictures go to the model in each server's own form (after the tool results as one user
    message for OpenAI-style servers, inside the tool result for Anthropic, in the images field for Ollama); only the
    newest pictures are sent again, and pictures are never saved. A model that refuses a picture gets the turn again
    without it, the chat says it can't see images, and it is not offered `look_at` again (preference `noVision`).
