@@ -1,0 +1,231 @@
+# Release: builds the installers and attaches them to a draft GitHub release.
+#
+# Runs only when a version tag is pushed, and the tag must match core/config.py:
+#
+#     git tag v0.1.0 && git push origin v0.1.0
+#
+# Each system builds on its own runner, with the same commands as a local
+# build (desktop/build.sh, desktop/smoke_backend.py). Nothing is published:
+# the release stays a draft until someone looks at it and presses Publish.
+#
+# The installers are unsigned. Signing steps are below, marked OPTIONAL, and
+# run only when their secrets exist:
+#   macOS:   APPLE_CERTIFICATE_P12 (base64 of a Developer ID .p12),
+#            APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID,
+#            APPLE_APP_PASSWORD, APPLE_TEAM_ID
+#   Windows: WINDOWS_CERTIFICATE_PFX (base64 of a code signing .pfx),
+#            WINDOWS_CERTIFICATE_PASSWORD
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: The tag matches the version
+        shell: bash
+        run: |
+          VERSION="$(python -c 'from core import config; print(config.VERSION)')"
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match core/config.py ($VERSION)."
+            exit 1
+          fi
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Backend tests
+        run: python -m pytest -q
+        env:
+          ATHENA_LITE_FORBIDDEN: ${{ secrets.ATHENA_LITE_FORBIDDEN }}
+      - name: Network guard self-test
+        run: python -m core.egress
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Browser tests
+        run: |
+          npm ci
+          node tests/run-browser-tests.mjs
+
+  build:
+    name: build (${{ matrix.name }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-15  # Apple silicon
+            backend: desktop/dist/athena-lite-backend/athena-lite-backend
+            tauri_args: ""
+          - name: windows
+            os: windows-latest
+            backend: desktop/dist/athena-lite-backend/athena-lite-backend.exe
+            tauri_args: "--bundles nsis,msi"
+          - name: linux
+            os: ubuntu-22.04  # the oldest supported Ubuntu: the widest reach
+            backend: desktop/dist/athena-lite-backend/athena-lite-backend
+            tauri_args: "--bundles deb,rpm,appimage"
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHON: python
+      TAURI_ARGS: ${{ matrix.tauri_args }}
+      ATHENA_LITE_TARGET_ARCH: ${{ matrix.name == 'macos' && 'arm64' || '' }}
+      # Presence checks for the optional signing steps (secrets cannot be used in `if`).
+      HAVE_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
+      HAVE_WINDOWS_SIGNING: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System packages (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev \
+            libxdo-dev libayatana-appindicator3-dev patchelf file
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+      - name: Build the backend
+        run: bash desktop/build.sh backend
+      - name: Smoke-test the backend
+        run: python desktop/smoke_backend.py "${{ matrix.backend }}"
+      - name: Build the app and installers
+        run: bash desktop/build.sh app
+
+      # ── OPTIONAL: macOS signing and notarization (only with the Apple secrets) ──
+      - name: "Optional: sign and notarize (macOS)"
+        if: matrix.name == 'macos' && env.HAVE_APPLE_SIGNING == 'true'
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEYCHAIN=build.keychain
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > certificate.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import certificate.p12 -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          rm certificate.p12
+          APP="desktop/src-tauri/target/release/bundle/macos/Athena Lite.app"
+          ENTITLEMENTS=desktop/src-tauri/entitlements.plist
+          # Inside out: every library and program in the backend, then the app.
+          find "$APP/Contents/Resources" -type f \( -name '*.so' -o -name '*.dylib' \) \
+            -exec codesign --force --options runtime --timestamp --sign "$IDENTITY" {} +
+          find "$APP/Contents/Resources" -type f -perm +111 ! -name '*.so' ! -name '*.dylib' -print0 |
+            while IFS= read -r -d '' file; do
+              if file "$file" | grep -q Mach-O; then
+                codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$file"
+              fi
+            done
+          codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$APP"
+          codesign --verify --deep --strict "$APP"
+          # A new disk image around the signed app, then notarize and staple it.
+          DMG="$(ls desktop/dist/*.dmg)"
+          rm -f "$DMG"
+          mkdir dmg-root && cp -R "$APP" dmg-root/ && ln -s /Applications dmg-root/Applications
+          hdiutil create -quiet -volname "Athena Lite" -srcfolder dmg-root -fs HFS+ -format UDZO -ov "$DMG"
+          codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+          xcrun notarytool submit "$DMG" --wait --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID"
+          xcrun stapler staple "$DMG"
+
+      # ── OPTIONAL: Windows signing (only with the certificate secret) ──
+      - name: "Optional: sign the installers (Windows)"
+        if: matrix.name == 'windows' && env.HAVE_WINDOWS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("certificate.pfx", [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          $files = Get-ChildItem desktop/src-tauri/target/release/bundle -Recurse -Include *.exe, *.msi
+          foreach ($f in $files) {
+            & $signtool.FullName sign /f certificate.pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 $f.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          Remove-Item certificate.pfx
+
+      - name: Collect the installers
+        run: |
+          mkdir -p out
+          find desktop/dist desktop/src-tauri/target -maxdepth 6 -type f \
+            \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.msi' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
+            -print0 |
+            while IFS= read -r -d '' file; do
+              name="$(basename "$file")"
+              name="${name// /-}"
+              case "$name" in athena-lite[_-]*) name="Athena-Lite${name#athena-lite}" ;; esac
+              cp "$file" "out/$name"
+            done
+          ls -la out
+          test -n "$(ls out)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: Athena Lite ${{ github.ref_name }}
+          files: artifacts/*

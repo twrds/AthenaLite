@@ -14,6 +14,12 @@ other way, the page says to start it again.
 
 There is no update when files here were changed by hand, when this copy has
 commits GitHub does not, or when it was not installed with Git.
+
+The desktop app (the packaged backend, see src/desktop.py) has no Git clone.
+It asks GitHub for the latest release of `RELEASES` instead, with the same
+guard, log and daily switch, and when a newer version is out the page offers
+"Download the new version", which opens the release page. Nothing installs
+itself.
 """
 
 from __future__ import annotations
@@ -35,7 +41,7 @@ from typing import Any
 
 import httpx
 
-from core import netlog
+from core import config, netlog
 from core.database import SessionLocal, get_pref
 from core.exceptions import AthenaError, BadRequest
 
@@ -48,6 +54,10 @@ RESTART = 75
 RESTART_PACKAGES = 76
 
 API = "https://api.github.com"
+#: Where the installers are published.
+RELEASES = "twrds/AthenaLite"
+#: A release tag: v1.2.3, maybe with a suffix (v1.2.3-beta.1).
+TAG = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})([-+][0-9A-Za-z.-]{1,40})?$")
 DAY_SECONDS = 24 * 3600
 FIRST_CHECK_SECONDS = 15
 GIT_TIMEOUT = 120
@@ -57,7 +67,7 @@ MAX_ANSWER = 12_000_000
 
 _lock = threading.Lock()
 _state: dict[str, Any] = {"status": "unknown", "behind": 0, "commits": [], "checkedAt": None, "error": None,
-                          "busy": None, "message": None}
+                          "busy": None, "message": None, "release": None}
 _exit: dict[str, Any] = {"code": 0, "stop": None}
 
 
@@ -135,6 +145,22 @@ def under_launcher() -> bool:
     return os.environ.get("ATHENA_LITE_LAUNCHER", "") == "1"
 
 
+def packaged() -> bool:
+    """The desktop app: updates come as a new download, not through Git."""
+    from src import desktop
+
+    return desktop.packaged()
+
+
+def version_key(text: str) -> tuple[int, int, int, int] | None:
+    """(major, minor, patch, 1 for a release or 0 for a pre-release), or None."""
+    match = TAG.fullmatch(text or "")
+    if not match:
+        return None
+    suffix = match.group(4) or ""
+    return int(match.group(1)), int(match.group(2)), int(match.group(3)), 0 if suffix.startswith("-") else 1
+
+
 # ─────────────────────────────── The check ───────────────────────────────
 
 
@@ -153,6 +179,8 @@ async def check(*, root: Path | None = None, transport: httpx.AsyncBaseTransport
     """Ask GitHub how its branch compares with this copy. Keeps and returns the result."""
     from src.reader import request
 
+    if packaged():
+        return await check_release(transport=transport, publish=publish)
     here = await asyncio.to_thread(local, root)
     if not here.get("git") or not here.get("repo") or not here.get("branch"):
         return _set(status="unknown", behind=0, commits=[], error=blocked(here), checkedAt=_now(), publish=publish)
@@ -187,6 +215,40 @@ async def check(*, root: Path | None = None, transport: httpx.AsyncBaseTransport
                 checkedAt=_now(), publish=publish)
 
 
+async def check_release(*, transport: httpx.AsyncBaseTransport | None = None, publish: bool = True) -> dict[str, Any]:
+    """The desktop app: is GitHub's latest release newer than this version?"""
+    from src.reader import request
+
+    url = f"{API}/repos/{RELEASES}/releases/latest"
+    try:
+        with netlog.purpose("update"):
+            async with httpx.AsyncClient(transport=transport, trust_env=False, timeout=20) as client:
+                fetched = await request(client, "GET", url, _guard(), headers={
+                    "Accept": "application/vnd.github+json", "User-Agent": "athena-lite"}, label="GitHub",
+                    max_bytes=MAX_ANSWER)
+    except AthenaError as exc:
+        return _set(error=exc.message, checkedAt=_now(), publish=publish)
+    if fetched.status == 404:
+        return _set(status="unknown", release=None, checkedAt=_now(), publish=publish,
+                    error="There is no release on GitHub yet.")
+    if fetched.status != 200:
+        return _set(error=f"GitHub answered {fetched.status}.", checkedAt=_now(), publish=publish)
+    try:
+        data = json.loads(fetched.body)
+        tag = str(data.get("tag_name") or "")
+    except (ValueError, AttributeError):
+        return _set(error="GitHub's answer could not be read.", checkedAt=_now(), publish=publish)
+    latest, here = version_key(tag), version_key(config.VERSION)
+    if latest is None or here is None:
+        return _set(error="GitHub's latest release has no version number.", checkedAt=_now(), publish=publish)
+    status = "available" if latest > here else "current" if latest == here else "ahead"
+    release = None
+    if status == "available":
+        # The link is made here, never taken from the answer.
+        release = {"version": tag.lstrip("v"), "url": f"https://github.com/{RELEASES}/releases/tag/{tag}"}
+    return _set(status=status, behind=0, commits=[], release=release, error=None, checkedAt=_now(), publish=publish)
+
+
 def _now() -> int:
     return int(time.time() * 1000)
 
@@ -209,9 +271,11 @@ def snapshot() -> dict[str, Any]:
 
 def view(root: Path | None = None) -> dict[str, Any]:
     """Everything the Settings page shows."""
+    if packaged():
+        return {**snapshot(), "local": {"git": False}, "packaged": True, "blocked": None, "launcher": False}
     here = local(root)
     return {**snapshot(), "local": {k: here.get(k) for k in ("git", "short", "branch", "dateMs", "repo")},
-            "blocked": blocked(here), "launcher": under_launcher()}
+            "packaged": False, "blocked": blocked(here), "launcher": under_launcher()}
 
 
 def summary() -> dict[str, Any]:
@@ -227,6 +291,8 @@ async def apply(*, root: Path | None = None) -> dict[str, Any]:
     """Pull the new commits and restart. Refuses rather than overwrite anything."""
     from src.egressproxy import EgressProxy
 
+    if packaged():
+        raise BadRequest("The desktop app updates by downloading the new version.")
     here = await asyncio.to_thread(local, root)
     reason = blocked(here)
     if reason:

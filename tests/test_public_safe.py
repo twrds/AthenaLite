@@ -26,6 +26,8 @@ BINARY = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".icns", ".webp", ".woff", ".
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 SAFE_EMAIL_DOMAINS = re.compile(r"(^|\.)(example|test|invalid|localhost)$|^example\.(com|org|net)$|^users\.noreply\.github\.com$")
+#: Retina image names (icon_32x32@2x.png) look like addresses and are not.
+IMAGE_SCALE = re.compile(r"^\dx\.(png|jpe?g|webp)$")
 SECRETS = [
     re.compile(r"sk-[A-Za-z0-9_-]{24,}"),
     re.compile(r"sk-ant-[A-Za-z0-9_-]{16,}"),
@@ -100,7 +102,7 @@ def test_no_real_email_addresses() -> None:
     for path in published_files():
         for match in EMAIL.finditer(_text(path)):
             domain = match.group(1).lower()
-            if not SAFE_EMAIL_DOMAINS.search(domain):
+            if not SAFE_EMAIL_DOMAINS.search(domain) and not IMAGE_SCALE.match(domain):
                 hits.append(f"{path.relative_to(ROOT)}: {match.group(0)}")
     assert not hits, hits
 

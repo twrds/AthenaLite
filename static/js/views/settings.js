@@ -870,7 +870,8 @@ function generalSection() {
 
 /** What is running, whether GitHub has newer code, and the Update button.
  *  After an update through the launcher the app restarts; the page waits
- *  for it to answer with the new commit, then reloads. */
+ *  for it to answer with the new commit, then reloads. The desktop app
+ *  (`packaged`) checks GitHub's releases instead and links to the new one. */
 function updateGroup() {
   const wrap = h("div", { class: "group" });
   let data = null;
@@ -889,6 +890,7 @@ function updateGroup() {
     if (!data) return "Loading...";
     if (data.busy === "restarting") return "Restarting with the new version...";
     if (data.busy === "updating") return "Updating...";
+    if (data.status === "available" && data.packaged) return `Version ${data.release?.version ?? ""} is available.`;
     if (data.status === "available") return data.behind === 1 ? "1 update available." : `${data.behind} updates available.`;
     if (data.status === "current") return data.checkedAt ? `Up to date. Checked ${dayLabel(data.checkedAt).toLowerCase()} at ${clockTime(data.checkedAt)}.` : "Up to date.";
     if (data.status === "ahead") return "This copy is newer than GitHub.";
@@ -966,7 +968,10 @@ function updateGroup() {
               commits.slice(0, 5).map((c) => h("li", { text: c.title })),
               commits.length > 5 || data.behind > 5 ? h("li", { class: "faint", text: `and ${data.behind - 5} more` }) : null) : null),
           h("span", { class: "sp" }),
-          available || data?.busy ? h("button", {
+          available && data.packaged && data.release?.url ? h("a", {
+            class: "btn sm primary update-download", href: data.release.url, target: "_blank", rel: "noopener noreferrer",
+            text: "Download the new version",
+          }) : available || data?.busy ? h("button", {
             class: "btn sm primary", type: "button", text: busy ? "Updating..." : "Update",
             disabled: busy || Boolean(data?.blocked) || null, title: data?.blocked || null, onclick: update,
           }) : null),

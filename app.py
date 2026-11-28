@@ -4,7 +4,9 @@
     python app.py --no-open    start without opening a browser
     python app.py --port 7301  use another port
 
-The server only listens on 127.0.0.1.
+The server only listens on 127.0.0.1. One copy runs per data folder: a second
+start opens the first one instead. The desktop app starts it with
+`ATHENA_LITE_DESKTOP=1` (see src/desktop.py).
 """
 
 from __future__ import annotations
@@ -163,11 +165,13 @@ def _open_when_ready(url: str, port: int) -> None:
 SHUTDOWN_GRACE = 3
 
 
-def server_config(port: int) -> Any:
+def server_config(port: int, *, own_log: bool = False) -> Any:
+    """`own_log`: uvicorn's messages go to the app's log (desktop mode) instead of the terminal."""
     import uvicorn
 
+    extra: dict[str, Any] = {"log_config": None} if own_log else {}
     return uvicorn.Config(create_app(), host=config.HOST, port=port, log_level="warning", reload=False,
-                          timeout_graceful_shutdown=SHUTDOWN_GRACE)
+                          timeout_graceful_shutdown=SHUTDOWN_GRACE, **extra)
 
 
 def main() -> None:
@@ -181,12 +185,39 @@ def main() -> None:
 
     import uvicorn
 
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    from src import desktop
+
+    on_desktop = desktop.enabled()
+    data_dir = config.settings.data_dir
+    if on_desktop:
+        desktop.log_to_file(data_dir)
+    else:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+    lock = desktop.claim(data_dir)
+    if lock is None:
+        # Another Athena Lite has this data folder: use that one.
+        other = desktop.running_port(data_dir) or config.settings.port
+        if on_desktop:
+            desktop.say(desktop.running_line(other))
+        else:
+            print(f"Athena Lite is already running on http://{config.HOST}:{other}")
+            if not args.no_open:
+                webbrowser.open(f"http://{config.HOST}:{other}")
+        return
+    sockets = None
+    if on_desktop:
+        # The usual port when it is free, else any free one.
+        sock = desktop.listen(config.settings.port)
+        sockets = [sock]
+        os.environ["ATHENA_LITE_PORT"] = str(sock.getsockname()[1])
+        config.reload()
     port = config.settings.port
     url = f"http://{config.HOST}:{port}"
-    print(f"Athena Lite {config.VERSION} on {url}")
-    print(f"Data: {config.settings.data_dir}")
-    if not args.no_open:
+    # On the desktop, stdout carries only the ready line.
+    say = log.info if on_desktop else print
+    say(f"Athena Lite {config.VERSION} on {url}")
+    say(f"Data: {data_dir}")
+    if not on_desktop and not args.no_open:
         _open_when_ready(url, port)
     from src import live, updates
 
@@ -198,14 +229,27 @@ def main() -> None:
             live.close_all()
             super().handle_exit(sig, frame)
 
-    server = Server(server_config(port))
+        async def startup(self, sockets: Any = None) -> None:
+            await super().startup(sockets=sockets)
+            if not self.should_exit:
+                lock.announce(port)
+                if on_desktop:
+                    desktop.say(desktop.ready_line(port))
+
+    server = Server(server_config(port, own_log=on_desktop))
 
     def stop() -> None:
         live.close_all()
         server.should_exit = True
 
     updates.on_exit(stop)
-    server.run()
+    if on_desktop:
+        # The window closed, or the desktop app is gone.
+        desktop.watch_stdin(stop)
+    try:
+        server.run(sockets=sockets)
+    finally:
+        lock.release()
     # 75 or 76 after an update: the launcher starts the app again.
     sys.exit(updates.exit_code())
 

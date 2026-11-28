@@ -94,6 +94,19 @@ is under the GPL or AGPL.
 | tree-sitter-verilog | MIT | used by graphifyy |
 | tree-sitter-zig | MIT | used by graphifyy |
 
+## Desktop app (installed with the app)
+
+| Component | Licence | Notes |
+|---|---|---|
+| Tauri (tauri, tauri-build, tauri-runtime-wry, wry, tao) | MIT or Apache-2.0 | the desktop window around the app (`desktop/src-tauri`) |
+| tauri-plugin-single-instance | MIT or Apache-2.0 | a second start brings the open window forward |
+| tauri-plugin-dialog, tauri-plugin-fs, rfd | MIT or Apache-2.0 | the error message when the app cannot start |
+| serde_json, libc | MIT or Apache-2.0 | reading the backend's ready line; stopping it on macOS and Linux |
+| Other Rust crates the above use | MIT, Apache-2.0, BSD-3-Clause, Zlib, Unicode-3.0, Unlicense, 0BSD, CC0-1.0 or MPL-2.0 | the full list is `desktop/src-tauri/Cargo.lock`. The MPL-2.0 ones (cssparser, cssparser-macros, selectors, dtoa-short, option-ext) are used unmodified |
+| PyInstaller bootloader | GPL-2.0 with the bootloader exception | starts the packaged backend. The exception allows shipping it with programs under any licence; PyInstaller itself is a build tool and is not shipped |
+| Python | PSF-2.0 | the interpreter inside the packaged backend |
+| WebView2 (Windows), WebKit (macOS), WebKitGTK (Linux) | the system's own | the window's web view comes with the system and is not shipped |
+
 ## Development only (not shipped)
 
 | Package | Licence |
@@ -101,7 +114,10 @@ is under the GPL or AGPL.
 | pytest | MIT |
 | ruff | MIT |
 | jsdom | MIT |
+| PyInstaller | GPL-2.0 with the bootloader exception (build tool) |
+| @tauri-apps/cli | MIT or Apache-2.0 |
 
 ## Artwork
 
-The Athena Lite mark and app icons are part of this project and covered by its licence.
+The Athena Lite mark (`static/img/mark.svg`) and the app icons made from it are part of this
+project and covered by its licence.

@@ -57,7 +57,8 @@ def repos(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def clean_state(env, monkeypatch):
     monkeypatch.delenv("ATHENA_LITE_LAUNCHER", raising=False)
-    updates._state.update(status="unknown", behind=0, commits=[], checkedAt=None, error=None, busy=None, message=None)
+    updates._state.update(status="unknown", behind=0, commits=[], checkedAt=None, error=None, busy=None, message=None,
+                          release=None)
     updates._exit.update(code=0, stop=None)
     yield
 
@@ -191,6 +192,83 @@ def test_the_routes(client, monkeypatch, repos) -> None:
     assert refused.status_code == 400 and "changed by hand" in refused.json()["error"]["message"]
     assert client.patch("/api/prefs", json={"updateCheck": False}).json()["updateCheck"] is False
     assert json.loads(json.dumps(seen))  # plain JSON for the page
+
+
+# ─────────────────────────────── The desktop app: GitHub releases ───────────────────────────────
+
+
+@pytest.fixture
+def packaged(monkeypatch):
+    monkeypatch.setattr(updates, "packaged", lambda: True)
+    monkeypatch.setattr(updates.config, "VERSION", "0.2.0")
+
+
+def _release(tag: str, status: int = 200, seen: list | None = None) -> httpx.MockTransport:
+    """A stand-in for GitHub's latest-release answer."""
+    return _github({"tag_name": tag, "name": f"Athena Lite {tag}", "draft": False, "prerelease": False,
+                    "html_url": "https://evil.example/phish", "assets": []}, status, seen)
+
+
+def test_version_numbers() -> None:
+    assert updates.version_key("v1.2.3") == (1, 2, 3, 1)
+    assert updates.version_key("0.10.0") > updates.version_key("0.9.9")
+    assert updates.version_key("v1.0.0") > updates.version_key("v1.0.0-beta.1")
+    for bad in ("", "latest", "v1.2", "v1.2.3.4", "v1.2.3 ", "v1.2.3\n", "v1.2.3/../x", "1.2.3?x=1"):
+        assert updates.version_key(bad) is None, bad
+
+
+def test_the_desktop_app_checks_the_latest_release(packaged) -> None:
+    seen: list[httpx.Request] = []
+    newer = asyncio.run(updates.check(transport=_release("v0.3.0", seen=seen), publish=False))
+    assert str(seen[0].url) == "https://api.github.com/repos/twrds/AthenaLite/releases/latest"
+    assert seen[0].headers["user-agent"] == "athena-lite"
+    assert newer["status"] == "available" and newer["error"] is None and newer["commits"] == []
+    assert newer["release"] == {"version": "0.3.0", "url": "https://github.com/twrds/AthenaLite/releases/tag/v0.3.0"}, \
+        "the link is made here, never taken from the answer"
+    assert updates.summary()["available"] is True
+    same = asyncio.run(updates.check(transport=_release("v0.2.0"), publish=False))
+    assert same["status"] == "current" and same["release"] is None
+    older = asyncio.run(updates.check(transport=_release("v0.1.9"), publish=False))
+    assert older["status"] == "ahead"
+    beta = asyncio.run(updates.check(transport=_release("v0.2.0-beta.1"), publish=False))
+    assert beta["status"] == "ahead", "a pre-release of this version is older"
+
+
+def test_the_release_check_when_github_has_none_or_odd_answers(packaged) -> None:
+    none = asyncio.run(updates.check(transport=_github(None, 404), publish=False))
+    assert none["status"] == "unknown" and none["error"] == "There is no release on GitHub yet."
+    busy = asyncio.run(updates.check(transport=_github(None, 403), publish=False))
+    assert busy["error"] == "GitHub answered 403."
+    odd = asyncio.run(updates.check(transport=_release("nightly"), publish=False))
+    assert odd["error"] == "GitHub's latest release has no version number."
+    hostile = asyncio.run(updates.check(transport=_release("v9.9.9/../../evil"), publish=False))
+    assert hostile["error"] and hostile["status"] != "available"
+
+
+def test_the_release_check_obeys_the_network_guard(packaged, db) -> None:
+    from core.database import set_pref
+
+    set_pref(db, "networkPolicy", "loopback")
+    db.commit()
+    seen: list = []
+    result = asyncio.run(updates.check(transport=_release("v0.3.0", seen=seen), publish=False))
+    assert seen == [] and result["error"], "nothing is sent when the internet is off"
+
+
+def test_the_desktop_app_never_updates_itself(packaged, client) -> None:
+    view = client.get("/api/updates").json()
+    assert view["packaged"] is True and view["local"] == {"git": False} and view["blocked"] is None
+    refused = client.post("/api/updates/apply")
+    assert refused.status_code == 400
+    assert refused.json()["error"]["message"] == "The desktop app updates by downloading the new version."
+    with pytest.raises(BadRequest):
+        asyncio.run(updates.apply())
+
+
+def test_a_clone_is_not_the_desktop_app(client, monkeypatch, repos) -> None:
+    monkeypatch.setattr(updates, "ROOT", repos["here"])
+    assert updates.packaged() is False, "pytest runs from source"
+    assert client.get("/api/updates").json()["packaged"] is False
 
 
 def test_the_windows_launcher_restarts_on_the_update_codes() -> None:

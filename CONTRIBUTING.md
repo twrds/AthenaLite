@@ -35,4 +35,6 @@ All three must pass. CI runs them on macOS, Windows and Linux.
 - Use invented names and `.example` addresses in tests and examples.
 - Keep user-facing text short and plain.
 
+To build the desktop app and installers, see [docs/INSTALL.md](docs/INSTALL.md#building-the-installers-yourself).
+
 See `CLAUDE.md` for the code layout and design rules.

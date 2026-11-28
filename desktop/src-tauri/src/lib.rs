@@ -1,0 +1,540 @@
+//! Athena Lite desktop shell.
+//!
+//! It does four things: start the frozen backend with `ATHENA_LITE_DESKTOP=1`,
+//! read the port from the one line the backend prints when it is ready, open a
+//! window on `http://127.0.0.1:<port>/`, and stop the backend when the app
+//! quits. The backend watches its stdin and stops when that closes, which also
+//! happens when this process dies in any way, so no backend is left behind.
+//!
+//! The shell makes no network requests of its own. The window shows only the
+//! app on 127.0.0.1; every other link opens in the system browser.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+const APP_NAME: &str = "Athena Lite";
+/// How long the backend gets to print its ready line.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the backend gets to stop after its stdin closes, before a signal.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
+/// After a SIGTERM, how long before it is killed.
+const TERM_GRACE: Duration = Duration::from_secs(3);
+/// The shell log is started again when it grows past this.
+const LOG_LIMIT: u64 = 1_000_000;
+
+struct Backend {
+    child: Mutex<Option<Child>>,
+    /// Held open, never written to. Dropping it is the polite "please stop".
+    stdin: Mutex<Option<ChildStdin>>,
+    stopping: AtomicBool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Ready {
+    port: u16,
+    /// True when another Athena Lite already uses this data folder: the window
+    /// opens on its port and this shell has no backend of its own to stop.
+    elsewhere: bool,
+}
+
+/// The data folder, the same one `core/config.py` picks: ATHENA_LITE_DATA_DIR,
+/// else the per-user app data folder of this system.
+fn data_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("ATHENA_LITE_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir.trim());
+        }
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
+    #[cfg(target_os = "macos")]
+    {
+        PathBuf::from(home).join("Library").join("Application Support").join(APP_NAME)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        match std::env::var("APPDATA") {
+            Ok(base) if !base.is_empty() => PathBuf::from(base).join(APP_NAME),
+            _ => PathBuf::from(home).join("AppData").join("Roaming").join(APP_NAME),
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        match std::env::var("XDG_DATA_HOME") {
+            Ok(base) if !base.is_empty() => PathBuf::from(base).join("athena-lite"),
+            _ => PathBuf::from(home).join(".local").join("share").join("athena-lite"),
+        }
+    }
+}
+
+fn log_path() -> PathBuf {
+    data_dir().join("logs").join("shell.log")
+}
+
+fn log_line(message: &str) {
+    let path = log_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(file, "{secs} {message}");
+    }
+    #[cfg(debug_assertions)]
+    eprintln!("[athena-lite-shell] {message}");
+}
+
+/// Keeps one older log beside the current one.
+fn rotate_log() {
+    let path = log_path();
+    if std::fs::metadata(&path).map(|m| m.len() > LOG_LIMIT).unwrap_or(false) {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
+    }
+}
+
+/// `<resources>/backend/athena-lite-backend`. ATHENA_LITE_BACKEND points
+/// elsewhere while developing (anything that prints the ready line).
+fn backend_path(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Ok(explicit) = std::env::var("ATHENA_LITE_BACKEND") {
+        if !explicit.is_empty() {
+            return Ok(PathBuf::from(explicit));
+        }
+    }
+    let resources = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("The app's files were not found ({e})."))?;
+    let name = if cfg!(windows) { "athena-lite-backend.exe" } else { "athena-lite-backend" };
+    let path = resources.join("backend").join(name);
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(format!("The backend is missing: {}", path.display()))
+    }
+}
+
+/// One stdout line from the backend, if it is one of the two it promises.
+fn parse_line(line: &str) -> Option<Ready> {
+    let (event, json) = line.trim().split_once(' ')?;
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let port = value.get("port")?.as_u64()?;
+    let port = u16::try_from(port).ok().filter(|p| *p > 0)?;
+    match event {
+        "ATHENA_LITE_READY" => Some(Ready { port, elsewhere: false }),
+        "ATHENA_LITE_RUNNING" => Some(Ready { port, elsewhere: true }),
+        _ => None,
+    }
+}
+
+fn start_backend(app: &AppHandle, backend: &Backend) -> Result<Ready, String> {
+    let path = backend_path(app)?;
+    log_line(&format!("starting {}", path.display()));
+    let mut command = Command::new(&path);
+    command
+        .env("ATHENA_LITE_DESKTOP", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn().map_err(|e| format!("The backend did not start: {e}"))?;
+    let stdout = child.stdout.take().ok_or("The backend has no output.")?;
+    let stderr = child.stderr.take().ok_or("The backend has no error output.")?;
+    *backend.stdin.lock().unwrap() = child.stdin.take();
+
+    // Anything the backend says on stderr (a crash before its own log starts)
+    // goes to the shell log.
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            log_line(&format!("backend: {line}"));
+        }
+    });
+    let (sender, receiver) = std::sync::mpsc::channel::<Ready>();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Some(ready) = parse_line(&line) {
+                let _ = sender.send(ready);
+            }
+            // Keep reading so the backend never blocks on a full pipe.
+        }
+    });
+
+    let deadline = Instant::now() + STARTUP_TIMEOUT;
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(200)) {
+            Ok(ready) => {
+                if ready.elsewhere {
+                    // That backend belongs to another Athena Lite; this one exits by itself.
+                    backend.stdin.lock().unwrap().take();
+                    let _ = child.wait();
+                } else {
+                    *backend.child.lock().unwrap() = Some(child);
+                }
+                return Ok(ready);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Err(format!("The backend stopped while starting ({status})."));
+                }
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "The backend did not answer within {} seconds.",
+                        STARTUP_TIMEOUT.as_secs()
+                    ));
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                let status = child.wait().map(|s| s.to_string()).unwrap_or_default();
+                return Err(format!("The backend stopped while starting ({status})."));
+            }
+        }
+    }
+}
+
+/// Close its stdin and wait; then SIGTERM (not on Windows); then kill.
+fn stop_backend(backend: &Backend) {
+    backend.stopping.store(true, Ordering::SeqCst);
+    backend.stdin.lock().unwrap().take();
+    let Some(mut child) = backend.child.lock().unwrap().take() else { return };
+    log_line(&format!("stopping the backend (pid {})", child.id()));
+    if wait_for(&mut child, SHUTDOWN_GRACE) {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        log_line("the backend is still running: SIGTERM");
+        unsafe {
+            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+        }
+        if wait_for(&mut child, TERM_GRACE) {
+            return;
+        }
+    }
+    log_line("the backend did not stop: killing it");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn wait_for(child: &mut Child, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                log_line(&format!("the backend stopped ({status})"));
+                return true;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// When the backend stops by itself (a crash), say so and quit.
+fn watch_backend(app: AppHandle, backend: Arc<Backend>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        if backend.stopping.load(Ordering::SeqCst) {
+            return;
+        }
+        let status = {
+            let mut guard = backend.child.lock().unwrap();
+            match guard.as_mut().map(|c| c.try_wait()) {
+                Some(Ok(Some(status))) => {
+                    guard.take();
+                    Some(status)
+                }
+                Some(Ok(None)) => None,
+                _ => return,
+            }
+        };
+        if let Some(status) = status {
+            if backend.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            log_line(&format!("the backend stopped by itself ({status})"));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                fatal(&handle, &format!("Athena Lite stopped working ({status})."));
+            });
+            return;
+        }
+    });
+}
+
+/// Opens a link with the system: the browser for web links, the mail app for
+/// mailto:, Obsidian for obsidian:. Nothing else is handed over.
+fn open_outside(url: &Url) {
+    let scheme = url.scheme();
+    if !matches!(scheme, "http" | "https" | "mailto" | "obsidian") {
+        log_line(&format!("not opened: a {scheme}: link"));
+        return;
+    }
+    log_line(&format!("opening a {scheme}: link outside the app"));
+    let text = url.as_str();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(text).spawn();
+    #[cfg(target_os = "windows")]
+    let result = {
+        use std::os::windows::process::CommandExt;
+        // rundll32 hands the link to its registered program; no shell parses it.
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", text])
+            .creation_flags(0x0800_0000)
+            .spawn()
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(text).spawn();
+    if let Err(error) = result {
+        log_line(&format!("could not open the link: {error}"));
+    }
+}
+
+/// What the window may load: the app on its own port, and in-page documents.
+/// A web link goes to the system browser instead.
+fn navigation_allowed(url: &Url, port: u16) -> bool {
+    match url.scheme() {
+        "http" | "https" => {
+            url.host_str() == Some("127.0.0.1") && url.port_or_known_default() == Some(port)
+        }
+        "about" | "blob" => true,
+        _ => false,
+    }
+}
+
+/// Shows a downloaded file in Finder, Explorer or the file manager.
+fn reveal(path: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(path.as_os_str());
+        Command::new("explorer").arg(arg).spawn()
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(folder) = path.parent() {
+        let _ = Command::new("xdg-open").arg(folder).spawn();
+    }
+}
+
+fn open_window(app: &AppHandle, ready: &Ready) -> tauri::Result<()> {
+    let url: Url = format!("http://127.0.0.1:{}/", ready.port)
+        .parse()
+        .expect("a loopback address always parses");
+    let port = ready.port;
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+        .title(APP_NAME)
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(720.0, 480.0)
+        // Files dropped from Finder or Explorer reach the page as ordinary
+        // drop events, as in a browser.
+        .disable_drag_drop_handler()
+        .on_navigation(move |url| {
+            if navigation_allowed(url, port) {
+                return true;
+            }
+            open_outside(url);
+            false
+        })
+        // One line per finished page load (the address only, never a query),
+        // so the log shows whether the window got the app.
+        .on_page_load(|_webview, payload| {
+            if matches!(payload.event(), PageLoadEvent::Finished) {
+                let url = payload.url();
+                log_line(&format!(
+                    "page loaded: {}://{}{}",
+                    url.scheme(),
+                    url.host_str().unwrap_or(""),
+                    url.port().map(|p| format!(":{p}")).unwrap_or_default()
+                ));
+            }
+        })
+        // target="_blank" links and window.open: the system browser.
+        .on_new_window(|url, _features| {
+            open_outside(&url);
+            NewWindowResponse::Deny
+        })
+        // Downloads go to the Downloads folder (the same name gets " (1)"),
+        // and the file is shown when it is there.
+        .on_download(|_webview, event| {
+            match event {
+                DownloadEvent::Requested { destination, .. } => {
+                    log_line(&format!("download to {}", destination.display()));
+                }
+                DownloadEvent::Finished { path, success, .. } => {
+                    log_line(&format!("download finished: {success}"));
+                    if let (true, Some(path)) = (success, path) {
+                        reveal(&path);
+                    }
+                }
+                _ => {}
+            }
+            true
+        })
+        .build()?;
+    Ok(())
+}
+
+/// Set by SIGTERM, SIGINT or SIGHUP (a `kill`, Ctrl+C, logging out).
+#[cfg(unix)]
+static ASKED_TO_QUIT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn on_quit_signal(_signal: libc::c_int) {
+    ASKED_TO_QUIT.store(true, Ordering::SeqCst);
+}
+
+/// A quit signal takes the same path as closing the window, so the backend
+/// is stopped the same careful way.
+#[cfg(unix)]
+fn quit_on_signals(app: AppHandle) {
+    let handler = on_quit_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    unsafe {
+        libc::signal(libc::SIGTERM, handler);
+        libc::signal(libc::SIGINT, handler);
+        libc::signal(libc::SIGHUP, handler);
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(200));
+        if ASKED_TO_QUIT.load(Ordering::SeqCst) {
+            log_line("asked to quit by a signal");
+            app.exit(0);
+            return;
+        }
+    });
+}
+
+fn fatal(app: &AppHandle, message: &str) {
+    log_line(&format!("fatal: {message}"));
+    app.dialog()
+        .message(format!(
+            "{message}\n\nYour data was not changed. The log is in {}",
+            log_path().display()
+        ))
+        .kind(MessageDialogKind::Error)
+        .title(APP_NAME)
+        .blocking_show();
+    app.exit(1);
+}
+
+pub fn run() {
+    rotate_log();
+    let backend = Arc::new(Backend {
+        child: Mutex::new(None),
+        stdin: Mutex::new(None),
+        stopping: AtomicBool::new(false),
+    });
+    let for_setup = backend.clone();
+    let for_events = backend.clone();
+
+    tauri::Builder::default()
+        // First, so a second launch only brings this window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            log_line("a second launch: showing this window");
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            #[cfg(unix)]
+            quit_on_signals(handle.clone());
+            let backend = for_setup;
+            // Off the main thread, so the error dialog can still be drawn.
+            std::thread::spawn(move || match start_backend(&handle, &backend) {
+                Ok(ready) => {
+                    log_line(&format!(
+                        "backend ready on port {}{}",
+                        ready.port,
+                        if ready.elsewhere { " (another Athena Lite)" } else { "" }
+                    ));
+                    if !ready.elsewhere {
+                        watch_backend(handle.clone(), backend.clone());
+                    }
+                    let for_window = handle.clone();
+                    let shown = handle.run_on_main_thread(move || {
+                        if let Err(error) = open_window(&for_window, &ready) {
+                            fatal(&for_window, &format!("The window did not open: {error}"));
+                        }
+                    });
+                    if shown.is_err() {
+                        stop_backend(&backend);
+                    }
+                }
+                Err(message) => {
+                    let for_error = handle.clone();
+                    let _ = handle.run_on_main_thread(move || fatal(&for_error, &message));
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("the Athena Lite window could not be set up")
+        .run(move |_app, event| match event {
+            // Closing the window, Cmd+Q or Quit from the Dock: the backend stops too.
+            RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_backend(&for_events),
+            _ => {}
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{navigation_allowed, parse_line, Ready};
+
+    #[test]
+    fn reads_the_ready_line() {
+        let ready = parse_line(r#"ATHENA_LITE_READY {"port": 7300, "pid": 42}"#).unwrap();
+        assert_eq!(ready, Ready { port: 7300, elsewhere: false });
+    }
+
+    #[test]
+    fn reads_another_instance() {
+        let ready = parse_line(r#"ATHENA_LITE_RUNNING {"port": 7301}"#).unwrap();
+        assert_eq!(ready, Ready { port: 7301, elsewhere: true });
+    }
+
+    #[test]
+    fn ignores_other_lines() {
+        assert!(parse_line("Athena Lite 0.1.0 on http://127.0.0.1:7300").is_none());
+        assert!(parse_line("ATHENA_LITE_READY not-json").is_none());
+        assert!(parse_line(r#"ATHENA_LITE_READY {"pid": 1}"#).is_none());
+        assert!(parse_line(r#"ATHENA_LITE_READY {"port": 0}"#).is_none());
+        assert!(parse_line(r#"ATHENA_LITE_READY {"port": 70000}"#).is_none());
+        assert!(parse_line("").is_none());
+    }
+
+    #[test]
+    fn the_window_stays_on_the_app() {
+        let ok = |s: &str| navigation_allowed(&s.parse().unwrap(), 7300);
+        assert!(ok("http://127.0.0.1:7300/#/chat"));
+        assert!(ok("about:blank"));
+        assert!(!ok("data:text/html,hi"));
+        assert!(!ok("http://127.0.0.1:7301/"));
+        assert!(!ok("http://localhost:7300/"));
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("file:///etc/hosts"));
+        assert!(!ok("obsidian://open?vault=Notes"));
+    }
+}

@@ -545,6 +545,31 @@ await test("Updates: check now, and the daily check can be turned off", async ()
   assert.deepEqual(patches().at(-1), { updateCheck: false });
 });
 
+await test("Updates in the desktop app: the version and a link to the new release, no Update button", async () => {
+  updateData = { status: "available", behind: 0, commits: [], checkedAt: NOW, error: null, busy: null, message: null, blocked: null,
+    launcher: false, packaged: true, local: { git: false },
+    release: { version: "0.2.0", url: "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0" } };
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  await settle(40);
+  const group = () => byText(".spane .group h3", "Updates").closest(".group");
+  assert.equal(text(group().querySelector(".update-version")), "0.1.0");
+  assert.equal(text(group().querySelector(".update-state")), "Version 0.2.0 is available.");
+  const link = group().querySelector("a.update-download");
+  assert.equal(text(link), "Download the new version");
+  assert.equal(link.getAttribute("href"), "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0");
+  assert.equal(link.getAttribute("target"), "_blank");
+  assert.equal(byText(".spane .group button", "Update"), null, "nothing installs itself");
+  assert.equal(group().querySelector(".update-list"), null);
+  updateData = { ...updateData, status: "current", release: null };
+  click(byText(".spane .group button", "Check now"));
+  await settle(40);
+  assert.match(text(group().querySelector(".update-state")), /^Up to date\. Checked today at /);
+  assert.equal(group().querySelector("a.update-download"), null);
+  updateData = { ...updateData, packaged: false, release: undefined };
+  await goTo("#/settings/models");
+});
+
 await test("Calendar: Outlook on this PC lists its calendars and adds one, only where Outlook can be used", async () => {
   await goTo("#/settings/models");
   await goTo("#/settings/calendar");

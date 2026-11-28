@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements, used when the app is signed. Each key says
+  why it is here. App Sandbox is left out on purpose: it is not needed for
+  Developer ID distribution, and the app must read the vault and the folders
+  you attach wherever they are, and start helper programs (Graphify, the
+  Python sandbox, Docker, MCP commands).
+-->
+<plist version="1.0">
+<dict>
+  <!-- The frozen backend is a PyInstaller folder whose .so and .dylib files
+       are not signed by the same team as the app; library validation would
+       refuse to load them. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+
+  <!-- WebKit compiles the page's JavaScript in the app's window. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+
+  <!-- Outbound requests: model servers, mail, calendars, web search and
+       connections, all set up by the person and all through the network
+       guard. -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+
+  <!-- The backend listens on 127.0.0.1 for the window and for Claude
+       Desktop's extension. -->
+  <key>com.apple.security.network.server</key>
+  <true/>
+</dict>
+</plist>

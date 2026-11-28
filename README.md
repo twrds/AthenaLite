@@ -16,8 +16,8 @@ is listed in Settings, Privacy.
 > your Vault), Connections (MCP servers by link or command, and REST APIs), Skills (the Agent Skills
 > format, from GitHub, a folder or a zip), Claude Desktop (an extension that lets Claude build agents,
 > workflows, schedules and apps, which wait for your OK), and Settings for model servers, mail, calendars,
-> connections, skills, privacy, web search and appearance. Installers come next. See the
-> [plan](docs/PLAN.md) and the [mockups](docs/mockups/index.html).
+> connections, skills, privacy, web search and appearance, and the desktop app with installers for
+> macOS, Windows and Linux. See the [plan](docs/PLAN.md) and the [mockups](docs/mockups/index.html).
 
 ## What's inside
 
@@ -55,8 +55,12 @@ Download the installer for your computer from
 | System | File |
 |---|---|
 | macOS (Apple silicon) | `Athena-Lite_x.y.z_aarch64.dmg` |
-| Windows 10 and 11 | `Athena-Lite_x.y.z_x64-setup.exe` |
+| Windows 10 and 11 | `Athena-Lite_x.y.z_x64-setup.exe` or `.msi` |
 | Linux | `.AppImage`, `.deb` or `.rpm` |
+
+The installers are not signed yet, so macOS and Windows ask before the first start.
+[docs/INSTALL.md](docs/INSTALL.md) has the exact clicks, where your data is kept, updating,
+uninstalling and building the installers yourself.
 
 Open it and follow the two first-run steps: pick your vault and pick a model.
 
@@ -199,14 +203,19 @@ also installs new packages first. It refuses when files in the folder were chang
 check asks GitHub once a day and can be turned off there. Started with `python app.py`, it
 updates and then asks you to start it again.
 
+The desktop app checks GitHub's latest release instead and offers **Download the new version**,
+which opens the release page; install it over the old one. It never installs anything by itself.
+
 To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Privacy
 
 - No telemetry, analytics or remote fonts.
 - Every outbound request goes through one guard and is logged in Settings, Privacy.
-- Once a day Athena Lite asks GitHub whether there is newer code. Turn it off in Settings,
-  General. New packages after an update come from pypi.org.
+- Once a day Athena Lite asks GitHub whether there is newer code (the desktop app: a newer
+  release). Turn it off in Settings, General. New packages after an update come from pypi.org.
+- The desktop app's window shows only Athena Lite on this computer; other links open in your
+  browser. Its logs stay in the data folder, under `logs/`.
 - Keys are encrypted on disk.
 - Connections and skill installs are listed in Privacy too, and so is what a command connection
   fetches.

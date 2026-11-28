@@ -58,6 +58,13 @@ when `docker` answers and `python:3.12-slim` is on this computer (`src/dockerbox
 For a run that must not touch your real data or vaults, set `ATHENA_LITE_DATA_DIR`,
 `ATHENA_LITE_OBSIDIAN_CONFIG` and `HOME` to scratch folders.
 
+Desktop app (`desktop/`, stage 9 in the plan): `bash desktop/build.sh` freezes the backend with
+PyInstaller and builds the Tauri app and installers (`PYTHON` picks a Python with requirements.txt
+and pyinstaller); `python desktop/smoke_backend.py <backend>` checks a frozen backend. The backend's
+desktop mode is `ATHENA_LITE_DESKTOP=1` (`src/desktop.py`): ready line on stdout, stops on stdin EOF.
+Every start holds `<data>/athena-lite.lock`, so one copy runs per data folder. Icons come from
+`static/img/mark.svg` through `tools/make_icons.py`.
+
 ## Rules
 
 - **Every outbound request goes through `core/egress.py`.** New httpx clients use

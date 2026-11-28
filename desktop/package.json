@@ -1,0 +1,9 @@
+{
+  "name": "athena-lite-desktop",
+  "private": true,
+  "description": "Build tools for the Athena Lite desktop app: only the Tauri command line, which drives cargo and the installers.",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.4"
+  }
+}

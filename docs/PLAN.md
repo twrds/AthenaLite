@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills) and 8 (Claude Desktop) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills), 8 (Claude Desktop) and 9 (release: desktop app, installers, release workflow) built. Nothing is released yet. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -96,9 +96,9 @@ have never set up an AI tool.
     titles, a mono for times and code. A drawn icon set with one stroke weight. Hairlines, 8 and 12 px
     radii, no shadows, at least 8 px between stacked rows. Explicit hover, active, focus and disabled
     states.
-15. **Logo.** The owl and profile mark in ink, drawn as a mask so it follows the theme. The current
-    files in `mockups/assets/` are traced from a raster; a clean vector comes with the app icons in
-    stage 9.
+15. **Logo.** The owl and profile mark in ink, drawn as a mask so it follows the theme. The vector
+    `static/img/mark.svg` (traced once from `mockups/assets/mark.png` by `tools/trace_logo.py`) is
+    the source of every icon (`tools/make_icons.py`).
 16. **Nothing private in the repo.** A test and gitleaks in CI fail on personal names, personal
     emails, LAN addresses, OAuth secrets, key patterns and absolute home paths. Test data uses
     `.example` domains and invented names. Signing secrets live only in GitHub secrets.
@@ -320,7 +320,41 @@ Each stage ends with its tests passing on all three platforms.
    against the app on a free port, and with nothing, another program, an old key or the switch off on that port) and
    `tests/claude.test.mjs`. Not done here: Claude Desktop's own install dialog was not driven (the `.mcpb` was not opened on this
    computer), and a preview of a proposed app page before adding it.
-9. **Release.** Desktop shell, installers, release workflow, install guide.
+9. **Release.** Built. **The desktop app** (`desktop/`): a Tauri 2 shell (`desktop/src-tauri`, Rust, app id
+   `app.athenalite.desktop`, core default permissions only, macOS entitlements each with its reason) starts the
+   frozen backend from its resources with `ATHENA_LITE_DESKTOP=1`, its stdin a pipe it holds and never writes, reads
+   the one stdout line `ATHENA_LITE_READY {"port": N, "pid": P}` and opens a window on `http://127.0.0.1:N/`. The
+   window stays on that address: other web links, `target="_blank"` and `window.open` go to the system browser,
+   `mailto:` to the mail app and `obsidian:` to Obsidian; downloads land in Downloads and are shown. Quitting (the
+   window, Cmd+Q, or SIGTERM, SIGINT or SIGHUP) closes the backend's stdin, waits 8 s, then signals and kills; when
+   the shell dies any other way, the closed pipe stops the backend too. A backend that stops by itself shows an
+   error and quits. One window at a time (a second start brings it forward). The shell logs to `<data>/logs/shell.log`
+   (start, port, page loads by address, stop; one older file kept). **Desktop mode** (`src/desktop.py`, used by
+   `app.py`): the usual port when free, else any free one (the page's own settings live per address in the webview,
+   and the Claude Desktop extension keeps its address), the ready line and nothing else on stdout, no browser, a log
+   in `<data>/logs/backend.log` (three older kept), and stop on stdin EOF (only when stdin is a pipe). Every start,
+   from source too, holds a lock in the data folder (`athena-lite.lock`, released by the system however the process
+   ends) and writes `running.json`; a second start on the same folder opens the first (`ATHENA_LITE_RUNNING
+   {"port": N}` for the shell, the browser from source), so schedules never run twice. **The backend**:
+   `desktop/athena-lite.spec` (PyInstaller, one folder) from `desktop/backend.py`, which also stands in for `python`
+   (`-I script.py`, `-m module`, `-c code`) because the sandbox and Graphify start `sys.executable`; it bundles static
+   files, prompts, the app kit and templates, the Claude Desktop relay, Graphify with its grammars and model clients,
+   the office packages and the standard library for scripts, UTF-8 mode on. `desktop/build.sh` freezes it, stages it
+   as a Tauri resource, runs `tauri build` with the version from `core/config.py`, and on macOS copies the backend in
+   again with its folder links, signs the bundle ad hoc and makes the `.dmg` with `hdiutil`.
+   `desktop/smoke_backend.py` checks a frozen backend with scratch folders: script mode, Graphify on a small vault,
+   the ready line, `/api/health`, the page, a second start, and stopping on stdin close. **Updates in the desktop
+   app**: `updates.check` asks GitHub for the latest release of `twrds/AthenaLite` instead of comparing commits
+   (same guard, log and daily switch); a newer one shows "Version x.y.z is available." and Download the new version
+   (the release page, a link made from the tag, never taken from the answer); Update and Git are refused. **Icons**:
+   the vector mark and `tools/make_icons.py` (Pillow and `iconutil` only). **Release workflow**
+   (`.github/workflows/release.yml`): only on `v*` tags; the tag must match `core/config.py`; tests on three systems;
+   then macOS (Apple silicon) `.dmg`, Windows `-setup.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, each
+   backend smoke-tested before packaging; optional macOS signing and notarization and Windows signing that run only
+   when their secrets exist; a draft release with `SHA256SUMS.txt`. Install guide: `docs/INSTALL.md`. Not verified
+   here: the Windows and Linux builds and the workflow itself (it runs on a tag), signing, Gatekeeper and SmartScreen
+   on a downloaded copy, and clicking the window's close button (quitting was tested with SIGTERM, which takes the
+   same path).
 
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 

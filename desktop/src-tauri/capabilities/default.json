@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window shows the app the local backend serves on 127.0.0.1 and talks to it with ordinary requests. It needs nothing beyond Tauri's core defaults: no shell, no file system, no HTTP plugin.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
