@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 from core import config, netlog
 from core.database import get_pref, now_ms, set_pref
 from core.egress import Guard, policy_from
-from core.exceptions import BadRequest, NetworkFailure, NotFound
+from core.exceptions import AthenaError, BadRequest, NetworkFailure, NotFound
 
 SKILL_FILE = "SKILL.md"
 NAME_MAX = 64
@@ -570,31 +570,100 @@ async def _get(client: httpx.AsyncClient, url: str, guard: Guard, *, max_bytes: 
     return fetched.body
 
 
+#: For tests: the transport GitHub is reached through when a caller gives none.
+TRANSPORT: httpx.AsyncBaseTransport | None = None
+#: Skills one browse reads the description of.
+BROWSE_MAX = 40
+
+
+def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
+    return httpx.AsyncClient(trust_env=False, transport=transport or TRANSPORT, follow_redirects=False,
+                             timeout=httpx.Timeout(30.0, connect=10.0),
+                             headers={"User-Agent": f"AthenaLite/{config.VERSION}", "Accept-Encoding": "identity"})
+
+
+async def _tree(client: httpx.AsyncClient, guard: Guard, source: Source) -> tuple[str, dict[str, int]]:
+    """The branch a link reads, and every file in the repository with its size."""
+    import json
+
+    repo_url = f"{github_api()}/repos/{quote(source.owner)}/{quote(source.repo)}"
+    ref = source.ref
+    if not ref:
+        info = json.loads(await _get(client, repo_url, guard, max_bytes=500_000, what="the repository"))
+        ref = str(info.get("default_branch") or "main")
+    if not re.match(r"^[A-Za-z0-9_./-]{1,200}$", ref) or ".." in ref:
+        raise BadRequest("That link names a branch that cannot be read.")
+    tree_url = f"{repo_url}/git/trees/{quote(ref, safe='')}?recursive=1"
+    tree = json.loads(await _get(client, tree_url, guard, max_bytes=8_000_000, what="the list of files"))
+    blobs = {str(e.get("path")): int(e.get("size") or 0) for e in tree.get("tree") or []
+             if isinstance(e, dict) and e.get("type") == "blob" and isinstance(e.get("path"), str)}
+    return ref, blobs
+
+
+async def browse(db: Session, link: str, *, transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
+    """Every skill at a GitHub link (one, or a folder or repository of many),
+    with its name and description read from its SKILL.md. Nothing is installed."""
+    import asyncio
+
+    source = parse_github(link)
+    if source is None:
+        raise BadRequest("That is not a GitHub link to a skill: a repository, a folder or a SKILL.md.")
+    guard = _guard(db)
+    raw = github_raw()
+    with netlog.purpose("skill"):
+        async with _client(transport) as client:
+            ref, blobs = await _tree(client, guard, source)
+            prefix = f"{source.path}/" if source.path else ""
+            folders = sorted({posixpath.dirname(p) for p in blobs if posixpath.basename(p) == SKILL_FILE
+                              and (p.startswith(prefix) or p == f"{prefix}{SKILL_FILE}")
+                              and not any(part.startswith(".") for part in p.split("/"))},
+                             key=lambda d: (d.count("/"), d))
+            if not folders:
+                raise BadRequest("There is no SKILL.md at that link, so it holds no skills.")
+            page = f"https://github.com/{source.owner}/{source.repo}/tree/{ref}"
+            shown = folders[:BROWSE_MAX]
+
+            async def one(folder: str) -> dict[str, Any]:
+                inner = f"{folder}/" if folder else ""
+                files = {p[len(inner):]: size for p, size in blobs.items() if p.startswith(inner)
+                         and not any(part.startswith(".") for part in p[len(inner):].split("/"))}
+                item: dict[str, Any] = {"path": folder, "link": f"{page}/{folder}" if folder else page,
+                                        "files": len(files), "size": sum(files.values()),
+                                        "hasScripts": any(k.lower().endswith((".py", ".sh", ".js", ".ts")) for k in files)}
+                url = f"{raw}/{quote(source.owner)}/{quote(source.repo)}/{quote(ref, safe='/')}/{quote(inner + SKILL_FILE, safe='/')}"
+                try:
+                    meta, _body = split_front((await _get(client, url, guard, max_bytes=MAX_FILE_BYTES, what=SKILL_FILE)).decode("utf-8", "replace"))
+                except AthenaError as exc:
+                    meta = {}
+                    item["problem"] = exc.message
+                name = str(meta.get("name") or "").strip()
+                item["name"] = name if valid_name(name) else slugify(name or posixpath.basename(folder) or source.repo)
+                item["description"] = " ".join(str(meta.get("description") or "").split())[:DESCRIPTION_MAX]
+                item["installed"] = (root() / item["name"] / SKILL_FILE).is_file()
+                if len(files) > MAX_FILES or item["size"] > MAX_TOTAL_BYTES:
+                    item["problem"] = "Too big to install."
+                return item
+
+            found = list(await asyncio.gather(*(one(f) for f in shown)))
+    return {"link": link, "repo": f"{source.owner}/{source.repo}", "skills": found, "more": max(0, len(folders) - len(shown))}
+
+
+def install_bundle(db: Session, bundle: Bundle, *, replace: bool = False) -> dict[str, Any]:
+    """Install a skill that was read and approved, without staging it for a page."""
+    return install(db, stage(bundle)["token"], replace=replace)
+
+
 async def from_github(db: Session, link: str, *, transport: httpx.AsyncBaseTransport | None = None) -> Bundle | dict[str, Any]:
     """The skill at a GitHub link, read but not installed. When the link holds
     several skills, {"choices": [...]} lists them instead."""
-    import json
-
     source = parse_github(link)
     if source is None:
         raise BadRequest("Paste a GitHub link to a skill: a repository, a folder or a SKILL.md.")
     guard = _guard(db)
-    api, raw = github_api(), github_raw()
-    repo_url = f"{api}/repos/{quote(source.owner)}/{quote(source.repo)}"
+    raw = github_raw()
     with netlog.purpose("skill"):
-        async with httpx.AsyncClient(trust_env=False, transport=transport, follow_redirects=False,
-                                     timeout=httpx.Timeout(30.0, connect=10.0),
-                                     headers={"User-Agent": f"AthenaLite/{config.VERSION}", "Accept-Encoding": "identity"}) as client:
-            ref = source.ref
-            if not ref:
-                info = json.loads(await _get(client, repo_url, guard, max_bytes=500_000, what="the repository"))
-                ref = str(info.get("default_branch") or "main")
-            if not re.match(r"^[A-Za-z0-9_./-]{1,200}$", ref) or ".." in ref:
-                raise BadRequest("That link names a branch that cannot be read.")
-            tree_url = f"{repo_url}/git/trees/{quote(ref, safe='')}?recursive=1"
-            tree = json.loads(await _get(client, tree_url, guard, max_bytes=8_000_000, what="the list of files"))
-            blobs = {str(e.get("path")): int(e.get("size") or 0) for e in tree.get("tree") or []
-                     if isinstance(e, dict) and e.get("type") == "blob" and isinstance(e.get("path"), str)}
+        async with _client(transport) as client:
+            ref, blobs = await _tree(client, guard, source)
             prefix = f"{source.path}/" if source.path else ""
             page = f"https://github.com/{source.owner}/{source.repo}/tree/{ref}"
             folder = source.path

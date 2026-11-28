@@ -111,7 +111,11 @@ function refChip(ref, onRemove = null) {
     onRemove ? h("button", { type: "button", "aria-label": `Remove ${ref.label}`, onclick: onRemove }, icon("close", { size: 11 })) : null);
 }
 
-function renderUser(message) {
+/** The answer after this message used the skill tools: the model is handling the link, so no card. */
+const SKILL_TOOLS = new Set(["skill_browse", "skill_install"]);
+export const handlesSkills = (answer) => Boolean(answer?.steps?.some((s) => SKILL_TOOLS.has(s.tool)) || answer?.confirm?.tool === "skill_install");
+
+function renderUser(message, { skillsHandled = false } = {}) {
   const chips = [
     ...(message.attachments ?? []).map((a) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name)),
     ...(message.references ?? []).map((r) => refChip(r)),
@@ -120,7 +124,7 @@ function renderUser(message) {
     chips.length ? h("div", { class: "chips" }, chips) : null,
     message.text ? h("div", { class: "bubble", text: message.text }) : null,
     // A GitHub link to a skill: offer to learn it. Installing asks first.
-    skillLinks(message.text).slice(0, 3).map((link) => learnCard(link)),
+    skillsHandled ? null : skillLinks(message.text).slice(0, 3).map((link) => learnCard(link)),
     stamp(message.at));
 }
 
@@ -205,7 +209,7 @@ function applyEvent(entry, event) {
     case "step": {
       turn.afterTools = true;
       const at = turn.steps.findIndex((s) => s.id === event.id);
-      const step = { id: event.id, label: event.label, status: event.status };
+      const step = { id: event.id, label: event.label, status: event.status, tool: event.tool };
       if (at >= 0) turn.steps[at] = step;
       else turn.steps.push(step);
       break;
@@ -217,7 +221,7 @@ function applyEvent(entry, event) {
       turn.sources.push(...event.sources);
       break;
     case "confirm":
-      turn.confirm = { id: event.id, title: event.title, detail: event.detail };
+      turn.confirm = { id: event.id, title: event.title, detail: event.detail, tool: event.tool };
       break;
     case "confirmed":
       if (turn.confirm?.id === event.id) turn.confirm = null;
@@ -429,7 +433,7 @@ export function renderChat(route) {
         day = new Date(m.at).toDateString();
         nodes.push(dayDivider(m.at));
       }
-      const node = m.role === "user" ? renderUser(m) : renderAssistant(m, st.id, {
+      const node = m.role === "user" ? renderUser(m, { skillsHandled: handlesSkills(messages[i + 1]) }) : renderAssistant(m, st.id, {
         streaming: i === last && st.entry.running,
         onRetry: i === last && !st.entry.running && failed(m) ? () => retry(st.entry, { web: st.web, mode: st.mode }) : null,
       });
@@ -794,6 +798,10 @@ export function renderChat(route) {
     answer.memory.saved.push(...data.saved.filter((s) => !have.has(s.id)));
     if (entry === st.entry) scheduleThread();
   });
+  // The model named the chat after its first answer.
+  const offNamed = store.on("live:chats", (data) => {
+    if (data?.title && data.id) store.emit("chat-title", { id: data.id, title: data.title });
+  });
   const offTitle = store.on("chat-title", ({ id, title: name }) => {
     if (id === st.id && st.session) {
       st.session.title = name;
@@ -808,6 +816,7 @@ export function renderChat(route) {
       st.entry?.listeners.delete(onChange);
       document.removeEventListener("click", onDocClick);
       offTitle();
+      offNamed();
       offFocus();
       offMemory();
       mention.dispose();

@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills), 8 (Claude Desktop), 9 (release: desktop app, installers, release workflow) and 10 (memory, and Apps without the side list) built. Nothing is released yet. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills), 8 (Claude Desktop), 9 (release: desktop app, installers, release workflow) 10 (memory, and Apps without the side list) and 11 (skills from chat, looking at PDF pages, chat titles) built. Nothing is released yet. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -376,6 +376,25 @@ Each stage ends with its tests passing on all three platforms.
    box. **Apps**: the cards page is the home, "New app" sits at its top right, and an open app has the whole width
    with a back arrow first. Claude Desktop never sees memory (a test checks its tool list). Not verified here: the
    review pass and the reflection on a real model (the model server was down; both were tested with a stand-in).
+11. **Skills from chat, looking at pages, chat titles.** Built. **Skills**: two chat tools on top of `src/skills.py`.
+   `skill_browse` lists what a GitHub link holds (one skill, or a folder or repository of many, up to 40), with each
+   skill's name and description read from its SKILL.md, its size, whether it has scripts and whether it is installed;
+   it runs in Auto and asks in Ask first. `skill_install` installs the skills named (each with a short reason, up to
+   20) after one OK card that lists them, where they come from, which ones replace a skill you have, and that scripts
+   run only in the sandbox; it asks in every mode, agents never get either tool, and a skill installed in a turn can
+   be read in that turn. The "Learn this skill" card under a message hides once the answer uses these tools (steps
+   carry their tool's name). **Looking at pages** (`src/pageview.py`): `look_at` shows the model up to 4 PDF pages,
+   or an image file, as JPEG pictures at most 1,600 px on the long side, drawn with PDFium (pypdfium2, shipped).
+   Reading a PDF names the pages with drawings, charts or images (image objects, or 25 or more shapes), and a scan
+   says to look at its pages. Pictures go to the model in each server's own form (after the tool results as one user
+   message for OpenAI-style servers, inside the tool result for Anthropic, in the images field for Ollama); only the
+   newest pictures are sent again, and pictures are never saved. A model that refuses a picture gets the turn again
+   without it, the chat says it can't see images, and it is not offered `look_at` again (preference `noVision`).
+   An image attached in chat points the model to `look_at`. **Titles**: after the first answer, the chat's own model
+   writes a 3 to 6 word title in the background (the first line stands in until then); a chat renamed meanwhile, an
+   answer that is not a title, and agent runs keep their name; the rail and the chat header change live. Not verified
+   here: a real vision model (the model server was down), and the frozen desktop backend with PDFium (the spec
+   collects it; the app was not rebuilt).
 
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 

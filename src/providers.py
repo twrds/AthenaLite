@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -70,6 +71,15 @@ class ToolsUnsupported(ModelError):
     kind = "tools-unsupported"
 
 
+class ImagesUnsupported(ModelError):
+    """The model or server refused pictures: it cannot see."""
+
+    kind = "images-unsupported"
+
+
+_NO_IMAGES = re.compile(r"image|vision|multimodal|multi-modal|mmproj", re.I)
+
+
 @dataclass
 class Target:
     provider: str
@@ -108,6 +118,8 @@ def _error_from(status: int, body: str, target: Target) -> AthenaError:
     lowered = excerpt.lower()
     if "does not support tools" in lowered or ("tool" in lowered and "not support" in lowered):
         return ToolsUnsupported(f"{target.model} cannot use tools.")
+    if status in (400, 415, 422, 500) and _NO_IMAGES.search(lowered):
+        return ImagesUnsupported(f"{target.model} cannot see images.")
     if status in (401, 403):
         return ModelError(f"{target.label or target.provider} refused the API key. Check it in Settings, Models.")
     if status == 404 and ("model" in lowered or not excerpt):
@@ -140,10 +152,28 @@ def parse_arguments(raw: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {"_raw": value}
 
 
+def _seen(images: list[dict[str, Any]]) -> str:
+    labels = [i.get("label") or "a picture" for i in images]
+    return "The pictures from the tool above: " + "; ".join(labels) + "."
+
+
 def openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pictures from tools follow the tool results as one user message, since
+    a tool message carries only text and nothing may come between the results."""
     out: list[dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        if pending:
+            parts: list[dict[str, Any]] = [{"type": "text", "text": _seen(pending)}]
+            parts += [{"type": "image_url", "image_url": {"url": f"data:{i['mime']};base64,{i['data']}"}} for i in pending]
+            out.append({"role": "user", "content": parts})
+            pending.clear()
+
     for m in messages:
         role = m["role"]
+        if role != "tool":
+            flush()
         if role == "assistant" and m.get("tool_calls"):
             out.append({
                 "role": "assistant",
@@ -155,8 +185,10 @@ def openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             })
         elif role == "tool":
             out.append({"role": "tool", "tool_call_id": m.get("tool_call_id", ""), "content": m.get("content", "")})
+            pending += m.get("images") or []
         else:
             out.append({"role": role, "content": m.get("content", "")})
+    flush()
     return out
 
 
@@ -192,7 +224,11 @@ def anthropic_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[s
                 blocks.append({"type": "tool_use", "id": c["id"], "name": c["name"], "input": c.get("arguments") or {}})
             push("assistant", blocks or [{"type": "text", "text": " "}])
         elif role == "tool":
-            push("user", [{"type": "tool_result", "tool_use_id": m.get("tool_call_id", ""), "content": m.get("content", "")}])
+            content: Any = m.get("content", "")
+            if m.get("images"):
+                content = [{"type": "text", "text": content or " "}] + [
+                    {"type": "image", "source": {"type": "base64", "media_type": i["mime"], "data": i["data"]}} for i in m["images"]]
+            push("user", [{"type": "tool_result", "tool_use_id": m.get("tool_call_id", ""), "content": content}])
     if out and out[0]["role"] != "user":
         out.insert(0, {"role": "user", "content": [{"type": "text", "text": " "}]})
     return "\n\n".join(p for p in system_parts if p), out
@@ -204,8 +240,17 @@ def anthropic_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        if pending:
+            out.append({"role": "user", "content": _seen(pending), "images": [i["data"] for i in pending]})
+            pending.clear()
+
     for m in messages:
         role = m["role"]
+        if role != "tool":
+            flush()
         if role == "assistant" and m.get("tool_calls"):
             out.append({
                 "role": "assistant",
@@ -214,8 +259,10 @@ def ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             })
         elif role == "tool":
             out.append({"role": "tool", "content": m.get("content", ""), "tool_name": m.get("name", "")})
+            pending += m.get("images") or []
         else:
             out.append({"role": role, "content": m.get("content", "")})
+    flush()
     return out
 
 
@@ -529,3 +576,4 @@ async def list_models(target: Target, *, guard: Guard | None = None,
         if target.provider == "gemini":
             names = [n.removeprefix("models/") for n in names]
     return sorted({n for n in names if n})
+

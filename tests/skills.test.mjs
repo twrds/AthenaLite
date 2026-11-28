@@ -42,6 +42,15 @@ const routes = {
     ],
   }),
   "GET /api/chat/models": () => ({ groups: [], default: baseState().model }),
+  "GET /api/chat/sessions/s-asked": () => ({
+    session: { id: "s-asked", title: "Install skills", createdAt: 1, updatedAt: 2, model: null, folders: [], running: false },
+    messages: [
+      { id: "q1", role: "user", text: "Install the useful ones from https://github.com/owner/skills/tree/main/skills please", attachments: [], at: NOW },
+      { id: "q2", role: "assistant", text: "Installed two skills.", files: [], sources: [], notices: [], error: null, at: NOW,
+        steps: [{ id: "x1", label: "Found 3 skills at owner/skills", status: "done", tool: "skill_browse" },
+          { id: "x2", label: "Installed 2 skills", status: "done", tool: "skill_install" }] },
+    ],
+  }),
 };
 
 await startPage({ routes, hash: "#/settings/skills" });
@@ -208,6 +217,17 @@ await test("in chat, a GitHub skill link offers Learn this skill, which shows th
   await goTo("#/chat/s-link");
   await settle(80);
   assert.equal(text(document.querySelector(".learn-card .aicard-title")), "Skill learned");
+});
+
+await test("when the answer installs the skills itself, the message has no Learn card", async () => {
+  await goTo("#/chat/s-asked");
+  await settle(80);
+  assert.equal(document.querySelectorAll(".learn-card").length, 0);
+  assert.deepEqual([...document.querySelectorAll(".ai .step")].map(text), ["Found 3 skills at owner/skills", "Installed 2 skills"]);
+  const { handlesSkills } = await import(new URL("../static/js/views/chat.js", import.meta.url).href);
+  assert.equal(handlesSkills({ steps: [], confirm: { tool: "skill_install" } }), true, "while the OK card waits");
+  assert.equal(handlesSkills({ steps: [{ tool: "read_file" }] }), false);
+  assert.equal(handlesSkills(undefined), false);
 });
 
 done();

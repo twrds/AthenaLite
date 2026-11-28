@@ -22,6 +22,11 @@ an MCP tool marked read-only and an API GET run, everything else asks; in Ask
 first every one of them asks. Skills add `skill_read`, which only reads the
 skill folders; a skill's scripts run only through `run_python`.
 
+Installing skills from chat: `skill_browse` reads what a GitHub link holds
+(runs in Auto, asks in Ask first) and `skill_install` installs the skills the
+person or the model picked. Installing always asks, in every mode, with one
+card for all of them. Neither is offered to agents.
+
 Memory (src/memory.py) adds `memory_search`, `memory_save` and `memory_forget`.
 They never ask: memory is the person's own file, every change shows under the
 answer, and every change can be undone. `memory_save` refuses a line copied
@@ -92,6 +97,8 @@ class ToolContext:
     #: Text this turn took from outside (tool results, attached files, mentioned
     #: mail): a memory line may not copy it.
     outside: list[str] = field(default_factory=list)
+    #: The model can see pictures, so look_at is offered (False once it refused one).
+    vision: bool = True
 
     @property
     def roots(self) -> list[Path]:
@@ -123,6 +130,8 @@ class Outcome:
     sources: list[dict[str, Any]] = field(default_factory=list)
     #: Memory lines this call saved or took out, for the line under the answer.
     memory: list[dict[str, Any]] = field(default_factory=list)
+    #: Pictures for the model to look at: [{mime, data (base64), label}]. Never saved.
+    images: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ToolError(AthenaError):
@@ -228,7 +237,7 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
     names = [n for n, t in TOOLS.items()
              if (ctx.web or t["effect"] != "web") and (ctx.mail or not n.startswith("mail_"))
              and (ctx.calendar or not n.startswith("calendar_")) and (ctx.skills or t["effect"] != "skill")
-             and _memory_offered(n, ctx)
+             and _memory_offered(n, ctx) and (ctx.vision or n != "look_at")
              and (ctx.allowed is None or n in ctx.allowed or n.startswith("memory_"))]
     out = [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
     out += [{"name": n, "description": t["description"], "parameters": t["parameters"]} for n, t in ctx.extra.items()
@@ -252,7 +261,7 @@ def spec_of(name: str, ctx: ToolContext) -> dict[str, Any] | None:
 def paths_of(name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
     keys = {"note_links": ["path"], "read_file": ["path"], "list_files": ["path"], "search_files": ["path"], "write_file": ["path"],
             "edit_file": ["path"], "create_word": ["path"], "edit_word": ["path"], "create_spreadsheet": ["path"],
-            "edit_spreadsheet": ["path"], "create_slides": ["path"], "edit_slides": ["path"], "move_to_trash": ["path"],
+            "edit_spreadsheet": ["path"], "create_slides": ["path"], "edit_slides": ["path"], "move_to_trash": ["path"], "look_at": ["path"],
             "run_python": ["save_to"]}.get(name, [])
     out: list[Path] = []
     for key in keys:
@@ -283,6 +292,12 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
         return Decision(action, title, detail)
     if effect == "skill":
         return Decision("allow") if ctx.skills else Decision("deny", detail="No skills are turned on.")
+    if effect == "skill_get":
+        if ctx.mode == "ask":
+            return Decision("ask", "Read the skills at this link?", str(args.get("link") or ""))
+        return Decision("allow")
+    if effect == "install":
+        return install_decision(args)
     if effect == "web" and not ctx.web:
         return Decision("deny", detail="Web search is off for this chat.")
     if effect == "send":
@@ -481,6 +496,30 @@ async def read_file(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     extra = f", {plural(meta['pages'], 'page')}" if meta.get("pages") else f", {plural(len(meta['sheets']), 'sheet')}" if meta.get("sheets") else ""
     note = "\n[the file was longer and was cut]" if result.get("truncated") else ""
     return Outcome(_cap(result["text"] + note, 60_000), f"Read {path.name}{extra}")
+
+
+@tool("look_at", "Look at pages of a PDF, or an image file, as pictures: drawings, charts, timelines, tables drawn as shapes, "
+      "scans and photos, where the text alone does not show the answer. Up to 4 pages at a time.",
+      _schema({"path": PATH, "pages": {"type": "string", "description": "For a PDF: page numbers like 3, 3-5 or 2, 4. The first page if left out."}},
+              ["path"]), "read")
+async def look_at(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import pageview
+
+    path = resolve(ctx, args.get("path"))
+    if not path.is_file():
+        raise ToolError(f"There is no file at {display(ctx, path)}.")
+    if not pageview.can_look(path):
+        raise ToolError("look_at shows PDF pages and images. Read other files with read_file.")
+    pictures, count = await asyncio.to_thread(pageview.render, path, args.get("pages"))
+    if path.suffix.lower() == ".pdf":
+        numbers = [p["page"] for p in pictures]
+        what = f"page{'s' if len(numbers) > 1 else ''} {', '.join(str(n) for n in numbers)} of {path.name} ({count} pages)"
+    else:
+        what = path.name
+    return Outcome(f"Here {'are' if len(pictures) > 1 else 'is'} {what}, as {'pictures' if len(pictures) > 1 else 'a picture'}. "
+                   "Read what you need from them.", f"Looked at {what}", images=pictures)
 
 
 def _write_step(ctx: ToolContext, path: Path, existed: bool, summary: str) -> Outcome:
@@ -735,6 +774,140 @@ async def skill_read(args: dict[str, Any], ctx: ToolContext) -> Outcome:
 
     text, step = await asyncio.to_thread(work)
     return Outcome(_cap(text, 60_000), step)
+
+
+# Installing skills from a GitHub link pasted in chat (src/skills.py).
+
+#: What skill_browse found, by link, so skill_install installs what was shown.
+_BROWSED: dict[str, tuple[float, dict[str, Any]]] = {}
+BROWSE_KEEP = 30 * 60
+INSTALL_MAX = 20
+
+
+def _picked(args: dict[str, Any]) -> list[dict[str, str]]:
+    """The skills a skill_install call names: [{name, why}]."""
+    out: list[dict[str, str]] = []
+    for item in args.get("skills") or []:
+        if isinstance(item, str):
+            item = {"name": item}
+        if isinstance(item, dict) and str(item.get("name") or "").strip():
+            out.append({"name": str(item["name"]).strip()[:80], "why": " ".join(str(item.get("why") or "").split())[:200]})
+    return out[:INSTALL_MAX + 1]
+
+
+def install_decision(args: dict[str, Any]) -> Decision:
+    from src import skills
+
+    link = str(args.get("link") or "").strip()
+    source = skills.parse_github(link)
+    if source is None:
+        return Decision("deny", detail="Give the GitHub link the skills are at.")
+    picked = _picked(args)
+    if len(picked) > INSTALL_MAX:
+        return Decision("deny", detail=f"Install up to {INSTALL_MAX} skills at a time.")
+    if not picked:
+        guess = posixpath_base(source.path) or source.repo
+        picked = [{"name": guess, "why": ""}]
+    lines = [f"- {p['name']}" + (f": {p['why']}" if p["why"] else "") for p in picked]
+    have = [p["name"] for p in picked if (skills.root() / p["name"] / skills.SKILL_FILE).is_file()]
+    notes = [f"From github.com/{source.owner}/{source.repo}" + (f"/{source.path}" if source.path else "")]
+    if have:
+        notes.append(f"Replaces what you have: {', '.join(have)}.")
+    notes.append("A skill is instructions. Its scripts run only in the Python sandbox.")
+    count = len(picked)
+    title = f"Install {count} skills?" if count > 1 else f"Install the skill {picked[0]['name']}?"
+    return Decision("ask", title, "\n".join(lines) + "\n\n" + "\n".join(notes))
+
+
+def posixpath_base(path: str) -> str:
+    return path.rstrip("/").rsplit("/", 1)[-1] if path else ""
+
+
+async def _browsed(link: str) -> dict[str, Any]:
+    import time
+
+    from core import database as dbm
+    from src import skills
+
+    kept = _BROWSED.get(link)
+    if kept and time.monotonic() - kept[0] < BROWSE_KEEP:
+        return kept[1]
+    db = dbm.SessionLocal()
+    try:
+        found = await skills.browse(db, link)
+    finally:
+        db.close()
+    _BROWSED[link] = (time.monotonic(), found)
+    return found
+
+
+@tool("skill_browse", "See which skills a GitHub link holds (one skill, or a folder or repository of many): each one's name, "
+      "description, size, and whether it has scripts or is installed already. Use it when the person shares a link to skills, "
+      "before skill_install.",
+      _schema({"link": {"type": "string", "description": "The GitHub link, like https://github.com/owner/repo/tree/main/skills."}}, ["link"]),
+      "skill_get")
+async def skill_browse(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    link = str(args.get("link") or "").strip()
+    found = await _browsed(link)
+    lines = []
+    for item in found["skills"]:
+        facts = [f"{item['files']} files", "has scripts" if item["hasScripts"] else "", "installed already" if item["installed"] else "",
+                 item.get("problem") or ""]
+        lines.append(f"- {item['name']}: {item['description'] or '(no description)'} [{', '.join(f for f in facts if f)}]")
+    more = f"\n...and {found['more']} more not listed." if found["more"] else ""
+    count = len(found["skills"])
+    head = f"{count} skill{'s' if count != 1 else ''} at {found['repo']}:"
+    tail = ("\n\nTo install, call skill_install with this link and the skills, each with a short reason why. "
+            "The person approves the install.")
+    return Outcome(_cap(f"{head}\n" + "\n".join(lines) + more + tail), f"Found {plural(count, 'skill')} at {found['repo']}")
+
+
+@tool("skill_install", "Install skills from a GitHub link. Name the skills (as skill_browse lists them), each with a short reason. "
+      "For a link to one skill, the list can be left out. The person approves before anything is installed.",
+      _schema({"link": {"type": "string", "description": "The GitHub link the skills are at."},
+               "skills": {"type": "array", "description": "The skills to install.",
+                          "items": {"type": "object", "properties": {"name": {"type": "string"}, "why": {"type": "string"}},
+                                    "required": ["name"]}}}, ["link"]), "install")
+async def skill_install(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    from core import database as dbm
+    from src import skills
+
+    link = str(args.get("link") or "").strip()
+    found = await _browsed(link)
+    by_name = {item["name"]: item for item in found["skills"]}
+    wanted = [p["name"] for p in _picked(args)] or ([found["skills"][0]["name"]] if len(found["skills"]) == 1 else [])
+    if not wanted:
+        raise ToolError("That link holds several skills. Name the ones to install.")
+    done: list[str] = []
+    failed: list[str] = []
+    db = dbm.SessionLocal()
+    try:
+        for name in wanted:
+            item = by_name.get(name)
+            if item is None:
+                failed.append(f"{name}: not at that link")
+                continue
+            try:
+                bundle = await skills.from_github(db, item["link"])
+                if not isinstance(bundle, skills.Bundle):
+                    raise ToolError("that folder holds more than one skill")
+                skills.install_bundle(db, bundle, replace=True)
+                done.append(bundle.name)
+            except AthenaError as exc:
+                failed.append(f"{name}: {exc.message}")
+        ctx.skills = skills.enabled(db)
+    finally:
+        db.close()
+    _BROWSED.pop(link, None)
+    parts = []
+    if done:
+        parts.append(f"Installed and turned on: {', '.join(done)}. They are listed in Settings, Skills. Load one with skill_read before following it.")
+    if failed:
+        parts.append("Not installed:\n" + "\n".join(f"- {f}" for f in failed))
+    step = f"Installed {plural(len(done), 'skill')}" if done else "Installed no skills"
+    if failed and done:
+        step += f", {len(failed)} could not be"
+    return Outcome("\n\n".join(parts), step, ok=bool(done))
 
 
 def _addresses(value: Any) -> list[str]:

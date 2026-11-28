@@ -225,7 +225,15 @@ def _read_pdf(path: Path, max_chars: int) -> tuple[str, dict]:
     if len(pages) > MAX_PAGES and not stopped:
         notes.append(f"Only the first {MAX_PAGES} of {len(pages)} pages were read.")
     if pages and not with_text:
-        notes.append("This PDF has no text layer (most likely a scan), so there is no text to read.")
+        notes.append("This PDF has no text layer (most likely a scan), so there is no text to read. Look at its pages with look_at.")
+    from src import pageview
+
+    drawn = pageview.drawn_pages(path)
+    if drawn and with_text:
+        # A drawing, chart or timeline has no text to read: the model is told where to look.
+        meta["drawn_pages"] = drawn
+        notes.append(f"Pages with drawings, charts or images: {pageview.page_list(drawn)}. Their text does not show what is drawn; "
+                     "look at a page with look_at when the answer depends on it.")
     if notes:
         meta["note"] = " ".join(notes)
         parts.append("[" + " ".join(notes) + "]")

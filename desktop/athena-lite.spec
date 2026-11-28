@@ -26,7 +26,7 @@ import os
 import sys
 
 from packaging.requirements import Requirement
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
 REPO = os.path.abspath(os.path.join(SPECPATH, ".."))  # noqa: F821 - set by PyInstaller
 
@@ -95,6 +95,8 @@ hiddenimports = [
     *collect_submodules("docx"),
     *collect_submodules("pptx"),
     *collect_submodules("pypdf"),
+    *collect_submodules("pypdfium2"),
+    *collect_submodules("pypdfium2_raw"),
     *collect_submodules("PIL"),
     *script_stdlib(),
 ]
@@ -116,12 +118,15 @@ datas = [
     *collect_data_files("pptx"),
     # The certificate bundle httpx uses.
     *collect_data_files("certifi"),
+    # PDFium draws PDF pages for look_at; pypdfium2 reads its version files at import.
+    *collect_data_files("pypdfium2"),
+    *collect_data_files("pypdfium2_raw"),
 ]
 
 a = Analysis(  # noqa: F821
     [os.path.join(REPO, "desktop", "backend.py")],
     pathex=[REPO],
-    binaries=[],
+    binaries=[*collect_dynamic_libs("pypdfium2_raw")],
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

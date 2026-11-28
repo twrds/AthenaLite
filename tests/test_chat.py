@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from core.database import ChatMessage, set_pref, set_secret
-from src import chat, chattools
+from src import chat, chattools, live
 from tests.fakemodel import FakeModel
 
 LOCAL = {"kind": "local", "provider": "lmstudio", "label": "LM Studio", "baseUrl": "http://127.0.0.1:1234/v1", "model": "local-model"}
@@ -433,3 +433,73 @@ def test_the_retry_route_streams_a_new_answer(client, db, vault, monkeypatch) ->
     loaded = client.get(f"/api/chat/sessions/{session.id}").json()
     texts = [m.get("text") for m in loaded["messages"]]
     assert texts == ["Hello", "Hi again."]
+
+
+# Naming a chat.
+
+
+def test_the_model_names_a_chat_after_its_first_message(db, vault, monkeypatch) -> None:
+    monkeypatch.setenv("ATHENA_LITE_TITLES", "1")
+    scheduled = []
+    monkeypatch.setattr(chat, "schedule_title", lambda *a, **k: scheduled.append((a, k)))
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "Here are the dates.")], [("text", '<think>short</think>Title: "VM670 release date."')]])
+    asked = "can you find the release date of VM670 in the roadmap pdf please, and also VM640"
+    events = run(session.id, asked, fake)
+    assert next(e for e in events if e["type"] == "start")["title"] == asked[:60], "the first line stands in"
+    [(args, kwargs)] = scheduled
+    assert args[0] == session.id and args[1] == asked[:60] and args[3] == asked
+    live.reset()
+    found = asyncio.run(chat.name_chat(*args, **kwargs))
+    assert found == "VM670 release date"
+    ask = fake.requests[-1]["body"]["messages"]
+    assert ask[0]["content"] == chat.TITLE_PROMPT and ask[1]["content"] == asked
+    assert any('"title": "VM670 release date"' in frame for _seq, frame in live._ring), "the rail hears it"
+    db.expire_all()
+    assert chat.get_session(db, session.id).title == "VM670 release date"
+
+
+def test_a_chat_renamed_by_hand_is_never_renamed_by_the_model(db, vault) -> None:
+    session = chat.create_session(db)
+    session.title = "My own name"
+    db.commit()
+    fake = FakeModel([[("text", "Supplier list")]])
+    assert asyncio.run(chat.name_chat(session.id, "first line", chat.target_for(db, None), "x", transport=fake.transport)) == ""
+    db.expire_all()
+    assert chat.get_session(db, session.id).title == "My own name"
+
+
+def test_a_title_answer_that_is_not_a_title_keeps_the_first_line(db, vault) -> None:
+    session = chat.create_session(db)
+    run(session.id, "Hello there", FakeModel([[("text", "Hi.")]]))
+    for reply in ["", "<think>hmm</think>", "This conversation is about many different things and it would take a lot of words to say."]:
+        fake = FakeModel([[("text", reply)]])
+        assert asyncio.run(chat.name_chat(session.id, "Hello there", chat.target_for(db, None), "Hello there", transport=fake.transport)) == ""
+    failing = FakeModel([[("text", "x")]])
+    failing.fail_with = (500, "down")
+    assert asyncio.run(chat.name_chat(session.id, "Hello there", chat.target_for(db, None), "Hello there", transport=failing.transport)) == ""
+    db.expire_all()
+    assert chat.get_session(db, session.id).title == "Hello there"
+
+
+@pytest.mark.parametrize("raw, want", [("Supplier invoice check", "Supplier invoice check"), ("**Weekly report.**", "Weekly report"),
+                                       ("Chat title: 'Harbor Mill callout'", "Harbor Mill callout"), ("“Q3 numbers”\n\nmore", "Q3 numbers")])
+def test_titles_are_tidied(raw: str, want: str) -> None:
+    assert chat.clean_title(raw) == want
+
+
+def test_only_a_new_chat_is_named_and_never_an_agents(db, vault, monkeypatch) -> None:
+    monkeypatch.setenv("ATHENA_LITE_TITLES", "1")
+    called = []
+    monkeypatch.setattr(chat, "schedule_title", lambda *a, **k: called.append(a[0]))
+    session = chat.create_session(db)
+    run(session.id, "First", FakeModel([[("text", "Hi.")]]))
+    run(session.id, "Second", FakeModel([[("text", "Hi.")]]))
+    assert called == [session.id]
+    from core.database import ChatSession
+
+    hidden = ChatSession(id="agentchat", title="New chat", kind="agent")
+    db.add(hidden)
+    db.commit()
+    run("agentchat", "Task", FakeModel([[("text", "Done.")]]))
+    assert called == [session.id]

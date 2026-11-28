@@ -1,7 +1,7 @@
 /** Chat: composer, streaming answers, steps, files, sources, the OK card, stop, and loading a chat. */
 
 import assert from "node:assert/strict";
-import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
+import { baseState, byText, calls, click, done, goTo, settle, sources, startPage, test, text } from "./_env.mjs";
 
 const { clockTime, dayLabel, fullDateTime } = await import(new URL("../static/js/dom.js", import.meta.url).href);
 
@@ -524,6 +524,17 @@ await test("a message can be only mentions", async () => {
   assert.equal(sendBtn().disabled, false);
   click(composer().querySelector('[aria-label="Remove plan.md"]'));
   assert.equal(sendBtn().disabled, true);
+});
+
+await test("when the model names the chat, the title above it changes", async () => {
+  const id = location.hash.split("/").pop();
+  const before = text(document.querySelector("#view-title"));
+  sources[0].emit("chats", { id: "someone-else", title: "Another chat" });
+  await settle(40);
+  assert.equal(text(document.querySelector("#view-title")), before, "another chat's name changes nothing here");
+  sources[0].emit("chats", { id, title: "VM670 release date" });
+  await settle(40);
+  assert.equal(text(document.querySelector("#view-title")), "VM670 release date");
 });
 
 done();

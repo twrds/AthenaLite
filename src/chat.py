@@ -335,6 +335,12 @@ def _with_attachments(text: str, meta: dict[str, Any]) -> str:
         if budget <= 0 or not path.is_file():
             parts.append(header)
             continue
+        from src import pageview
+
+        if path.suffix.lower() in pageview.IMAGE_SUFFIXES:
+            # A picture has no text: the model looks at it.
+            parts.append(f"{header}\n(An image. To see it, use look_at with the path {path}.)")
+            continue
         try:
             body = office.read_file(path, max_chars=min(ATTACHMENT_LIMIT, budget))["text"]
         except AthenaError as exc:
@@ -357,6 +363,12 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
         target = ""
     if name in ("app_read", "app_write"):
         target = args.get("app") or ""
+    if name in ("skill_browse", "skill_install"):
+        from src import skills
+
+        source = skills.parse_github(str(args.get("link") or ""))
+        where = f"{source.owner}/{source.repo}" if source else "GitHub"
+        return f"Reading the skills at {where}" if name == "skill_browse" else f"Installing skills from {where}"
     verbs = {"web_search": "Searching the web", "web_fetch": "Reading a page", "list_files": "Listing files",
              "search_files": "Searching files", "read_file": "Reading", "write_file": "Writing", "edit_file": "Editing",
              "create_word": "Writing", "edit_word": "Editing", "create_spreadsheet": "Writing", "edit_spreadsheet": "Editing",
@@ -365,6 +377,7 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
              "mail_draft": "Writing a draft", "mail_send": "Sending an email", "calendar_agenda": "Reading the calendar",
              "calendar_search": "Searching the calendar for", "calendar_add": "Adding an event", "calendar_edit": "Changing an event",
              "app_list": "Looking at the apps", "app_read": "Reading", "app_write": "Saving in",
+             "look_at": "Looking at",
              "memory_search": "Looking in memory", "memory_save": "Saving to memory", "memory_forget": "Taking a line out of memory"}
     verb = verbs.get(name, name)
     return f"{verb} {Path(str(target)).name if name not in ('web_search', 'web_fetch') else target}".strip()
@@ -408,6 +421,8 @@ async def run_turn(
         session = get_session(db, session_id)
         target = target_for(db, _loads(session.model_json, None))
         ctx = tool_context(db, session, web=web, mode=mode)
+        # A model that once refused a picture is not offered look_at again.
+        ctx.vision = _vision_key(target) not in (get_pref(db, "noVision", []) or [])
         if shape is not None:
             shape(ctx)
         if retry:
@@ -420,9 +435,11 @@ async def run_turn(
             # Mentions are read now: a chip for the page, and the text the model gets.
             resolved = chatrefs.resolve(db, references or [], session_id=session_id)
             user = _save(db, session_id, "user", text, meta={"attachments": attachments or [], "references": resolved})
+        first_title = ""
         if session.title in ("", "New chat"):
             first = (attachments or [{}])[0].get("name") or (resolved or [{}])[0].get("label")
             session.title = (text or first or "New chat").splitlines()[0][:60]
+            first_title = session.title
         session.updated_at = now_ms()
         db.commit()
         yield {"type": "start", "sessionId": session_id, "messageId": user.id, "title": session.title, "retry": retry,
@@ -445,6 +462,9 @@ async def run_turn(
         last_meta: dict[str, Any] = {}
         last_row: ChatMessage | None = None
         for _round in range(MAX_ROUNDS):
+            if tools and _round:
+                # A skill installed in this turn can be read in the next round.
+                tools = chattools.definitions(ctx)
             answer = ""
             calls: list[dict[str, Any]] = []
             meta: dict[str, Any] = {"steps": [], "files": [], "sources": [], "notices": []}
@@ -456,6 +476,25 @@ async def run_turn(
             if _round == 0 and recalled.used:
                 yield {"type": "memory", "used": recalled.used}
             try:
+                async for event in providers.stream_chat(target, messages, tools, guard=model_guard, transport=transport):
+                    if session_id in _STOP:
+                        break
+                    if event["type"] == "text":
+                        answer += event["text"]
+                        yield event
+                    elif event["type"] == "reasoning":
+                        yield event
+                    elif event["type"] == "tool_calls":
+                        calls = event["calls"]
+            except providers.ImagesUnsupported:
+                # It cannot see: say so once, forget the pictures, and answer without them.
+                _remember_blind(db, target)
+                ctx.vision = False
+                _drop_images(messages, "This model cannot see pictures, so they were not shown.")
+                tools = chattools.definitions(ctx) if tools else []
+                note = f"{target.model} can't see images. Pick a model that can for drawings and charts."
+                meta["notices"].append(note)
+                yield {"type": "notice", "text": note}
                 async for event in providers.stream_chat(target, messages, tools, guard=model_guard, transport=transport):
                     if session_id in _STOP:
                         break
@@ -499,6 +538,8 @@ async def run_turn(
                 break
 
             messages.append({"role": "assistant", "content": answer, "tool_calls": calls})
+            # Only the newest pictures go again: earlier ones would fill the model's room.
+            _drop_images(messages, "These pictures were shown in an earlier step.")
             for call in calls:
                 holder: dict[str, Any] = {}
                 async for event in _call_events(call, ctx, meta, session_id, holder, confirm_timeout):
@@ -506,7 +547,10 @@ async def run_turn(
                 result: chattools.Outcome = holder["result"]
                 saved_lines += [m for m in result.memory if m.get("action") == "saved"]
                 _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
-                messages.append({"role": "tool", "content": result.content, "tool_call_id": call["id"], "name": call["name"]})
+                message = {"role": "tool", "content": result.content, "tool_call_id": call["id"], "name": call["name"]}
+                if result.images and ctx.vision:
+                    message["images"] = result.images
+                messages.append(message)
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
                 db.commit()
                 if session_id in _STOP:
@@ -548,6 +592,9 @@ async def run_turn(
         session = get_session(db, session_id)
         session.updated_at = now_ms()
         db.commit()
+        if first_title and session.kind != "agent" and session_id not in _STOP and titles_on():
+            # The first line stands in until the model has named the chat.
+            schedule_title(session_id, first_title, target, text or first_title, transport=transport)
         yield {"type": "done", "messageId": last_id, "title": session.title}
     except AthenaError as exc:
         _save(db, session_id, "assistant", "", meta={"error": exc.message})
@@ -558,6 +605,99 @@ async def run_turn(
         db.close()
         # A stopped answer may end after its last save, so the rail hears it here.
         live.publish("chats", {"id": session_id, "running": False})
+
+
+# Naming a chat after its first answer.
+
+TITLE_PROMPT = ("Write a short title for a chat that starts with the message below: 3 to 6 words that say what it is about. "
+                "Plain words in the language of the message, no quotes, no period at the end. Answer with the title only.")
+TITLE_TIMEOUT = 60.0
+_title_tasks: set[asyncio.Task] = set()
+
+
+def titles_on() -> bool:
+    import os
+
+    return os.environ.get("ATHENA_LITE_TITLES", "1") != "0"
+
+
+def clean_title(raw: str) -> str:
+    """The title in a model's answer, or "" when there is none worth using."""
+    import re
+
+    text = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    line = re.sub(r"^(?:title|chat title)\s*:\s*", "", lines[0], flags=re.I)
+    line = line.strip().strip("*#").strip().strip("\"'“”‘’`").strip().rstrip(".")
+    if not line or len(line) > 80 or len(line.split()) > 12:
+        return ""
+    return line[:60]
+
+
+async def name_chat(session_id: str, first_title: str, target: providers.Target, message: str, *, transport: Any = None) -> str:
+    """Ask the chat's own model for a title, and use it unless the chat was renamed meanwhile."""
+    db = dbm.SessionLocal()
+    try:
+        guard = guard_for(db, endpoint=True)
+    finally:
+        db.close()
+    chunks: list[str] = []
+
+    async def collect() -> None:
+        wire = [{"role": "system", "content": TITLE_PROMPT}, {"role": "user", "content": message[:1500]}]
+        async for event in providers.stream_chat(target, wire, [], guard=guard, max_tokens=400, temperature=0.2, transport=transport):
+            if event["type"] == "text":
+                chunks.append(event["text"])
+
+    try:
+        await asyncio.wait_for(collect(), timeout=TITLE_TIMEOUT)
+    except (AthenaError, TimeoutError, OSError):
+        return ""
+    title = clean_title("".join(chunks))
+    if not title:
+        return ""
+    db = dbm.SessionLocal()
+    try:
+        session = db.get(ChatSession, session_id)
+        if session is None or session.title != first_title:
+            return ""
+        session.title = title
+        db.commit()
+    finally:
+        db.close()
+    live.publish("chats", {"id": session_id, "title": title})
+    return title
+
+
+def schedule_title(session_id: str, first_title: str, target: providers.Target, message: str, *, transport: Any = None) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(name_chat(session_id, first_title, target, message, transport=transport))
+    _title_tasks.add(task)
+    task.add_done_callback(_title_tasks.discard)
+
+
+def _vision_key(target: providers.Target) -> str:
+    return f"{target.root()} {target.model}"
+
+
+def _remember_blind(db: Session, target: providers.Target) -> None:
+    from core.database import set_pref
+
+    known = list(get_pref(db, "noVision", []) or [])
+    if _vision_key(target) not in known:
+        set_pref(db, "noVision", [*known, _vision_key(target)][-50:])
+        db.commit()
+
+
+def _drop_images(messages: list[dict[str, Any]], note: str) -> None:
+    for message in messages:
+        if message.pop("images", None):
+            message["content"] = f"{message.get('content') or ''} ({note})".strip()
 
 
 def _learning(db: Session) -> bool:
@@ -603,8 +743,8 @@ async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: d
 
     if decision.action == "deny":
         label = f"Not allowed: {decision.detail}"
-        meta["steps"].append({"id": step_id, "label": label, "status": "failed"})
-        yield {"type": "step", "id": step_id, "label": label, "status": "failed"}
+        meta["steps"].append({"id": step_id, "label": label, "status": "failed", "tool": name})
+        yield {"type": "step", "id": step_id, "label": label, "status": "failed", "tool": name}
         out["result"] = chattools.Outcome(f"Not allowed: {decision.detail}", label, ok=False)
         return
 
@@ -624,8 +764,8 @@ async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: d
         yield {"type": "confirmed", "id": confirm_id, "allow": allow}
         if not allow:
             label = f"Skipped: {decision.title.rstrip('?')}"
-            meta["steps"].append({"id": step_id, "label": label, "status": "skipped"})
-            yield {"type": "step", "id": step_id, "label": label, "status": "skipped"}
+            meta["steps"].append({"id": step_id, "label": label, "status": "skipped", "tool": name})
+            yield {"type": "step", "id": step_id, "label": label, "status": "skipped", "tool": name}
             out["result"] = chattools.Outcome("The person said no. Do not try this again; continue without it.", label, ok=False)
             return
 
@@ -648,14 +788,14 @@ def _reindex(ctx: chattools.ToolContext, files: list[dict[str, Any]]) -> None:
 
 
 async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], step_id: str) -> AsyncIterator[dict[str, Any]]:
-    yield {"type": "step", "id": step_id, "label": _running_label(name, args, ctx), "status": "running"}
+    yield {"type": "step", "id": step_id, "label": _running_label(name, args, ctx), "status": "running", "tool": name}
     outcome = await chattools.run(name, args, ctx)
     if not name.startswith("memory_"):
         # What a tool brought in was written by others: memory may not copy it.
         ctx.outside.append(outcome.content[:50_000])
     status = "done" if outcome.ok else "failed"
-    meta["steps"].append({"id": step_id, "label": outcome.step, "status": status})
-    yield {"type": "step", "id": step_id, "label": outcome.step, "status": status}
+    meta["steps"].append({"id": step_id, "label": outcome.step, "status": status, "tool": name})
+    yield {"type": "step", "id": step_id, "label": outcome.step, "status": status, "tool": name}
     if outcome.files:
         meta["files"] += outcome.files
         _reindex(ctx, outcome.files)

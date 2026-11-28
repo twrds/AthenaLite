@@ -6,6 +6,7 @@ cryptography>=42
 pydantic>=2.7
 beautifulsoup4>=4.12
 pypdf>=5.0
+pypdfium2>=4.30,<5  # draws PDF pages as pictures for models that can see (look_at)
 python-docx>=1.1
 openpyxl>=3.1
 python-pptx>=1.0

@@ -72,7 +72,7 @@ ABILITIES: list[dict[str, Any]] = [
 KEYS = [a["key"] for a in ABILITIES]
 DEFAULT_ABILITIES = {"vault_read": True}
 
-READ_TOOLS = ["list_files", "search_files", "read_file"]
+READ_TOOLS = ["list_files", "search_files", "read_file", "look_at"]
 VAULT_TOOLS = ["vault_search", "note_links", "graph_query", "app_list", "app_read"]
 WRITE_TOOLS = ["write_file", "edit_file", "move_to_trash"]
 OFFICE_TOOLS = ["create_word", "edit_word", "create_spreadsheet", "edit_spreadsheet", "create_slides", "edit_slides"]

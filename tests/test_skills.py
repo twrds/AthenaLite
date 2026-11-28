@@ -438,3 +438,122 @@ def test_a_link_planted_in_an_installed_skill_is_never_followed(db, env, tmp_pat
     assert "planted.md" not in [f["path"] for f in skills.read(db, "tidy-notes")["files"]]
     os.symlink(folder, env["data"] / "skills" / "linked-skill")
     assert [s["name"] for s in skills.listing(db)] == ["tidy-notes"]
+
+
+# Installing from a link pasted in chat.
+
+FOLDER = "https://github.com/example-owner/skills/tree/main/skills"
+
+
+def ask_turn(session_id: str, text: str, fake: FakeModel, *, answer: bool, mode: str = "auto") -> list[dict]:
+    async def go() -> list[dict]:
+        events = []
+        async for event in chat.run_turn(session_id, text, transport=fake.transport, mode=mode):
+            events.append(event)
+            if event["type"] == "confirm":
+                assert chat.answer_confirm(event["id"], answer)
+        return events
+
+    return asyncio.run(go())
+
+
+@pytest.fixture
+def gh_chat(github, monkeypatch) -> fake_github.FakeGitHub:
+    monkeypatch.setattr(skills, "TRANSPORT", github.transport)
+    chattools._BROWSED.clear()
+    return github
+
+
+def test_browse_lists_every_skill_at_a_link_with_its_description(db, env, gh_chat) -> None:
+    found = asyncio.run(skills.browse(db, FOLDER))
+    assert found["repo"] == "example-owner/skills" and found["more"] == 0
+    assert [(s["name"], s["files"], s["hasScripts"], s["installed"]) for s in found["skills"]] == [
+        ("contract-review", 3, True, False), ("meeting-notes", 1, False, False)]
+    assert found["skills"][0]["description"].startswith("Checks a contract for risky terms")
+    assert found["skills"][0]["link"] == f"{FOLDER}/contract-review"
+    one = asyncio.run(skills.browse(db, LINK))
+    assert [s["name"] for s in one["skills"]] == ["contract-review"]
+
+
+def test_chat_installs_the_skills_the_model_picked_after_one_ok(db, vault, gh_chat) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([
+        [("call", "skill_browse", {"link": FOLDER})],
+        [("call", "skill_install", {"link": FOLDER, "skills": [{"name": "contract-review", "why": "you review supplier contracts"},
+                                                              {"name": "meeting-notes", "why": "for the weekly site meetings"}]})],
+        [("call", "skill_read", {"name": "meeting-notes"})],
+        [("text", "Both are installed.")],
+    ])
+    events = ask_turn(session.id, f"Install the skills from {FOLDER} that make sense for me", fake, answer=True)
+    listing = fake.requests[1]["body"]["messages"][-1]["content"]
+    assert "2 skills at example-owner/skills:" in listing
+    assert "- contract-review: Checks a contract for risky terms" in listing and "has scripts" in listing
+    [card] = [e for e in events if e["type"] == "confirm"]
+    assert card["title"] == "Install 2 skills?" and card["tool"] == "skill_install"
+    assert card["detail"].startswith("- contract-review: you review supplier contracts\n- meeting-notes: for the weekly site meetings\n\n"
+                                     "From github.com/example-owner/skills/skills")
+    assert "scripts run only in the Python sandbox" in card["detail"]
+    assert sorted(p.name for p in skills.root().iterdir() if not p.name.startswith(".")) == ["contract-review", "meeting-notes"]
+    assert {s["name"] for s in skills.enabled(db)} == {"contract-review", "meeting-notes"}
+    done = [e["label"] for e in events if e["type"] == "step" and e["status"] == "done"]
+    assert done[:2] == ["Found 2 skills at example-owner/skills", "Installed 2 skills"]
+    assert "skill_read" in {t["function"]["name"] for t in fake.requests[2]["body"]["tools"]}, "a skill installed now can be read now"
+    assert "Write: who came" in fake.requests[3]["body"]["messages"][-1]["content"]
+    running = [e for e in events if e["type"] == "step" and e["status"] == "running"]
+    assert running[0]["label"] == "Reading the skills at example-owner/skills" and running[0]["tool"] == "skill_browse"
+    turn = chat.transcript(db, session.id)[1]
+    assert [s["tool"] for s in turn["steps"]][:2] == ["skill_browse", "skill_install"]
+
+
+def test_a_link_to_one_skill_installs_it_without_naming_it(db, vault, gh_chat) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "skill_install", {"link": LINK})], [("text", "Installed.")]])
+    events = ask_turn(session.id, f"install this skill {LINK}", fake, answer=True)
+    assert next(e for e in events if e["type"] == "confirm")["title"] == "Install the skill contract-review?"
+    assert (skills.root() / "contract-review" / "SKILL.md").is_file()
+
+
+def test_saying_no_installs_nothing(db, vault, gh_chat) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "skill_install", {"link": LINK})], [("text", "Ok.")]])
+    events = ask_turn(session.id, "install it", fake, answer=False)
+    assert not (skills.root() / "contract-review").exists()
+    assert any(e["type"] == "step" and e["status"] == "skipped" and e["tool"] == "skill_install" for e in events)
+
+
+def test_a_skill_already_here_is_named_on_the_card_and_replaced(db, vault, gh_chat) -> None:
+    install(db, fetch(db, LINK, gh_chat))
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "skill_install", {"link": FOLDER, "skills": ["contract-review"]})], [("text", "Ok.")]])
+    events = ask_turn(session.id, "reinstall it", fake, answer=True)
+    assert "Replaces what you have: contract-review." in next(e for e in events if e["type"] == "confirm")["detail"]
+    assert any(e["type"] == "step" and e["label"] == "Installed 1 skill" for e in events)
+
+
+def test_a_name_not_at_the_link_and_too_many_at_once_are_refused(db, vault, gh_chat) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "skill_install", {"link": FOLDER, "skills": ["meeting-notes", "made-up"]})], [("text", "Ok.")]])
+    ask_turn(session.id, "go", fake, answer=True)
+    result = fake.requests[1]["body"]["messages"][-1]["content"]
+    assert "Installed and turned on: meeting-notes" in result and "- made-up: not at that link" in result
+    decision = chattools.install_decision({"link": FOLDER, "skills": [f"s{n}" for n in range(21)]})
+    assert decision.action == "deny" and "up to 20" in decision.detail
+    assert chattools.install_decision({"link": "https://example.com/x"}).action == "deny"
+
+
+def test_in_ask_first_reading_the_link_asks_too(db, vault, gh_chat) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "skill_browse", {"link": FOLDER})], [("text", "Ok.")]])
+    events = ask_turn(session.id, "what is there?", fake, answer=False, mode="ask")
+    assert next(e for e in events if e["type"] == "confirm")["title"] == "Read the skills at this link?"
+    assert not any(e["type"] == "step" and e["status"] == "done" for e in events)
+
+
+def test_agents_never_install_skills(db, vault, gh_chat) -> None:
+    agent = agents.create(db, {"name": "Helper", "abilities": {"vault_read": True, "web": True, "skills": True}})
+    fake = FakeModel([[("call", "skill_install", {"link": LINK})], [("text", "Could not.")]])
+    run = agentrun.start(db, agent.id, "install a skill", transport=fake.transport)
+    assert agentrun.wait(run.id, 20)
+    names = {t["function"]["name"] for t in fake.requests[0]["body"].get("tools") or []}
+    assert not names & {"skill_browse", "skill_install"}
+    assert not (skills.root() / "contract-review").exists()

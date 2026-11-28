@@ -27,6 +27,8 @@ os.environ["ATHENA_LITE_MAIL_WORKER"] = "0"
 os.environ["ATHENA_LITE_CALENDAR_WORKER"] = "0"
 # Schedules run only when a test calls them (src/scheduler.py tick and events).
 os.environ["ATHENA_LITE_SCHEDULER"] = "0"
+# Chats are named by the model only in the tests that say so.
+os.environ["ATHENA_LITE_TITLES"] = "0"
 # No test asks GitHub for updates unless it says so.
 os.environ["ATHENA_LITE_UPDATE_CHECK"] = "0"
 os.environ["USERPROFILE"] = str(_SESSION / "home")
