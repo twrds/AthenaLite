@@ -161,8 +161,8 @@ select.input { padding-right: 28px; }
 .opt:hover { background: var(--hover); }
 .opt:active { background: var(--press); }
 .opt[aria-checked="true"] { border-color: var(--ink); }
-.opt .meta { margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 55%; }
-.opt .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.opt .meta { flex: 0 3 auto; min-width: 0; margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 55%; }
+.opt .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---------- First run ---------- */
 .welcome { display: flex; justify-content: center; flex: 1; overflow: auto; padding: 56px 24px; }
@@ -181,6 +181,7 @@ select.input { padding-right: 28px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .inline { display: flex; gap: 8px; margin-top: 8px; }
 .inline .input { flex: 1; }
+.inline > .btn:not(.sm) { height: 34px; }
 .more { margin-top: 8px; font-size: 12.5px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
 .more:hover { color: var(--ink); }
 
@@ -728,7 +729,7 @@ mark.hl { padding: 0 5px; border-radius: 4px; background: var(--sunken); color: 
 .note-pane { display: flex; flex-direction: column; }
 .note { padding: 24px 44px 60px; }
 .note .col { max-width: 700px; }
-.note-tools { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.note-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; }
 .note-tools .sp { flex: 1; }
 .note-tools .btn { text-decoration: none; }
 .crumbs { font-size: 12.5px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -756,7 +757,7 @@ mark.hl { padding: 0 5px; border-radius: 4px; background: var(--sunken); color: 
 .gnode.me circle { fill: var(--ink); stroke: var(--ink); }
 .gnode text { font: 9.5px var(--sans); fill: var(--ink-3); }
 .gnode:hover text, .gnode:focus-visible text { fill: var(--ink); }
-.gnode:focus-visible { outline: none; }
+.gnode:focus, .gnode:focus-visible { outline: none; }
 .gnode:focus-visible circle { stroke: var(--ink); stroke-width: 2.2; }
 .blink { display: block; padding: 5px 8px; border-radius: var(--r-sm); font-size: 13px; color: var(--ink-2); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.blink:hover { background: var(--hover); color: var(--ink); }
@@ -866,6 +867,7 @@ button.mail-twisty:active { background: var(--press); }
 .mail-reader { display: flex; flex-direction: column; }
 .mail-rtools { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; flex: none; min-height: 52px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .mail-rtools .sp { flex: 1; }
+.mail-back { display: none; margin-right: 4px; }
 .mail-rtools .icon-btn:disabled { opacity: .4; pointer-events: none; }
 .mail-tool-star.on { color: var(--ink); }
 .mail-rbody { width: 100%; max-width: 760px; padding: 24px 32px 48px; }
@@ -909,11 +911,11 @@ button.mail-twisty:active { background: var(--press); }
 .mailhtml-note { margin-top: 16px; font-size: 12px; color: var(--ink-3); }
 .mail-atts { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .mail-att-wrap { display: flex; flex-direction: column; gap: 8px; }
-.mail-att { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.mail-att { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 8px 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .fileicon.mail-fileicon { width: 28px; height: 34px; padding-bottom: 4px; font-size: 8px; }
-.mail-att-meta { flex: 1; min-width: 0; }
+.mail-att-meta { flex: 1 1 160px; min-width: 0; }
 .mail-att-name { font-size: 13px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mail-att-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.mail-att-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
 .mail-att-acts .btn { text-decoration: none; }
 .mail-att-text pre { max-height: 360px; margin: 0; }
 .mail-att-text p { margin: 0; font-size: 12.5px; }
@@ -1028,11 +1030,14 @@ button.mail-twisty:active { background: var(--press); }
 .ev:hover { background: var(--hover); border-color: var(--ink-3); }
 .ev:active { background: var(--press); }
 .ev small { display: block; font: 10.5px var(--mono); color: var(--ink-3); }
-.ev small.inline { display: inline; margin-right: 6px; }
+.ev small.inline { display: inline; margin-right: 3px; white-space: nowrap; }
 .ev-t { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* A timed block shows as many whole lines of its title as fit (--lines, set per block). */
+.ev:not(.pill):not(.allday) .ev-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); }
 .ev.pill .ev-t, .ev.allday .ev-t { white-space: nowrap; }
-.ev.pill { position: static; width: 100%; padding: 2px 7px; }
-.ev.pill .ev-t { display: inline; }
+.ev.pill { position: static; display: flex; align-items: baseline; width: 100%; padding: 2px 7px; }
+.ev.pill small.inline { flex: none; margin-right: 6px; }
+.ev.pill .ev-t { min-width: 0; }
 .ev.ro { border-style: dashed; border-left: 1px dashed var(--ink-3); background: transparent; }
 .ev.pending { border-left-style: dotted; }
 .ev.sel, .ev.sel:hover { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
@@ -1601,4 +1606,38 @@ textarea.input.wf-area { height: auto; padding: 8px 10px; resize: vertical; line
   .app-top { padding: 14px 16px 12px; }
   .app-bottom { padding: 10px 16px 14px; }
   .app-model.input { max-width: 160px; }
+}
+
+/* ---------- Narrow windows ----------
+   Mail, Calendar, Vault and the Agents library keep their panes usable down to
+   about 800 px: the side panes get thinner, headers wrap, and under 880 px Mail
+   shows the open message in place of the list and the Vault drops its links pane. */
+@media (max-width: 1180px) {
+  .vault { grid-template-columns: 220px minmax(0, 1fr) 240px; }
+}
+@media (max-width: 1080px) {
+  .mail { grid-template-columns: 180px 300px minmax(0, 1fr); }
+  .calwrap { grid-template-columns: minmax(0, 1fr) 260px; }
+  .calmain { padding: 20px; }
+  .calhead { flex-wrap: wrap; row-gap: 8px; }
+  .cal-title { font-size: 22px; }
+  .ag-lib { grid-template-columns: 220px minmax(0, 1fr); }
+  .ag-main.page { padding: 24px 20px 48px; }
+  .ag-head { flex-wrap: wrap; row-gap: 12px; }
+  .ag-head-text { flex-basis: 220px; }
+  .wf-card, .wf-runview .wf-card { width: 300px; }
+}
+@media (max-width: 960px) {
+  .vault { grid-template-columns: 200px minmax(0, 1fr); }
+  .vault-aside { display: none; }
+  .note { padding: 20px 24px 48px; }
+}
+@media (max-width: 880px) {
+  :root { --rail: 200px; }
+  .mail { grid-template-columns: 168px minmax(0, 1fr); }
+  .mail > .mail-reader:has(> .mail-empty) { display: none; }
+  .mail:not(:has(> .mail-reader > .mail-empty)) > .mail-list { display: none; }
+  .mail-back { display: inline-grid; }
+  .calwrap { grid-template-columns: minmax(0, 1fr) 232px; }
+  .calside { padding: 20px 14px; }
 }

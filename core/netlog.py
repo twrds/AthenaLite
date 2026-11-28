@@ -23,6 +23,7 @@ opens them.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import datetime as dt
 import logging
@@ -62,7 +63,10 @@ class purpose:
 
     def __exit__(self, *_: Any) -> None:
         if self.token is not None:
-            PURPOSE.reset(self.token)
+            # A streamed answer that is stopped closes its generator from another
+            # task, in another context; there is nothing of ours to undo there.
+            with contextlib.suppress(ValueError):
+                PURPOSE.reset(self.token)
             self.token = None
 
 

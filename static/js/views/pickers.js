@@ -34,6 +34,10 @@ export function vaultPicker({ current = null, onChosen } = {}) {
       st.current = vault;
       st.other = false;
       onChosen?.(vault);
+      // The folder it made is taken now, so "Make a new Vault" names the next one.
+      if (body.create) {
+        api.get("/api/setup/vaults").then((data) => { st.suggested = data.suggested ?? st.suggested; render(); }, () => {});
+      }
     } catch (error) {
       st.error = error.message;
     } finally {

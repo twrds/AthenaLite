@@ -68,6 +68,14 @@ await test("Skills lists what is installed, where it came from, with View, Remov
   assert.deepEqual(controls.map((n) => n.matches(".switch") ? "switch" : text(n)), ["View", "Remove", "switch"]);
 });
 
+await test("Skills lists what you have first and the add box below, as Calendar and Connections do", () => {
+  const groups = [...pane().querySelectorAll(".group")];
+  const installed = groups.findIndex((g) => g.querySelector(".skill-row"));
+  const adder = groups.findIndex((g) => g.querySelector(".skill-add"));
+  assert.ok(installed >= 0 && adder > installed, "the list comes before the add box");
+  assert.equal(text(pane().querySelector(".skill-add .cal-add-t")), "Add a skill");
+});
+
 await test("View shows the instructions without the front matter, and its files", async () => {
   click(byText(".skill-row button", "View"));
   await settle(40);

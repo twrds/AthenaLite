@@ -196,7 +196,7 @@ function addCard({ onInstalled }) {
   } }, folder, lookBtn);
   const folderBtn = h("button", { class: "more cal-local", type: "button", text: "a folder", onclick: () => { st.folder = !st.folder; render(); if (st.folder) folder.focus(); } });
   const rest = h("div");
-  mount(body, linkForm,
+  mount(body, h("div", { class: "cal-add-t", text: "Add a skill" }), linkForm,
     h("p", { class: "faint cal-add-local" }, "Or install from ", folderBtn,
       " or ", h("button", { class: "more cal-local", type: "button", text: "a zip file", onclick: () => zip.click() }), "."),
     folderForm, zip, rest);
@@ -293,12 +293,13 @@ export function skillsSection() {
   const adder = h("div", { class: "group" }, h("div", { class: "card" }, addCard({ onInstalled: () => load() })));
   const render = () => mount(body,
     h("p", { class: "lede", text: "Instructions for kinds of tasks. Paste a GitHub link here or in chat." }),
-    adder,
+    // What you have first, the add box below, as in Calendar and Connections.
     h("div", { class: "group" }, h("h3", { text: "Installed" }), h("div", { class: "card" },
       list === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
-        : list.length === 0 ? h("p", { class: "pad faint empty-line", text: "No skills yet." })
+        : list.length === 0 ? h("p", { class: "pad faint empty-line", text: "No skills yet. Add one below." })
           : list.map(row))),
-    error ? errorLine(error) : null);
+    error ? errorLine(error) : null,
+    adder);
 
   render();
   load();

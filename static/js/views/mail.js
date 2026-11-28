@@ -996,6 +996,8 @@ export function renderMail(route) {
 
     mount(readerPane,
       h("div", { class: "mail-rtools", role: "toolbar", "aria-label": "Message actions" },
+        // Shown only in narrow windows, where the open message takes the list's place.
+        h("a", { class: "icon-btn mail-back", href: mailHash(""), title: "Back to the list", "aria-label": "Back to the list" }, micon("back")),
         h("button", { class: "btn sm", type: "button", disabled: !canSend || null, title: noSend, onclick: () => write("reply", message) }, micon("reply", { size: 14 }), "Reply"),
         many ? h("button", { class: "btn sm ghost", type: "button", disabled: !canSend || null, title: noSend, onclick: () => write("replyAll", message) }, micon("replyAll", { size: 14 }), "Reply all") : null,
         h("button", { class: "btn sm ghost", type: "button", disabled: !canSend || null, title: noSend, onclick: () => write("forward", message) }, micon("forward", { size: 14 }), "Forward"),

@@ -339,6 +339,28 @@ def test_closing_the_stream_marks_the_answer_stopped(db, vault) -> None:
     assert not chat.is_running(session.id)
 
 
+def test_the_end_of_a_stopped_answer_tells_the_rail(db, vault) -> None:
+    """The last save of a stopped answer can come before it stops running, so
+    the end itself is announced; the rail would otherwise keep its Answering dot."""
+    from src import live
+
+    session = chat.create_session(db)
+    fake = FakeModel([[("text", "One two three four five six.")]])
+    live.reset()
+
+    async def go() -> None:
+        stream = chat.run_turn(session.id, "Talk", transport=fake.transport)
+        async for event in stream:
+            if event["type"] == "text":
+                break
+        await stream.aclose()
+
+    asyncio.run(go())
+    last = [json.loads(frame.split("data: ", 1)[1]) for _, frame in live._ring if "event: chats" in frame][-1]
+    assert last["id"] == session.id and last["running"] is False
+    assert not chat.is_running(session.id)
+
+
 def test_file_search_matches_words_not_the_whole_phrase(db, vault) -> None:
     (vault / "Projects").mkdir()
     (vault / "Projects" / "Supplier review.md").write_text("Week 41: 4 of 12 deliveries were late.")

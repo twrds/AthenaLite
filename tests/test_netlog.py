@@ -141,3 +141,13 @@ def test_a_write_tells_the_live_stream(db) -> None:
         client.get("https://api.example.com/")
     netlog.flush()
     assert any("event: egress" in frame for _, frame in live._ring)
+
+
+def test_a_purpose_left_from_another_context_does_not_raise() -> None:
+    """A stopped chat closes its stream from another task, in another context."""
+    import contextvars
+
+    label = netlog.purpose("chat")
+    contextvars.copy_context().run(label.__enter__)
+    contextvars.copy_context().run(label.__exit__, None, None, None)
+    assert label.token is None

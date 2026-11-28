@@ -320,6 +320,11 @@ await test("opening a message shows its header and a safe body, and marks it rea
   assert.equal(list().querySelector('[data-id="m1"]').classList.contains("unread"), false);
   assert.equal(text(folders().querySelector('[data-box="inbox"] .n')), "1");
   assert.ok(list().querySelector('[data-id="m1"]').classList.contains("on"));
+  // In a narrow window the message takes the list's place; this link goes back to it.
+  const back = reader().querySelector(".mail-rtools > .mail-back");
+  assert.equal(back, reader().querySelector(".mail-rtools").firstElementChild);
+  assert.equal(back.getAttribute("href"), "#/mail");
+  assert.equal(back.getAttribute("aria-label"), "Back to the list");
 });
 
 await test("Show images loads remote images through the server", async () => {

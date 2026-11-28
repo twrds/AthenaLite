@@ -215,3 +215,24 @@ def test_the_palette_suggests_files_mail_and_other_chats(client, db, vault) -> N
     empty = client.get("/api/chat/mentions", params={"q": "", "session": here.id}).json()["groups"]
     assert [g["label"] for g in empty] == ["Recent chats"] and here.id not in [i["id"] for i in empty[0]["items"]]
     assert client.get("/api/chat/mentions", params={"q": '"('}).status_code == 200
+
+
+def test_the_palette_says_when_the_vault_is_still_being_read(client, db, vault, monkeypatch) -> None:
+    """Right after a Vault is chosen its first read is not done, so no file matches yet."""
+
+    class Index:
+        last: float | None = None
+
+        def search(self, q: str, limit: int = 10) -> list[dict[str, Any]]:
+            return []
+
+        def stats(self) -> dict[str, Any]:
+            return {"files": 0, "notes": 0, "links": 0, "lastScan": self.last}
+
+    index = Index()
+    monkeypatch.setattr(vaultservice, "index", lambda: index)
+    answer = client.get("/api/chat/mentions", params={"q": "plan"}).json()
+    assert answer["groups"] == [] and answer["reading"] is True
+    index.last = 1.0
+    assert client.get("/api/chat/mentions", params={"q": "plan"}).json()["reading"] is False
+    assert client.get("/api/chat/mentions", params={"q": ""}).json()["reading"] is False, "nothing is asked for yet"

@@ -11,6 +11,7 @@ import { icon } from "./icons.js";
 
 const KIND_ICON = { file: "file", mail: "mail", chat: "chat" };
 const DEBOUNCE_MS = 150;
+const READ_AGAIN_MS = 1500;
 let uid = 0;
 
 export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
@@ -77,7 +78,15 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
     try {
       const data = await api.get(`/api/chat/mentions?q=${encodeURIComponent(q)}&session=${encodeURIComponent(sessionId() ?? "")}`);
       if (mine !== asked || !open) return;
-      render(data.groups ?? [], q ? "Nothing found." : "Type to search files, mail and chats.");
+      const groups = data.groups ?? [];
+      // A Vault chosen a moment ago is still being read: say so, and look again shortly.
+      if (data.reading && !groups.length) {
+        render([], "Still reading the Vault...");
+        clearTimeout(timer);
+        timer = setTimeout(search, READ_AGAIN_MS);
+        return;
+      }
+      render(groups, q ? "Nothing found." : "Type to search files, mail and chats.");
     } catch (error) {
       if (mine !== asked || !open) return;
       render([], error.message);

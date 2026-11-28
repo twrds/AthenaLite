@@ -283,7 +283,7 @@ await test("a live update waits while the form is open, then shows", async () =>
   assert.equal(pop(), null);
   assert.equal(calls.filter((c) => c.path === "/api/home").length, before + 1);
   assert.equal(text(document.querySelector(".hm-sentence")), "Nothing working right now. 3 need you.");
-  assert.equal(text(document.querySelector(".hm-working .hm-quiet")), "Nothing is working right now.");
+  assert.equal(text(document.querySelector(".hm-working .hm-quiet")), "Runs show here while they work.");
 });
 
 await test("the card's menu pauses everything and offers Edit as cron", async () => {

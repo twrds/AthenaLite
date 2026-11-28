@@ -341,8 +341,10 @@ const MENTIONS = { groups: [
   { kind: "chat", label: "Chats", items: [{ kind: "chat", id: "s-q3", label: "Q3 planning", at: OLD_AT }] },
 ] };
 const asked = [];
+let vaultReading = false;
 routes["GET /api/chat/mentions"] = (_body, url) => {
   asked.push({ q: url.searchParams.get("q"), session: url.searchParams.get("session") });
+  if (vaultReading && url.searchParams.get("q")) return { groups: [], reading: true };
   return url.searchParams.get("q") ? MENTIONS : { groups: [{ kind: "chat", label: "Recent chats", items: [{ kind: "chat", id: "s-q3", label: "Q3 planning", at: OLD_AT }] }] };
 };
 const palette = () => composer().querySelector(".mention");
@@ -391,6 +393,20 @@ await test("the palette searches files, mail and chats in one list, grouped by k
   assert.match(text(options()[2]), /Supplier plan/);
   assert.equal(options()[0].getAttribute("aria-selected"), "true");
   assert.equal(input.getAttribute("aria-activedescendant"), options()[0].id);
+});
+
+await test("while a new Vault is still being read the palette says so and looks again", async () => {
+  vaultReading = true;
+  paletteInput().value = "plan";
+  paletteInput().dispatchEvent(new window.Event("input"));
+  await settle(250);
+  assert.equal(text(palette().querySelector(".menu-note")), "Still reading the Vault...");
+  assert.equal(options().length, 0);
+  vaultReading = false;
+  const before = asked.length;
+  await settle(1700);
+  assert.ok(asked.length > before, "it asks again on its own");
+  assert.equal(options().length, 4);
 });
 
 await test("arrow keys move and Enter picks: a chip, and the caret returns", async () => {

@@ -34,6 +34,7 @@ const routes = {
   "POST /api/setup/vault": (body) => {
     if (body.path === "/bad") throw { status: 400, kind: "bad-request", message: "That folder does not exist." };
     const path = body.create ? "/home/example/Documents/Athena Vault" : body.path;
+    if (body.create) VAULTS.suggested = "~/Documents/Athena Vault 2";
     const vault = { path, display: path.replace("/home/example", "~"), name: path.split("/").pop(), exists: true, obsidian: true };
     state = { ...state, vault };
     return { vault };
@@ -93,6 +94,8 @@ await test("make a new vault sends create", async () => {
   await settle();
   assert.deepEqual(calls.filter((c) => c.path === "/api/setup/vault").at(-1).body, { create: true });
   assert.ok(byText('[aria-label="Vault folder"] .opt[aria-checked="true"]', "Athena Vault"));
+  // The folder it made is taken, so the next one is offered.
+  assert.equal(text(byText('[aria-label="Vault folder"] .opt', "Make a new Vault").querySelector(".meta")), "~/Documents/Athena Vault 2");
 });
 
 await test("no model yet: the page says so and links to Ollama", () => {

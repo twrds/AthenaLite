@@ -489,3 +489,31 @@ def test_a_result_note_is_named_after_the_tasks_first_sentence() -> None:
     assert agents.note_title("What changed in the supplier contracts this quarter, and who owns each follow-up item?") == \
         "What changed in the supplier contracts this quarter, and"
     assert agents.note_title("") == "Run"
+
+
+def test_a_run_shows_paths_inside_the_vault_as_vault_paths(db, vault) -> None:
+    """A workflow step's task names its run folder in full for the model; people see Vault/..."""
+    agent = make(db)
+    task = f"Read Report.md in {vault}/Workflows/Notes to report/2026-11-28 04.33 and check it."
+    row = AgentRun(agent_id=agent.id, agent_name=agent.name, task=task, status="done", created_at=int(time.time() * 1000))
+    db.add(row)
+    db.commit()
+    assert agents.run_dict(row)["task"] == "Read Report.md in Vault/Workflows/Notes to report/2026-11-28 04.33 and check it."
+    assert db.get(AgentRun, row.id).task == task, "the run keeps the full path its step was given"
+    assert agents.shown_paths("C:\\Users\\example\\Vault\\Notes\\a.md", "C:\\Users\\example\\Vault") == "Vault/Notes\\a.md"
+    assert agents.shown_paths(f"{vault}2/elsewhere.md", str(vault)) == f"{vault}2/elsewhere.md"
+    assert agents.shown_paths("No paths here.", None) == "No paths here."
+
+
+def test_the_run_view_shows_the_step_task_with_a_vault_path(client, db, vault) -> None:
+    agent = make(db)
+    session = chat.create_session(db, "Step")
+    task = f"Read Report.md in {vault}/Workflows/Run and check it."
+    chat._save(db, session.id, "user", task)
+    row = AgentRun(agent_id=agent.id, agent_name=agent.name, task=task, status="done", session_id=session.id,
+                   created_at=int(time.time() * 1000))
+    db.add(row)
+    db.commit()
+    answer = client.get(f"/api/agents/runs/{row.id}").json()
+    assert answer["run"]["task"] == "Read Report.md in Vault/Workflows/Run and check it."
+    assert [m["text"] for m in answer["messages"] if m["role"] == "user"] == ["Read Report.md in Vault/Workflows/Run and check it."]

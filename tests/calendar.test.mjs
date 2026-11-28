@@ -65,6 +65,7 @@ function reset() {
     entry("s1", "Standup", at(2, 9), 15 * 60_000, { repeats: true, occurrenceAt: at(2, 9), rrule: "FREQ=DAILY", repeatText: "Every day" }),
     entry("a1", "Offsite", utcDate(3), DAY, { allDay: true }),
     entry("r1", "Team lunch", at(4, 12), HOUR, { sourceId: "team", calendar: "Team", kind: "ics", readOnly: true }),
+    entry("p1", "Planning block with a long title that runs on", at(5, 9), 2 * HOUR),
   ];
 }
 reset();
@@ -91,11 +92,24 @@ await test("timed events sit at their time, side by side when they overlap, all-
   assert.equal(call.style.height, "46px");
   assert.equal(review.style.top, `${13.5 * 48}px`);
   assert.ok(call.style.width.includes("50%") && review.style.left.includes("50%"), "two columns for the overlap");
-  assert.equal(text(call.querySelector("small")), clockTime(at(1, 13)));
+  const block = columns[5].querySelector('[data-key^="p1:"]');
+  assert.equal(text(block.querySelector("small")), clockTime(at(5, 9)), "a longer block shows its time on a line of its own");
   const allDay = [...document.querySelectorAll(".wk-head .alld")];
   assert.ok(allDay[3].querySelector('[data-key^="a1:"]'), "the all-day event is on its date");
   assert.equal(allDay[2].querySelector(".ev"), null);
   assert.ok(columns[4].querySelector(".ev.ro"), "a read-only event is drawn dashed");
+});
+
+await test("a timed block shows only whole lines of its title", () => {
+  const call = document.querySelector('.wk-body [data-key^="e1:"]');
+  assert.equal(call.style.getPropertyValue("--lines"), "2", "an hour fits two whole lines of title");
+  assert.equal(call.querySelector("small"), null, "without a time line, which its place on the grid gives");
+  assert.match(call.getAttribute("title"), /^Supplier call, /);
+  assert.equal(cal.titleLines(46, true), 2);
+  assert.equal(document.querySelector('.wk-body [data-key^="p1:"]').style.getPropertyValue("--lines"), "4");
+  assert.equal(cal.titleLines(94), 4);
+  assert.equal(cal.titleLines(22, true), 1, "a short block without the time still shows a line");
+  assert.equal(cal.titleLines(10), 1);
 });
 
 await test("the hours follow the system clock", () => {

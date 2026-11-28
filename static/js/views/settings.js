@@ -639,7 +639,7 @@ function calendarSection() {
     mount(body,
       h("div", { class: "group" }, h("h3", { text: "Calendars" }), h("div", { class: "card" },
         calendars === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
-          : calendars.length === 0 ? h("p", { class: "pad faint", style: { margin: 0 }, text: "None yet." }) : null,
+          : calendars.length === 0 ? h("p", { class: "pad faint", style: { margin: 0 }, text: "No calendars yet. Add one below." }) : null,
         (calendars ?? []).map((calendar) => editing === calendar.id
           ? calendarForm({ calendar, onDone: async (saved) => { editing = null; if (saved) toast("Saved."); await load(); } })
           : h("div", { class: "srow" },

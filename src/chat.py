@@ -36,7 +36,7 @@ from core import database as dbm
 from core.database import ChatMessage, ChatSession, get_pref, get_secret, now_ms
 from core.egress import Guard, policy_from
 from core.exceptions import AthenaError, BadRequest, NotFound
-from src import chatindex, chatrefs, chattools, providers
+from src import chatindex, chatrefs, chattools, live, providers
 
 MAX_ROUNDS = 16
 HISTORY_MESSAGES = 60
@@ -514,6 +514,8 @@ async def run_turn(
         _RUNNING.discard(session_id)
         _STOP.discard(session_id)
         db.close()
+        # A stopped answer may end after its last save, so the rail hears it here.
+        live.publish("chats", {"id": session_id, "running": False})
 
 
 async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], session_id: str,

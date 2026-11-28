@@ -182,10 +182,13 @@ def suggest(db: Session, q: str, *, session_id: str | None = None) -> dict[str, 
 
     q = (q or "").strip()
     groups: list[dict[str, Any]] = []
+    reading = False
     if q:
         files = _suggest_files(db, q)
         if files:
             groups.append({"kind": "file", "label": "Files", "items": files})
+        else:
+            reading = _vault_reading(db)
         if _has_mail(db):
             mail = _suggest_mail(db, q)
             if mail:
@@ -210,7 +213,18 @@ def suggest(db: Session, q: str, *, session_id: str | None = None) -> dict[str, 
                           "at": hit["at"]})
     if chats:
         groups.append({"kind": "chat", "label": "Chats" if q else "Recent chats", "items": chats})
-    return {"groups": groups}
+    # `reading`: no file matched because the Vault's first read has not finished.
+    return {"groups": groups, "reading": reading}
+
+
+def _vault_reading(db: Session) -> bool:
+    """True while a newly chosen Vault is still being read for the first time."""
+    from src import vaultservice
+
+    if _vault(db) is None:
+        return False
+    idx = vaultservice.index()
+    return idx is not None and idx.stats().get("lastScan") is None
 
 
 def _suggest_files(db: Session, q: str) -> list[dict[str, Any]]:

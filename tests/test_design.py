@@ -105,3 +105,22 @@ def test_html_mail_sits_on_a_light_sheet_in_dark_mode() -> None:
     for block in (':root, [data-theme="light"]', '[data-theme="dark"]'):
         assert "--sheet:" in rules[block] and "--sheet-ink:" in rules[block]
     assert "background" not in rules[".mailhtml"], "light mode keeps the page as it is"
+
+
+def test_narrow_windows_keep_every_pane_usable() -> None:
+    """At about 800 px the panes get thinner instead of pushing the page off
+    screen: Mail shows the open message in place of the list (with a way back),
+    the Vault drops its links pane, and Calendar and Agents wrap their headers."""
+    css = _strip_comments(CSS.read_text(encoding="utf-8"))
+
+    def block(width: int) -> str:
+        found = re.findall(r"@media \(max-width: " + str(width) + r"px\) \{(.*?)\n\}", css, re.S)
+        return "\n".join(found)
+
+    assert ".mail-back { display: none;" in css
+    narrow = block(880)
+    assert ".mail-back { display: inline-grid; }" in narrow
+    assert ".mail:not(:has(> .mail-reader > .mail-empty)) > .mail-list { display: none; }" in narrow
+    assert ".vault-aside { display: none; }" in block(960)
+    middle = block(1080)
+    assert ".calhead { flex-wrap: wrap;" in middle and ".ag-head { flex-wrap: wrap;" in middle

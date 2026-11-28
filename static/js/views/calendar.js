@@ -44,6 +44,16 @@ function weekInfo(locale) {
 }
 
 /** The first day of the week for a locale, as a JS day (0 is Sunday). Monday when unknown. */
+/**
+ * How many lines of its title a timed block of `height` px can show: 12 px
+ * text at line height 1.3, inside 4 px padding and a 1 px border, under the
+ * 10.5 px time line unless the time has no line of its own (`noTimeLine`).
+ */
+export function titleLines(height, noTimeLine = false) {
+  const room = height - 10 - (noTimeLine ? 0 : 14);
+  return Math.max(1, Math.floor(room / 15.6));
+}
+
 export function weekStartFor(locale) {
   const first = Number(weekInfo(locale)?.firstDay);
   return first >= 1 && first <= 7 ? first % 7 : 1;
@@ -288,6 +298,7 @@ export function renderCalendar(route) {
   const eventButton = (entry, { top, height, col = 0, n = 1, compact = false } = {}) => {
     const canDrag = !entry.readOnly && entry.mine;
     const short = height !== undefined && height < 34;
+    const snug = height !== undefined && !short && !compact && !entry.allDay && height < 60;
     const node = h("button", {
       class: `ev${entry.readOnly ? " ro" : ""}${entry.key === st.selectedKey ? " sel" : ""}${entry.allDay ? " allday" : ""}${compact ? " pill" : ""}${entry.pending ? " pending" : ""}`,
       type: "button",
@@ -306,9 +317,13 @@ export function renderCalendar(route) {
       },
       ondragend: () => { dragging = null; },
     },
-    !entry.allDay && !short && !compact ? h("small", { text: clockTime(entry.startAt) }) : null,
+    !entry.allDay && !short && !compact && !snug ? h("small", { text: clockTime(entry.startAt) }) : null,
     !entry.allDay && compact ? h("small", { class: "inline", text: clockTime(entry.startAt) }) : null,
+    // An hour or less has room for two lines of title only without the time line;
+    // its place on the grid and the tooltip still say when it is.
     h("span", { class: "ev-t", text: entry.title }));
+    // Whole lines of the title that fit, so a long title never shows half a line.
+    if (height !== undefined && !compact) node.style.setProperty("--lines", String(titleLines(height, short || snug)));
     return node;
   };
 

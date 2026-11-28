@@ -332,4 +332,13 @@ await test("With no apps the gallery offers the templates, and without a Vault i
   assert.match(text(document.querySelector(".apps-main .empty")), /Choose one first/);
 });
 
+await test("the Notes template's list line drops task boxes whole, with no lone x", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "appkit", "templates", "notes.html"), "utf8");
+  const preview = new Function(`${page.match(/function preview\(note\) \{[\s\S]*?\n\}/)[0]}; return preview;`)();
+  assert.equal(preview({ body: "- [x] Pick a venue\n- [ ] Send the press note" }), "Pick a venue Send the press note");
+  assert.equal(preview({ body: "- \\[x\\] Escaped box\n- [/] Half done" }), "Escaped box Half done");
+  assert.equal(preview({ body: "## Ideas\n\nA [[Harbor launch]] party" }), "Ideas A Harbor launch party");
+});
+
 done();

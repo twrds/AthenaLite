@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from core.database import Agent, AgentRun, Endpoint, get_pref, new_id, now_ms
 from core.exceptions import BadRequest, NotFound
@@ -563,13 +563,32 @@ def from_template(db: Session, slug: str) -> Agent:
 # Runs, as the page reads them.
 
 
+def shown_paths(text: str, vault: str | None) -> str:
+    """Paths inside the Vault written as people see them everywhere else,
+    Vault/Workflows/..., not the full path on this computer. For showing only:
+    the run itself keeps the full path its steps were given."""
+    if not text or not vault:
+        return text or ""
+    roots = {vault.rstrip("/\\")}
+    try:
+        roots.add(str(Path(vault).resolve()))
+    except OSError:
+        pass
+    for root in sorted(roots, key=len, reverse=True):
+        for sep in ("/", "\\"):
+            text = text.replace(root + sep, "Vault/")
+    return text
+
+
 def run_dict(run: AgentRun) -> dict[str, Any]:
+    db = object_session(run)
+    vault = get_pref(db, "vaultPath") if db is not None else None
     return {
         "id": run.id,
         "agentId": run.agent_id,
         "agentName": run.agent_name,
         "sessionId": run.session_id,
-        "task": run.task,
+        "task": shown_paths(run.task, vault),
         "status": run.status,
         "createdAt": run.created_at,
         "endedAt": run.ended_at,

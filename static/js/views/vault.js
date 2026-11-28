@@ -159,7 +159,7 @@ export function renderVault(route) {
       return;
     }
     const rows = treeRows("", 0);
-    mount(treeBox, rows.length ? rows : h("p", { class: "sub pad", text: "This Vault is empty." }));
+    mount(treeBox, rows.length ? rows : h("p", { class: "sub pad", text: "This Vault is empty. Press + to make a note." }));
   }
 
   async function toggle(path) {

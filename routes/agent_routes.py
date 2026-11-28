@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from core.database import get_db
+from core.database import get_db, get_pref
 from core.exceptions import BadRequest
 from routes.live_routes import SSE_HEADERS
 from src import agentrun, agents, chat, connections, skills
@@ -58,6 +58,9 @@ def import_agent(payload: dict[str, Any] = Body(...), db: Session = Depends(get_
 def read_run(run_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     run = agents.get_run(db, run_id)
     messages = chat.transcript(db, run.session_id) if run.session_id else []
+    # The task as given names the run folder in full; it is shown as Vault/... like the run itself.
+    vault = get_pref(db, "vaultPath")
+    messages = [{**m, "text": agents.shown_paths(m.get("text") or "", vault)} if m.get("role") == "user" else m for m in messages]
     return {"run": agents.run_dict(run), "messages": messages, "live": agentrun.is_live(run_id)}
 
 

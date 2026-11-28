@@ -209,7 +209,7 @@ export function homeScreen() {
     return h("section", { class: "ag-sect hm-working", "aria-labelledby": "hm-working-h" },
       h("h3", { id: "hm-working-h", text: "Working now" }),
       working.length ? h("div", { class: "card hm-rows" }, working.map(runRow))
-        : h("p", { class: "faint small hm-quiet", text: ranEver ? "Nothing is working right now." : "Nothing has run yet. Start an agent or a workflow from the library." }));
+        : h("p", { class: "faint small hm-quiet", text: ranEver ? "Runs show here while they work." : "Nothing has run yet. Start an agent or a workflow from the library." }));
   }
 
   function runRow(run) {

@@ -28,7 +28,8 @@ function titleOf(note) { return (note.data.title || "").trim() || "Untitled"; }
 function byNewest(a, b) { return String(b.data.updated || b.updatedAt || "").localeCompare(String(a.data.updated || a.updatedAt || "")); }
 
 function preview(note) {
-  var text = (note.body || "").replace(/\[[ xX]\]/g, " ").replace(/[#>*_`\[\]-]/g, " ").replace(/\s+/g, " ").trim();
+  // Task boxes ("- [x]", "- [/]", or escaped as \[x\]) go whole, so no lone x is left.
+  var text = (note.body || "").replace(/\\?\[[ xX\/-]\\?\]/g, " ").replace(/[#>*_`\\\[\]-]/g, " ").replace(/\s+/g, " ").trim();
   return text.length > 80 ? text.slice(0, 79) + "..." : text;
 }
 

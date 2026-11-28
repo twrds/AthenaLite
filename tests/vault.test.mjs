@@ -178,4 +178,16 @@ await test("Ask about this starts a chat with the file attached", async () => {
   assert.match(text(document.querySelector(".composer-chips")), /Supplier review\.md/);
 });
 
+await test("an empty Vault says how to make the first note", async () => {
+  const saved = trees[""];
+  trees[""] = [];
+  window.location.hash = "#/vault";
+  window.dispatchEvent(new window.HashChangeEvent("hashchange"));
+  await settle(60);
+  sources[0].emit("vault", { changed: "" }, "31");
+  await settle(500);
+  assert.equal(text(document.querySelector(".tree .sub")), "This Vault is empty. Press + to make a note.");
+  trees[""] = saved;
+});
+
 done();

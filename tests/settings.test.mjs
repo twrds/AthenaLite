@@ -243,7 +243,7 @@ await test("Calendar: CalDAV asks for a user name and app password, then adds wh
   await goTo("#/settings/calendar");
   await settle(40);
   assert.equal(document.querySelector('.snav [aria-current="page"]').textContent, "Calendar");
-  assert.match(text(pane()), /None yet\./);
+  assert.match(text(pane()), /No calendars yet\. Add one below\./);
   const form = pane().querySelector('form[aria-label="Add a calendar"]');
   assert.equal(form.querySelector('[aria-label="Calendar address"]').getAttribute("placeholder"), "CalDAV address or a calendar link (.ics)");
   assert.match(text(form), /Or keep a calendar on this computer only\./);
