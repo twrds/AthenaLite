@@ -12,6 +12,7 @@ routes/chat_routes.py for how they are streamed):
     confirm    {id, title, detail, tool}    waiting for the person's OK
     confirmed  {id, allow}
     notice     {text}                       a short line, for example "This model cannot use tools"
+    memory     {used} | {saved}             memory lines sent with the message, or saved by it
     error      {message, kind}
     done       {messageId, title}
 
@@ -87,7 +88,8 @@ def _loads(text: str | None, default: Any) -> Any:
 
 def session_summary(s: ChatSession) -> dict[str, Any]:
     return {"id": s.id, "title": s.title, "createdAt": s.created_at, "updatedAt": s.updated_at,
-            "model": _loads(s.model_json, None), "folders": _loads(s.folders_json, []), "running": is_running(s.id)}
+            "model": _loads(s.model_json, None), "folders": _loads(s.folders_json, []), "running": is_running(s.id),
+            "memory": not s.memory_off}
 
 
 def get_session(db: Session, session_id: str) -> ChatSession:
@@ -131,7 +133,7 @@ def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
             continue
         if not out or out[-1]["role"] != "assistant":
             out.append({"id": row.id, "role": "assistant", "text": "", "steps": [], "files": [], "sources": [],
-                        "notices": [], "error": None, "at": row.created_at})
+                        "notices": [], "error": None, "at": row.created_at, "memory": {"used": [], "saved": []}})
         turn = out[-1]
         if row.content:
             turn["text"] = f"{turn['text']}\n\n{row.content}".strip() if turn["text"] else row.content
@@ -139,6 +141,9 @@ def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
         turn["files"] += meta.get("files", [])
         turn["sources"] += [s for s in meta.get("sources", []) if s not in turn["sources"]]
         turn["notices"] += meta.get("notices", [])
+        mem = meta.get("memory") or {}
+        turn["memory"]["used"] += mem.get("used", [])
+        turn["memory"]["saved"] += [{**s, "messageId": row.id} for s in mem.get("saved", [])]
         if meta.get("error"):
             turn["error"] = meta["error"]
         if meta.get("stopped"):
@@ -194,12 +199,18 @@ def tool_context(db: Session, session: ChatSession, *, web: bool, mode: str) -> 
     vault_path = get_pref(db, "vaultPath")
     vault = Path(vault_path) if vault_path and Path(vault_path).is_dir() else None
     folders = [Path(p) for p in _loads(session.folders_json, []) if Path(p).is_dir()]
-    return chattools.ToolContext(
+    # Memory is on in Settings, for this chat, and there is a Vault to keep it in.
+    allowed = vault is not None and get_pref(db, "memoryUse", True) is not False and not session.memory_off
+    ctx = chattools.ToolContext(
         vault=vault, folders=folders, guard=guard_for(db), mode="ask" if mode == "ask" else "auto", web=web,
         session_id=session.id, search_engine=str(get_pref(db, "searchEngine", "duckduckgo") or "duckduckgo"),
         searxng_url=get_pref(db, "searxngUrl"), brave_key=get_secret(db, "search.braveKey") or None,
         mail=_has_mail(db), calendar=_has_calendar(db), extra=_connection_tools(db), skills=_skills(db),
+        memory_allowed=allowed,
     )
+    # An agent run's chat decides for itself (src/agents.py shaper).
+    ctx.memory = "chat" if allowed and session.kind != "agent" else "off"
+    return ctx
 
 
 def _connection_tools(db: Session) -> dict[str, Any]:
@@ -353,7 +364,8 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
              "vault_search": "Searching the Vault for", "mail_search": "Searching mail for", "mail_read": "Reading an email",
              "mail_draft": "Writing a draft", "mail_send": "Sending an email", "calendar_agenda": "Reading the calendar",
              "calendar_search": "Searching the calendar for", "calendar_add": "Adding an event", "calendar_edit": "Changing an event",
-             "app_list": "Looking at the apps", "app_read": "Reading", "app_write": "Saving in"}
+             "app_list": "Looking at the apps", "app_read": "Reading", "app_write": "Saving in",
+             "memory_search": "Looking in memory", "memory_save": "Saving to memory", "memory_forget": "Taking a line out of memory"}
     verb = verbs.get(name, name)
     return f"{verb} {Path(str(target)).name if name not in ('web_search', 'web_fetch') else target}".strip()
 
@@ -418,17 +430,31 @@ async def run_turn(
                                "references": chatrefs.shown(resolved), "at": user.created_at}}
 
         system = system_prompt(ctx) + (f"\n\n{system_extra.strip()}" if system_extra.strip() else "")
-        messages = [{"role": "system", "content": system}, *_history(db, session_id)]
+        history = _history(db, session_id)
+        # What the person attached or mentioned came from outside: a memory line may not copy it.
+        ctx.outside += _outside_of(attachments or [], resolved, ctx)
+        recalled = _recall(ctx, history, session.title)
+        if recalled.block:
+            system += "\n\n" + recalled.block
+        messages = [{"role": "system", "content": system}, *history]
         tools = chattools.definitions(ctx)
         model_guard = guard_for(db, endpoint=True)
         repeats: dict[str, int] = {}
         last_id = user.id
+        saved_lines: list[dict[str, Any]] = []
+        last_meta: dict[str, Any] = {}
+        last_row: ChatMessage | None = None
         for _round in range(MAX_ROUNDS):
             answer = ""
             calls: list[dict[str, Any]] = []
             meta: dict[str, Any] = {"steps": [], "files": [], "sources": [], "notices": []}
+            if _round == 0 and recalled.used:
+                meta["memory"] = {"used": recalled.used}
             row = _save(db, session_id, "assistant", "", meta=meta)
             last_id = row.id
+            last_meta, last_row = meta, row
+            if _round == 0 and recalled.used:
+                yield {"type": "memory", "used": recalled.used}
             try:
                 async for event in providers.stream_chat(target, messages, tools, guard=model_guard, transport=transport):
                     if session_id in _STOP:
@@ -478,6 +504,7 @@ async def run_turn(
                 async for event in _call_events(call, ctx, meta, session_id, holder, confirm_timeout):
                     yield event
                 result: chattools.Outcome = holder["result"]
+                saved_lines += [m for m in result.memory if m.get("action") == "saved"]
                 _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
                 messages.append({"role": "tool", "content": result.content, "tool_call_id": call["id"], "name": call["name"]})
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
@@ -503,6 +530,21 @@ async def run_turn(
             yield {"type": "notice", "text": note}
             _save(db, session_id, "assistant", "", meta={"notices": [note]})
 
+        # Learning in passing, from the person's own words only (src/memorylearn.py).
+        if ctx.memory == "chat" and text and session_id not in _STOP and _learning(db):
+            from src import memorylearn
+
+            learned = await asyncio.to_thread(memorylearn.save_found, memorylearn.patterns(text), session_id=session_id,
+                                              already=saved_lines, outside=ctx.outside)
+            if learned and last_row is not None:
+                mem = last_meta.setdefault("memory", {})
+                mem["saved"] = [*(mem.get("saved") or []), *learned]
+                last_row.meta_json = json.dumps(last_meta, ensure_ascii=False)
+                db.commit()
+                yield {"type": "memory", "saved": [{**s, "messageId": last_row.id} for s in learned], "messageId": last_row.id}
+            if memorylearn.due(db, session_id):
+                memorylearn.schedule_review(session_id, transport=transport)
+
         session = get_session(db, session_id)
         session.updated_at = now_ms()
         db.commit()
@@ -516,6 +558,40 @@ async def run_turn(
         db.close()
         # A stopped answer may end after its last save, so the rail hears it here.
         live.publish("chats", {"id": session_id, "running": False})
+
+
+def _learning(db: Session) -> bool:
+    from src import memorylearn
+
+    return memorylearn.learning_on(db)
+
+
+def _outside_of(attachments: list[dict[str, Any]], resolved: list[dict[str, Any]], ctx: chattools.ToolContext) -> list[str]:
+    if ctx.memory == "off" or not (attachments or resolved):
+        return []
+    out = []
+    if attachments:
+        out.append(_with_attachments("", {"attachments": attachments}))
+    if resolved:
+        out.append(chatrefs.context(resolved, ctx.vault))
+    return [t for t in out if t]
+
+
+def _recall(ctx: chattools.ToolContext, history: list[dict[str, Any]], title: str) -> Any:
+    """The memory block for this message, and the lines it used."""
+    from src import memory
+
+    if ctx.memory == "off":
+        return memory.Recall()
+    asked = [m["content"] for m in history if m["role"] == "user" and isinstance(m.get("content"), str)]
+    query = "\n".join([*(a[:1000] for a in asked[-2:-1]), *(a[:4000] for a in asked[-1:]), title or ""])
+    agent = ctx.memory_agent if ctx.memory == "agent" else ""
+    try:
+        found = memory.recall(query, agent=agent, notes=True, can_save=ctx.memory == "chat" or ctx.memory_learns)
+    except OSError:
+        return memory.Recall()
+    memory.note_used([u["id"] for u in found.used])
+    return found
 
 
 async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], session_id: str,
@@ -574,6 +650,9 @@ def _reindex(ctx: chattools.ToolContext, files: list[dict[str, Any]]) -> None:
 async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], step_id: str) -> AsyncIterator[dict[str, Any]]:
     yield {"type": "step", "id": step_id, "label": _running_label(name, args, ctx), "status": "running"}
     outcome = await chattools.run(name, args, ctx)
+    if not name.startswith("memory_"):
+        # What a tool brought in was written by others: memory may not copy it.
+        ctx.outside.append(outcome.content[:50_000])
     status = "done" if outcome.ok else "failed"
     meta["steps"].append({"id": step_id, "label": outcome.step, "status": status})
     yield {"type": "step", "id": step_id, "label": outcome.step, "status": status}
@@ -581,6 +660,10 @@ async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext,
         meta["files"] += outcome.files
         _reindex(ctx, outcome.files)
         yield {"type": "files", "files": outcome.files}
+    if outcome.memory:
+        mem = meta.setdefault("memory", {})
+        mem["saved"] = [*(mem.get("saved") or []), *outcome.memory]
+        yield {"type": "memory", "saved": outcome.memory}
     if outcome.sources:
         fresh = [s for s in outcome.sources if s not in meta["sources"]]
         meta["sources"] += fresh

@@ -1,4 +1,5 @@
-/** First run: pick a Vault (required) and a model (can wait). */
+/** First run: pick a Vault (required), a model (can wait), and say a little
+ *  about your work (optional; it becomes your first memory lines). */
 
 import { api } from "../api.js";
 import { h } from "../dom.js";
@@ -13,6 +14,10 @@ export function renderWelcome({ onDone }) {
 
   const vaultNum = h("span", { class: "stepnum", text: "1" });
   const modelNum = h("span", { class: "stepnum", text: "2" });
+  const workNum = h("span", { class: "stepnum", text: "3" });
+  const work = h("textarea", { class: "input welcome-work", rows: "3", "aria-label": "About your work",
+    placeholder: "I run the office at a small electrical firm. A callout is an unplanned visit to a customer, billed by the hour.",
+    oninput: () => workNum.classList.toggle("done", Boolean(work.value.trim())) });
   const modelLater = h("p", { class: "sub", style: { marginTop: "8px" }, text: "You can also add one later in Settings." });
   const start = h("button", { class: "btn primary", type: "button", text: "Start" });
   const errorSlot = h("div");
@@ -28,6 +33,10 @@ export function renderWelcome({ onDone }) {
     start.disabled = true;
     errorSlot.replaceChildren();
     try {
+      if (work.value.trim()) {
+        // Your first memory lines. A line that does not pass the checks is left out, never a reason to stop.
+        await api.post("/api/memory/welcome", { text: work.value }).catch(() => null);
+      }
       await api.post("/api/setup/done");
       await onDone?.();
     } catch (error) {
@@ -39,7 +48,7 @@ export function renderWelcome({ onDone }) {
   const el = h("section", { class: "welcome" }, h("div", { class: "wcard fade" },
     h("i", { class: "mark", "aria-hidden": "true" }),
     h("h1", { class: "title", text: "Welcome to Athena Lite" }),
-    h("p", { class: "lede", text: "Two choices and you are ready." }),
+    h("p", { class: "lede", text: "Two choices and you are ready. The third is up to you." }),
     h("div", { class: "card steps" },
       h("div", { class: "steprow" }, vaultNum, h("div", null,
         h("h2", { text: "Your Vault" }),
@@ -51,6 +60,11 @@ export function renderWelcome({ onDone }) {
         h("p", { class: "sub", style: { margin: 0 }, text: "On this computer, on your network, or a cloud provider." }),
         modelPicker({ current: model, onSaved: (m) => { model = m; mark(); } }),
         modelLater,
+      )),
+      h("div", { class: "steprow" }, workNum, h("div", { class: "grow" },
+        h("h2", { text: "About your work" }),
+        h("p", { class: "sub", style: { margin: 0 }, text: "Optional. What you do, and words your work uses. Athena keeps it in Memory." }),
+        work,
       )),
     ),
     errorSlot,

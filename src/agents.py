@@ -11,6 +11,12 @@ is offered are filtered to its abilities (`tools_for`), a call to any other
 tool is refused, and every consent rule of src/chattools.py still applies
 (sending mail always asks, so do invites and deletes).
 
+Memory (src/memory.py): an agent reads About me and Terms unless "Uses your
+memory" is off, and with "Learns from its runs" it keeps notes of its own in
+Vault/Memory/Agents/<name>.md, written after a run that went well. It never
+writes the shared files, so an unattended run cannot change what every chat
+is told.
+
 Skills and connections are abilities too. "Use skills" offers `skill_read`
 and lists the enabled skills in the run's prompt. "Use connections" offers the
 tools of the connections picked for the agent (`connections_of`), with the
@@ -214,6 +220,8 @@ def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | 
         "uses": uses(agent, mail=services.get("mail"), calendar=services.get("calendar"),
                      connection_names=services.get("connectionNames")),
         "results": result_words(agent),
+        "usesMemory": agent.uses_memory is not False,
+        "learns": bool(agent.learns),
         # Made by Claude Desktop and waiting under Needs you to be turned on.
         "proposed": proposed,
     }
@@ -350,7 +358,13 @@ def update(db: Session, agent: Agent, payload: dict[str, Any]) -> Agent:
         name = str(payload["name"] or "").strip()
         if not name:
             raise BadRequest("Give the agent a name.")
+        old_name = agent.name
         agent.name = name[:NAME_LIMIT]
+        if old_name and old_name != agent.name:
+            from src import memory
+
+            # Its notes follow it.
+            memory.rename_agent(old_name, agent.name)
     if "description" in payload:
         agent.description = str(payload["description"] or "").strip()[:DESCRIPTION_LIMIT]
     if "instructions" in payload:
@@ -369,6 +383,10 @@ def update(db: Session, agent: Agent, payload: dict[str, Any]) -> Agent:
         agent.folders_json = json.dumps(_clean_folders(payload["folders"]), ensure_ascii=False)
     if "output" in payload:
         agent.output_json = _clean_output(payload["output"])
+    if "usesMemory" in payload:
+        agent.uses_memory = None if payload["usesMemory"] else False
+    if "learns" in payload:
+        agent.learns = bool(payload["learns"]) or None
     if "starred" in payload:
         agent.starred = bool(payload["starred"])
     if "enabled" in payload:
@@ -396,7 +414,7 @@ def create(db: Session, payload: dict[str, Any] | None = None) -> Agent:
 def duplicate(db: Session, agent: Agent) -> Agent:
     copy = Agent(id=new_id(), name=unique_name(db, f"{agent.name} copy"), description=agent.description, instructions=agent.instructions,
                  model_json=agent.model_json, abilities_json=agent.abilities_json, mode=agent.mode, folders_json=agent.folders_json,
-                 connections_json=agent.connections_json,
+                 connections_json=agent.connections_json, uses_memory=agent.uses_memory, learns=agent.learns,
                  output_json=agent.output_json, starred=False, enabled=agent.enabled, template=agent.template, created_at=now_ms())
     db.add(copy)
     db.commit()
@@ -436,6 +454,8 @@ def export(agent: Agent) -> dict[str, Any]:
         "abilities": abilities_of(agent),
         "mode": mode_of(agent),
         "output": {"kind": out["kind"], **({"folder": out["folder"]} if out["folder"] else {})},
+        "usesMemory": agent.uses_memory is not False,
+        "learns": bool(agent.learns),
     }
 
 
@@ -450,6 +470,8 @@ def import_agent(db: Session, data: Any) -> Agent:
         "instructions": data.get("instructions") or "",
         "abilities": data.get("abilities") or {},
         "mode": data.get("mode") if data.get("mode") in MODES else "auto",
+        "usesMemory": data.get("usesMemory") is not False,
+        "learns": bool(data.get("learns")),
     }
     model = data.get("model")
     # A model server that is not on this computer: use the default model instead.
@@ -694,7 +716,8 @@ def snapshot(agent: Agent) -> dict[str, Any]:
     """What a run uses, read once when it starts: later edits do not change a run."""
     return {"id": agent.id, "name": agent.name, "description": agent.description or "", "instructions": agent.instructions or "",
             "abilities": abilities_of(agent), "mode": mode_of(agent), "output": output_of(agent),
-            "folders": [str(p) for p in _loads(agent.folders_json, [])], "connections": connections_of(agent)}
+            "folders": [str(p) for p in _loads(agent.folders_json, [])], "connections": connections_of(agent),
+            "usesMemory": agent.uses_memory is not False, "learns": bool(agent.learns)}
 
 
 def shaper(config: dict[str, Any]):
@@ -724,6 +747,13 @@ def shaper(config: dict[str, Any]):
         ctx.mode = config["mode"]
         ctx.allowed = tools | frozenset(ctx.extra)
         ctx.unattended = bool(config.get("unattended"))
+        # Memory: About me and Terms (and its own notes) when it uses memory;
+        # its own notes are the only file it may write.
+        uses = config.get("usesMemory", True) is not False and ctx.memory_allowed
+        ctx.memory = "agent" if uses else "off"
+        ctx.memory_agent = config["name"] if uses else ""
+        ctx.memory_agent_id = config.get("id") or ""
+        ctx.memory_learns = bool(uses and config.get("learns"))
 
     return shape
 

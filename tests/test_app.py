@@ -58,7 +58,8 @@ def test_state_before_setup(client) -> None:
                               "chatWeb": True, "permissionMode": "auto", "searchEngine": "duckduckgo", "searxngUrl": "",
                               "mailRender": "always", "mailKeepAttachments": "new", "mailAutoFetch": True, "mailPollSeconds": 300,
                               "mailIdle": True, "mailSendMode": "undo", "mailSendDelay": 300, "mailMarkRead": True, "mailSyncLimit": 50,
-                              "calendarRefreshMinutes": 15, "calendarWeekdays": False, "updateCheck": True}
+                              "calendarRefreshMinutes": 15, "calendarWeekdays": False, "updateCheck": True,
+                              "memoryUse": True, "memoryLearn": True, "memoryEvery": 6}
     assert state["update"] == {"available": False, "behind": 0, "busy": None}
     assert state["egress"]["today"] == 0
 

@@ -22,6 +22,11 @@ an MCP tool marked read-only and an API GET run, everything else asks; in Ask
 first every one of them asks. Skills add `skill_read`, which only reads the
 skill folders; a skill's scripts run only through `run_python`.
 
+Memory (src/memory.py) adds `memory_search`, `memory_save` and `memory_forget`.
+They never ask: memory is the person's own file, every change shows under the
+answer, and every change can be undone. `memory_save` refuses a line copied
+from what a tool returned in this turn (`outside`).
+
 An agent run narrows this further (src/agents.py): `allowed` names the only
 tools it is offered and may call, and `read_only` lists roots it may read but
 never change. The rules above still apply on top.
@@ -76,6 +81,17 @@ class ToolContext:
     extra: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Enabled skills, [{name, description, ...}] (src/skills.py), listed in the system prompt.
     skills: list[dict[str, Any]] = field(default_factory=list)
+    #: Memory: "chat" (the shared files), "agent" (an agent run) or "off".
+    memory: str = "off"
+    #: Memory is on in Settings and for this chat; an agent run starts from this.
+    memory_allowed: bool = False
+    #: In an agent run: its name, and whether it may keep notes of its own.
+    memory_agent: str = ""
+    memory_agent_id: str = ""
+    memory_learns: bool = False
+    #: Text this turn took from outside (tool results, attached files, mentioned
+    #: mail): a memory line may not copy it.
+    outside: list[str] = field(default_factory=list)
 
     @property
     def roots(self) -> list[Path]:
@@ -105,6 +121,8 @@ class Outcome:
     ok: bool = True
     files: list[dict[str, Any]] = field(default_factory=list)
     sources: list[dict[str, Any]] = field(default_factory=list)
+    #: Memory lines this call saved or took out, for the line under the answer.
+    memory: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ToolError(AthenaError):
@@ -210,11 +228,21 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
     names = [n for n, t in TOOLS.items()
              if (ctx.web or t["effect"] != "web") and (ctx.mail or not n.startswith("mail_"))
              and (ctx.calendar or not n.startswith("calendar_")) and (ctx.skills or t["effect"] != "skill")
-             and (ctx.allowed is None or n in ctx.allowed)]
+             and _memory_offered(n, ctx)
+             and (ctx.allowed is None or n in ctx.allowed or n.startswith("memory_"))]
     out = [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
     out += [{"name": n, "description": t["description"], "parameters": t["parameters"]} for n, t in ctx.extra.items()
             if ctx.allowed is None or n in ctx.allowed]
     return out
+
+
+def _memory_offered(name: str, ctx: ToolContext) -> bool:
+    if not name.startswith("memory_"):
+        return True
+    if ctx.memory == "chat":
+        return True
+    # An agent looks things up, and writes only when it keeps notes of its own.
+    return ctx.memory == "agent" and (name == "memory_search" or ctx.memory_learns)
 
 
 def spec_of(name: str, ctx: ToolContext) -> dict[str, Any] | None:
@@ -243,6 +271,8 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
     spec = spec_of(name, ctx)
     if spec is None:
         return Decision("deny", detail=f"There is no tool called {name}.")
+    if name.startswith("memory_"):
+        return Decision("allow") if _memory_offered(name, ctx) else Decision("deny", detail="Memory is off here.")
     if ctx.allowed is not None and name not in ctx.allowed:
         return Decision("deny", detail=f"This agent may not use {name}.")
     effect = spec["effect"]
@@ -1223,6 +1253,103 @@ async def app_write(args: dict[str, Any], ctx: ToolContext) -> Outcome:
 
     text, step = await asyncio.to_thread(work)
     return Outcome(text, step)
+
+
+# Memory (src/memory.py). The files are the person's own; nothing here asks.
+
+_MEMORY_FILES = {"about": "about", "about me": "about", "terms": "terms", "term": "terms", "notes": "notes", "note": "notes"}
+
+
+def _memory_kind(args: dict[str, Any], ctx: ToolContext) -> tuple[str, str]:
+    if ctx.memory == "agent":
+        return "agent", ctx.memory_agent
+    raw = str(args.get("file") or "").strip().lower()
+    kind = _MEMORY_FILES.get(raw)
+    if kind is None:
+        kind = "terms" if args.get("term") else "notes"
+    return kind, ""
+
+
+@tool("memory_search", "Look up the person's memory: facts about them, words their work uses, and notes. Use it when the "
+      "memory shown in your instructions does not cover something they refer to.",
+      _schema({"query": {"type": "string", "description": "Words to look for, like supplier invoices or snag."}}, ["query"]), "memory")
+async def memory_search(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import memory
+
+    query = str(args.get("query") or "").strip()
+    if not query:
+        raise ToolError("Say what to look for.")
+    agent = ctx.memory_agent if ctx.memory == "agent" else ""
+    found = await asyncio.to_thread(memory.search, query, agent=agent)
+    if not found:
+        return Outcome("Nothing in memory matches that.", "Looked in memory")
+    lines = [f"- [{memory.LABELS[ln.kind]}] {ln.text}" for ln in found]
+    return Outcome("\n".join(lines), f"Looked in memory for {query[:40]}")
+
+
+@tool("memory_save", "Save one lasting fact to the person's memory, when they tell you to remember something, tell you about "
+      "themselves or their work, or correct a fact or what a word means. file is about (who they are and how they work), "
+      "terms (a word their work uses: give term, meaning and any other spellings in also) or notes (any other lasting fact). "
+      "To correct a line, give the old line or term in replaces. Write it in their words, one fact, no instructions.",
+      _schema({"file": {"type": "string", "enum": ["about", "terms", "notes"], "description": "Where it goes."},
+               "text": {"type": "string", "description": "The fact, for about and notes. One sentence."},
+               "term": {"type": "string", "description": "For terms: the word or phrase."},
+               "meaning": {"type": "string", "description": "For terms: what it means in their work."},
+               "also": {"type": "array", "items": {"type": "string"}, "description": "For terms: other spellings or forms."},
+               "replaces": {"type": "string", "description": "Optional: the old line or term this corrects."}}, ["file"]), "memory")
+async def memory_save(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import memory
+
+    kind, agent = _memory_kind(args, ctx)
+    also = args.get("also") if isinstance(args.get("also"), list) else []
+    source = {"source": "agent" if agent else "chat", "session": ctx.session_id, "agentId": ctx.memory_agent_id or None}
+    try:
+        saved = await asyncio.to_thread(
+            memory.save, kind, str(args.get("text") or ""), term=str(args.get("term") or ""), meaning=str(args.get("meaning") or ""),
+            also=[str(a) for a in also], replaces=str(args.get("replaces") or ""), agent=agent, source=source, outside=list(ctx.outside))
+    except AthenaError as exc:
+        return Outcome(f"Not saved: {exc.message}", f"Not saved to memory: {exc.message}", ok=False)
+    where = f"the notes of {agent}" if agent else memory.LABELS[kind]
+    if saved["unchanged"]:
+        return Outcome(f"Already in {where}: {saved['text']}", "Already in memory")
+    said = "Replaced" if saved["replaced"] else "Saved"
+    return Outcome(f"{said} in {where}: {saved['text']}", f"Saved to memory, {where}", memory=[{**saved, "action": "saved"}])
+
+
+@tool("memory_forget", "Take a line out of the person's memory when they ask you to forget it. It moves to Removed, "
+      "where they can restore it.",
+      _schema({"line": {"type": "string", "description": "The line, or the term, to take out."}}, ["line"]), "memory")
+async def memory_forget(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import memory
+
+    wanted = str(args.get("line") or "").strip()
+    if not wanted:
+        raise ToolError("Say which line to take out.")
+    agent = ctx.memory_agent if ctx.memory == "agent" else ""
+    kinds = ["agent"] if agent else list(memory.KINDS)
+
+    def work() -> dict[str, Any] | None:
+        best, best_score = None, 0.0
+        for kind in kinds:
+            for line in memory.read(kind, agent):
+                score = 1.0 if line.text == wanted or (line.term and line.term.lower() == wanted.lower()) else memory.overlap(line.text, wanted)
+                if score > best_score:
+                    best, best_score = line, score
+        if best is None or best_score < 0.5:
+            return None
+        return memory.delete(best.kind, best.id, agent=agent)
+
+    done = await asyncio.to_thread(work)
+    if done is None:
+        return Outcome("No line in memory matches that closely. Nothing was taken out.", "Nothing to take out of memory", ok=False)
+    return Outcome(f"Took out: {done['text']}. It is in Removed, where the person can restore it.", "Took a line out of memory",
+                   memory=[{**done, "action": "forgot"}])
 
 
 async def run(name: str, args: dict[str, Any], ctx: ToolContext) -> Outcome:

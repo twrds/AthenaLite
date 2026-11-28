@@ -293,6 +293,11 @@ async def _drive(run_id: str, session_id: str, task: str, config: dict[str, Any]
     # From here the run is only being put away: Stop can no longer cancel it.
     _tasks.pop(run_id, None)
     status = "stopped" if cancelled or run_id in _stopping else "failed" if error else "done"
+    if status == "done" and config.get("learns") and config.get("usesMemory", True) is not False:
+        from src import memorylearn
+
+        # Up to three lines about the work, in the agent's own notes.
+        config["learned"] = await memorylearn.reflect(config, session_id, run_id, transport=transport)
     try:
         await asyncio.to_thread(_finish, run_id, status, error, config)
     except Exception:  # noqa: BLE001
@@ -322,6 +327,8 @@ def _finish(run_id: str, status: str, error: str | None, config: dict[str, Any])
             return
         turns = chat.transcript(db, run.session_id)
         result: dict[str, Any] = {"files": [f for t in turns if t.get("role") == "assistant" for f in t.get("files", [])]}
+        if config.get("learned"):
+            result["memory"] = config["learned"]
         if status == "done":
             kind = config["output"]["kind"]
             text = _answer_text(turns)

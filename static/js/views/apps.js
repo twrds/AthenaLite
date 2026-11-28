@@ -2,8 +2,9 @@
  * Apps: pages you build from a template or by describing them, kept as files
  * in Vault/Apps/<name>/.
  *
- * Routes: #/apps (the gallery), #/apps/new (templates and Describe your own),
- * #/apps/<name> (one app, full size, with Change this app under it).
+ * Routes: #/apps (the home: a card for each app), #/apps/new (templates and
+ * Describe your own), #/apps/<name> (one app, full width, with a back arrow to
+ * the home and Change this app under it).
  *
  * An app's page runs in an iframe with sandbox="allow-scripts" and nothing
  * else (src/apppage.py sends its policy: no network at all). This view is the
@@ -242,14 +243,9 @@ export function jobLine(job, now = Date.now()) {
 export function renderApps(route) {
   const el = h("section", { class: "view apps-view", "aria-labelledby": "view-title" });
   const lede = h("span", { class: "faint small" });
-  const list = h("nav", { class: "applist-items", "aria-label": "Your apps" });
   const main = h("div", { class: "apps-main" });
-  const side = h("aside", { class: "applist" },
-    h("a", { class: "btn applist-new", href: "#/apps/new" }, icon("plus"), "New app"),
-    list);
-  mount(el,
-    h("header", { class: "bar" }, h("h1", { id: "view-title", text: "Apps" }), lede, h("span", { class: "sp" })),
-    h("div", { class: "apps" }, side, main));
+  const bar = h("header", { class: "bar" }, h("h1", { id: "view-title", text: "Apps" }), lede, h("span", { class: "sp" }));
+  mount(el, bar, h("div", { class: "apps" }, main));
 
   const data = { apps: [], templates: [], vault: true, loaded: false, error: "" };
   let screen = null;
@@ -266,13 +262,11 @@ export function renderApps(route) {
   }
 
   function paintList() {
-    const open = decodeSub(current);
     lede.textContent = !data.loaded || data.error || !data.vault ? "" : data.apps.length
       ? `${data.apps.length === 1 ? "1 app" : `${data.apps.length} apps`} in Vault/Apps` : "";
-    mount(list, data.apps.map((a) => h("a", {
-      class: "nav", href: appHash(a.id), "aria-current": a.id === open ? "page" : null, title: a.name,
-    }, icon(KIND_ICONS[a.kind] ?? "apps"), h("span", { class: "applist-name", text: a.name }),
-    a.working ? h("span", { class: "dot", role: "img", "aria-label": "Being changed" }) : null)));
+    // An open app has its own top row, with the back arrow, in place of this bar.
+    const sub = decodeSub(current);
+    bar.hidden = Boolean(data.vault && sub && sub !== "new");
   }
 
   const decodeSub = (sub) => String(sub || "").split("?")[0];
@@ -327,14 +321,15 @@ export function renderApps(route) {
       }
       mount(node,
         h("div", { class: "apps-head" }, h("div", null, h("h2", { class: "title", text: "Your apps" }),
-          h("p", { class: "lede", text: "Each one is a folder in Vault/Apps, with its records as files." }))),
+          h("p", { class: "lede", text: "Each one is a folder in Vault/Apps, with its records as files." })),
+        h("span", { class: "sp" }),
+        h("a", { class: "btn", href: "#/apps/new" }, icon("plus"), "New app")),
         h("div", { class: "app-gallery" },
           data.apps.map((a) => h("a", { class: "card app-card", href: appHash(a.id) },
             h("span", { class: "app-card-icon" }, icon(KIND_ICONS[a.kind] ?? "apps", { size: 18 })),
             h("span", { class: "app-card-name", text: a.name }),
             h("span", { class: "app-card-meta" }, h("span", { class: "chip", text: a.kindLabel }),
-              h("span", { class: "faint small", text: a.working ? "Being changed" : changedText(a.updatedAt) })))),
-          h("a", { class: "app-card app-card-new", href: "#/apps/new" }, icon("plus", { size: 18 }), h("span", { text: "New app" }))));
+              h("span", { class: "faint small", text: a.working ? "Being changed" : changedText(a.updatedAt) }))))));
     };
     paint();
     return { el: node, refresh: paint };
@@ -479,7 +474,7 @@ export function renderApps(route) {
       const working = st.job?.status === "working";
       const versions = app.versions ?? [];
       mount(head,
-        h("a", { class: "icon-btn apps-back", href: "#/apps", title: "Your apps", "aria-label": "Your apps" }, icon("back")),
+        h("a", { class: "icon-btn apps-back", href: "#/apps", title: "Back to Apps", "aria-label": "Back to Apps" }, icon("back")),
         h("div", { class: "app-top-text" }, title,
           h("p", { class: "lede app-lede" }, h("span", { text: app.kindLabel }), h("span", { text: " · " }),
             h("a", { class: "app-folder", href: `#/vault/${app.folder.split("/").map(enc).join("/")}`, title: "Show in the Vault", text: app.display }),

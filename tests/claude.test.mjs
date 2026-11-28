@@ -80,9 +80,9 @@ await settle(60);
 const pane = () => document.querySelector(".spane");
 const lastCall = (method, path) => calls.filter((c) => c.method === method && c.path === path).at(-1);
 
-await test("Claude Desktop sits after Skills and says what Claude can and never sees", () => {
+await test("Claude Desktop sits after Skills and Memory and says what Claude can and never sees", () => {
   const nav = [...document.querySelectorAll(".snav .nav")].map(text);
-  assert.deepEqual(nav.slice(4, 6), ["Skills", "Claude Desktop"]);
+  assert.deepEqual(nav.slice(4, 7), ["Skills", "Memory", "Claude Desktop"]);
   assert.equal(text(document.querySelector('.snav [aria-current="page"]')), "Claude Desktop");
   assert.equal(text(pane().querySelector("h1")), "Claude Desktop");
   assert.equal(text(pane().querySelector(".lede")), "Let Claude Desktop build agents, workflows and apps here.");

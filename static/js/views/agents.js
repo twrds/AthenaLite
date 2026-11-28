@@ -21,6 +21,7 @@ import * as store from "../store.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { homeScreen } from "./agentshome.js";
 import { renderAssistant } from "./chat.js";
+import { agentMemoryGroup, runMemory } from "./memory.js";
 import { vaultHash } from "./vault.js";
 import { workflowScreen } from "./workflows.js";
 
@@ -268,6 +269,9 @@ export function runThread(runId, { onRun = () => {} } = {}) {
         h("a", { class: "btn sm", href: "#/mail", text: "Open Mail" })));
     }
     if (r.problem) parts.push(errorLine(r.problem));
+    // What it added to its own notes, with Undo.
+    const learned = runMemory(run, { onChange: paint });
+    if (learned) parts.push(learned);
     if (run.status === "interrupted" || (run.error && !st.turn?.error)) parts.push(errorLine(run.error || "This run was interrupted."));
     if (run.status === "stopped" && !st.turn?.stopped) parts.push(h("p", { class: "notice", text: "Stopped." }));
     return parts.length ? h("div", { class: "ag-results" }, parts) : null;
@@ -883,6 +887,7 @@ export function renderAgents(route) {
           h("div", { class: "card" }, (data.abilities ?? []).map(abilityRow))),
         d.abilities.folders ? foldersGroup() : null,
         d.abilities.connections ? connectionsGroup() : null,
+        agentMemoryGroup(d, { agentId, onChange: touch }),
         h("div", { class: "group" },
           h("h3", { text: "Permission" }),
           seg([{ value: "auto", label: "Auto" }, { value: "ask", label: "Ask first" }], d.mode, (value) => { d.mode = value; touch(); paintBody(); }, "Permission"),
@@ -914,6 +919,7 @@ export function renderAgents(route) {
         const { agent } = await api.patch(`/api/agents/${encodeURIComponent(agentId)}`, {
           name: d.name, description: d.description, instructions: d.instructions, model: d.model, abilities: d.abilities,
           mode: d.mode, folders: d.folders, output: d.output, enabled: d.enabled, connections: d.connections,
+          usesMemory: d.usesMemory, learns: d.learns,
         });
         st.agent = agent;
         st.draft = draftOf(agent);
@@ -941,6 +947,7 @@ export function renderAgents(route) {
         abilities: { ...agent.abilities }, mode: agent.mode, folders: [...agent.folders], enabled: agent.enabled,
         connections: [...(agent.connections ?? [])],
         output: { kind: agent.output.kind, folder: agent.output.folder, to: [...agent.output.to] },
+        usesMemory: agent.usesMemory !== false, learns: Boolean(agent.learns),
       };
     }
 

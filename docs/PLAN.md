@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills), 8 (Claude Desktop) and 9 (release: desktop app, installers, release workflow) built. Nothing is released yet. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules), 6 (apps), 7 (Settings: connections and skills), 8 (Claude Desktop), 9 (release: desktop app, installers, release workflow) and 10 (memory, and Apps without the side list) built. Nothing is released yet. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -210,7 +210,7 @@ Each stage ends with its tests passing on all three platforms.
    sandbox; never a shell. Settings, General says which, with Get the image when Docker is here without it (the pull is
    logged with `netlog.note_service` and shows in Privacy). Live updates use the `agents` topic. Left for later: showing a
    workflow's schedules in its library detail. (Schedules proposed by Claude Desktop came with stage 8.)
-6. **Apps.** Built. `#/apps` has the gallery (cards with name, kind and last changed, and the same list in a sidebar),
+6. **Apps.** Built. `#/apps` has the gallery (cards with name, kind and last changed; since stage 10 it is the home, with no sidebar, and each app has a back arrow to it),
    `#/apps/new` with the templates Dashboard, Tasks, Notes, Tracker and Docs (each works without a model) and Describe
    your own, and `#/apps/<name>` with the app full size, Change this app under it, Undo, Versions and More (rename, data
    file for a dashboard, reload, delete to the Vault's trash). Each app is a folder `Vault/Apps/<name>/` (`src/apps.py`):
@@ -355,6 +355,27 @@ Each stage ends with its tests passing on all three platforms.
    here: the Windows and Linux builds and the workflow itself (it runs on a tag), signing, Gatekeeper and SmartScreen
    on a downloaded copy, and clicking the window's close button (quitting was tested with SIGTERM, which takes the
    same path).
+10. **Memory, and Apps without the side list.** Built. The plan and its decisions are in
+   [`PLAN-memory.md`](PLAN-memory.md), mockups in [`mockups/stage10.html`](mockups/stage10.html). **The files**
+   (`src/memory.py`): `Vault/Memory/About me.md`, `Terms.md` and `Notes.md`, one fact per line, plus `Removed.md`
+   and an agent's own `Memory/Agents/<name>.md`; lines written by hand (and front matter, headings, quotes,
+   comments) are kept as they are; `memory-index.json` in the data folder keeps where a line came from and how often
+   it was used. **Reading**: About me up to 1,500 characters, Terms whole up to 40 terms and 2,000 characters and
+   then by the words of the message (up to 15), Notes by shared words with rare words counting more (up to 6, 1,800
+   characters, whole lines), all in the system prompt, labelled as facts and not instructions. **Checks** on every
+   line: orders, secrets (keys, passwords, card numbers by Luhn, IBANs), six words in a row copied from a tool result
+   or an attached or mentioned file or mail, near repeats (they replace the old line, which goes to Removed), sizes.
+   **Chat**: `memory_search`, `memory_save` and `memory_forget` (they never ask), "Used memory" and "Saved to memory"
+   under the answer with Undo (`POST /api/memory/undo`), "Don't use memory in this chat". **Learning**
+   (`src/memorylearn.py`): a word pass after every message, and a review every 6 of the person's messages on the
+   chat's own model, reading only their typed words; lines learned after the answer reach the page on the live topic
+   `memory`. **Agents**: "Uses your memory" (on) and "Learns from its runs" (off); an agent writes only its own file,
+   with a reflection after a run that went well, shown in the run with Undo; its notes follow a rename. **Settings,
+   Memory**: the two switches (how often a chat is reviewed is advanced), About you, Terms (with import from pasted
+   lines, CSV or Excel, after a preview), Notes and Removed with Restore. **Welcome**: an optional "About your work"
+   box. **Apps**: the cards page is the home, "New app" sits at its top right, and an open app has the whole width
+   with a back arrow first. Claude Desktop never sees memory (a test checks its tool list). Not verified here: the
+   review pass and the reflection on a real model (the model server was down; both were tested with a stand-in).
 
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 

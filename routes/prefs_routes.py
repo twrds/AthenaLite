@@ -42,6 +42,10 @@ DEFAULTS: dict[str, Any] = {
     "calendarWeekdays": False,
     # Ask GitHub once a day whether there is newer code (src/updates.py).
     "updateCheck": True,
+    # Memory (src/memory.py): use it, learn from chats, and review every this many messages.
+    "memoryUse": True,
+    "memoryLearn": True,
+    "memoryEvery": 6,
 }
 
 
@@ -126,7 +130,8 @@ CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "eg
           "mailAutoFetch": _bool, "mailPollSeconds": _int_between(60, 3600), "mailIdle": _bool,
           "mailSendMode": _choice("undo", "confirm", "immediate"), "mailSendDelay": _int_between(0, 600),
           "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500), "updateCheck": _bool,
-          "calendarRefreshMinutes": _int_between(5, 1440), "calendarWeekdays": _bool}
+          "calendarRefreshMinutes": _int_between(5, 1440), "calendarWeekdays": _bool,
+          "memoryUse": _bool, "memoryLearn": _bool, "memoryEvery": _int_between(3, 30)}
 
 
 def public_prefs(db: Session) -> dict[str, Any]:

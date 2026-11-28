@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage 10 mockups · Athena Lite</title>
+<!-- The app's own stylesheet and icons. Serve the repo root (see docs/PLAN-memory.md). -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- New for stage 10 (would go in athena.css) ---------- */
+
+/* Apps: one column, the back arrow at every width. */
+.apps.one { grid-template-columns: minmax(0, 1fr); }
+.apps.one .apps-back { display: inline-grid; }
+.apps-head .sp { flex: 1; }
+.apps-head > .btn { flex: none; margin-top: 4px; }
+
+/* Memory lines under an answer. */
+.mem-lines { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.mem-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-3); }
+.mem-line svg.i { color: var(--ink-3); }
+.mem-line b { font-weight: 500; color: var(--ink-2); }
+.mem-line .mem-text { min-width: 0; color: var(--ink-2); }
+.mem-line .linkbtn { padding: 0; font-size: 12.5px; color: var(--ink-3); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.mem-line .linkbtn:hover { color: var(--ink); }
+.mem-used { margin: 0; padding: 8px 0 0 22px; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
+.mem-used li { display: flex; gap: 8px; }
+.mem-used .k { flex: none; width: 64px; color: var(--ink-3); }
+
+/* Settings, Memory. */
+.mem-tabs { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.mem-tabs .sp { flex: 1; }
+.mem-row { align-items: flex-start; }
+.mem-row .txt { flex: 1; }
+.mem-row .t { font-weight: 400; overflow-wrap: anywhere; }
+.mem-row .s a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.mem-row .acts { display: flex; gap: 4px; flex: none; }
+.mem-add { gap: 8px; }
+.mem-add .input { flex: 1; }
+.term { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 16px; align-items: flex-start; }
+.term .name { font-weight: 500; overflow-wrap: anywhere; }
+.term .also { margin-top: 4px; font-size: 12px; color: var(--ink-3); }
+.term-add { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 8px; }
+.mem-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--ink-3); }
+.mem-foot .sp { flex: 1; }
+
+/* The drawn app inside the frame (stands in for a real app page). */
+.demo-app { flex: 1; padding: 24px; overflow: auto; background: var(--bg); }
+.demo-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.demo-tile { padding: 14px 16px; }
+.demo-tile .k { font-size: 12px; color: var(--ink-3); }
+.demo-tile .v { margin-top: 4px; font: 500 22px var(--sans); font-variant-numeric: tabular-nums; }
+.demo-tile .d { margin-top: 2px; font-size: 12px; color: var(--c2); }
+.demo-chart { margin-top: 12px; padding: 16px; }
+.demo-chart h4 { margin: 0 0 12px; font-size: 13px; font-weight: 500; }
+.demo-bars { display: flex; align-items: flex-end; gap: 14px; height: 150px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.demo-bars span { flex: 1; border-radius: 4px 4px 0 0; background: var(--c1); opacity: .85; }
+.demo-x { display: flex; gap: 14px; margin-top: 6px; font-size: 11.5px; color: var(--ink-3); }
+.demo-x span { flex: 1; text-align: center; }
+
+/* ---------- Mockup chrome only ---------- */
+/* Sits in the empty middle of the rail, clear of every screen. */
+.mock-switch { position: fixed; left: 12px; bottom: 96px; z-index: 100; display: flex; flex-direction: column; gap: 6px; width: 206px; padding: 8px; border: 1px dashed var(--line-2); border-radius: 10px; background: var(--surface); }
+.mock-switch::before { content: "Mockup"; font-size: 11px; color: var(--ink-3); }
+.mock-switch .seg { flex-wrap: wrap; }
+.mock-switch .seg button { font-size: 12px; padding: 3px 9px; }
+</style>
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="side" id="rail" aria-label="Main">
+    <div class="brand"><i class="mark" aria-hidden="true"></i><span>Athena Lite</span></div>
+    <a class="newchat" href="#"><i data-i="plus"></i>New chat</a>
+    <nav aria-label="Areas">
+      <a class="nav" href="#" data-area="chat"><i data-i="chat"></i>Chat</a>
+      <a class="nav" href="#" data-area="mail"><i data-i="mail"></i>Mail</a>
+      <a class="nav" href="#" data-area="calendar"><i data-i="calendar"></i>Calendar</a>
+      <a class="nav" href="#" data-area="agents"><i data-i="agents"></i>Agents</a>
+      <a class="nav" href="#" data-area="apps"><i data-i="apps"></i>Apps</a>
+      <a class="nav" href="#" data-area="vault"><i data-i="folder"></i>Vault</a>
+    </nav>
+    <div class="rail-chats grow">
+      <nav class="recent-list" aria-label="Recent chats">
+        <h6>Recent</h6>
+        <a class="recent" data-chat href="#"><span class="recent-title">Callout summary for Harbor Mill</span></a>
+        <a class="recent" href="#"><span class="recent-title">Week 48 report</span></a>
+        <a class="recent" href="#"><span class="recent-title">Quote for the Linden Street job</span></a>
+      </nav>
+    </div>
+    <a class="egress-line" href="#"><i data-i="shield"></i><span>4 requests out today</span></a>
+    <a class="nav" href="#" data-area="settings"><i data-i="settings"></i>Settings</a>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<div class="mock-switch" role="group" aria-label="Mockup">
+  <div class="seg" id="screens" role="group" aria-label="Screen"></div>
+  <div class="seg" id="themes" role="group" aria-label="Theme"></div>
+</div>
+
+<script type="module">
+import { icon } from "../../static/js/icons.js";
+
+const APPS = [
+  ["Sales dashboard", "chart", "Dashboard", "Changed today 9:12 AM"],
+  ["Job board", "check", "Tasks", "Changed today 8:40 AM"],
+  ["Snag list", "pulse", "Tracker", "Changed yesterday"],
+  ["Site handbook", "file", "Docs", "Changed Thu, Nov 26"],
+  ["Meeting notes", "pen", "Notes", "Changed Wed, Nov 25"],
+  ["Supplier prices", "spark", "Made with AI", "Changed Mon, Nov 23"],
+];
+
+const appsHome = () => `
+<section class="view apps-view">
+  <header class="bar"><h1>Apps</h1><span class="faint small">6 apps in Vault/Apps</span><span class="sp"></span></header>
+  <div class="apps one"><div class="apps-main"><div class="page apps-page">
+    <div class="apps-head">
+      <div><h2 class="title">Your apps</h2><p class="lede">Each one is a folder in Vault/Apps, with its records as files.</p></div>
+      <span class="sp"></span>
+      <a class="btn" href="?s=app"><i data-i="plus"></i>New app</a>
+    </div>
+    <div class="app-gallery">
+      ${APPS.map(([name, ic, kind, when]) => `
+      <a class="card app-card" href="?s=app">
+        <span class="app-card-icon"><i data-i="${ic}" data-s="18"></i></span>
+        <span class="app-card-name">${name}</span>
+        <span class="app-card-meta"><span class="chip">${kind}</span><span class="faint small">${when}</span></span>
+      </a>`).join("")}
+    </div>
+  </div></div></div>
+</section>`;
+
+const bars = [42, 58, 51, 66, 72, 61, 80, 77, 88, 70, 92, 85];
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const appOpen = () => `
+<section class="view apps-view">
+  <div class="apps one"><div class="apps-main"><div class="app-screen">
+    <div class="app-top">
+      <a class="icon-btn apps-back" href="?s=apps" title="Apps" aria-label="Back to Apps"><i data-i="back"></i></a>
+      <div class="app-top-text">
+        <h2 class="title app-title">Sales dashboard</h2>
+        <p class="lede app-lede"><span>Dashboard</span><span> · </span><a class="app-folder" href="#">Vault/Apps/Sales dashboard</a><span> · Changed today 9:12 AM</span></p>
+      </div>
+      <span class="sp"></span>
+      <button class="btn sm" type="button"><i data-i="undo" data-s="14"></i>Undo</button>
+      <div class="menu-wrap"><button class="btn sm" type="button"><i data-i="clock" data-s="14"></i>Versions</button></div>
+      <div class="menu-wrap"><button class="icon-btn" type="button" title="More" aria-label="More"><i data-i="more"></i></button></div>
+    </div>
+    <div class="app-source-box"></div>
+    <div class="app-frame-box"><div class="demo-app">
+      <div class="demo-tiles">
+        <div class="card demo-tile"><div class="k">Revenue this month</div><div class="v">$184,200</div><div class="d">12% over October</div></div>
+        <div class="card demo-tile"><div class="k">Jobs closed</div><div class="v">46</div><div class="d">8 more than October</div></div>
+        <div class="card demo-tile"><div class="k">Open callouts</div><div class="v">7</div><div class="d">2 fewer</div></div>
+        <div class="card demo-tile"><div class="k">Average job</div><div class="v">$4,004</div><div class="d">3% up</div></div>
+      </div>
+      <div class="card demo-chart"><h4>Revenue by month, 2026</h4>
+        <div class="demo-bars">${bars.map((b) => `<span style="height:${b}%"></span>`).join("")}</div>
+        <div class="demo-x">${months.map((m) => `<span>${m}</span>`).join("")}</div>
+      </div>
+    </div></div>
+    <div class="app-bottom"><div class="app-below"></div><div class="app-status"></div>
+      <form class="askbar" onsubmit="return false"><i data-i="spark"></i><input class="app-ask-input" type="text" placeholder="Change this app: &quot;add a chart by region&quot;" aria-label="Change this app"><span class="app-model-holder"></span><button class="send" type="submit" aria-label="Send"><i data-i="up"></i></button></form>
+    </div>
+  </div></div></div>
+</section>`;
+
+const SECTIONS = ["Models", "Mail", "Calendar", "Connections", "Skills", "Memory", "Claude Desktop", "Privacy", "General"];
+const settings = (inner) => `
+<section class="view"><div class="settings">
+  <nav class="snav" aria-label="Settings sections">
+    ${SECTIONS.map((s) => `<a class="nav" href="#"${s === "Memory" ? ' aria-current="page"' : ""}>${s}</a>`).join("")}
+    <label class="adv"><button class="switch" type="button" role="switch" aria-checked="false" aria-label="Show advanced settings"></button>Show advanced</label>
+  </nav>
+  <div class="spane"><div class="wrap fade"><section>
+    <h1 class="title" style="font-size:26px">Memory</h1>
+    <p class="lede">What Athena keeps about you and your work, as files in Vault/Memory.</p>
+    <div class="group"><div class="card">
+      <div class="srow"><div class="txt"><div class="t">Use memory</div><div class="s">Chats and agents get what fits the question.</div></div><span class="sp"></span><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Use memory"></button></div>
+      <div class="srow"><div class="txt"><div class="t">Learn from chats</div><div class="s">Saves facts and terms you mention. Each one shows in the chat, with Undo.</div></div><span class="sp"></span><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Learn from chats"></button></div>
+    </div></div>
+    ${inner}
+  </section></div></div>
+</div></section>`;
+
+const tabs = (on) => `
+<div class="mem-tabs">
+  <div class="seg" role="group" aria-label="Memory">
+    ${[["about", "About you"], ["terms", "Terms 6"], ["notes", "Notes 12"], ["removed", "Removed"]].map(([k, l]) =>
+      `<button type="button" aria-pressed="${k === on}" onclick="location.search='?s=${k === "terms" ? "terms" : "about"}'">${l}</button>`).join("")}
+  </div>
+  <span class="sp"></span>
+  <a class="more" href="#" style="margin:0">Open in Vault</a>
+</div>`;
+
+const ABOUT = [
+  ["My name is Sam Okafor. I run the office at Harbor Electric.", "You, Nov 12", 41],
+  ["Harbor Electric is a team of 9 electricians. Domestic and small commercial work.", "<a href='#'>From a chat</a>, Nov 12", 38],
+  ["I like short answers in plain words, with prices in US dollars.", "You, Nov 14", 29],
+  ["I write the weekly report on Fridays.", "<a href='#'>From a chat</a>, Nov 20", 6],
+];
+const about = () => settings(`
+<div class="group">
+  ${tabs("about")}
+  <div class="card">
+    ${ABOUT.map(([t, from, n]) => `
+    <div class="srow mem-row"><div class="txt"><div class="t">${t}</div><div class="s">${from} · used ${n} times</div></div>
+      <div class="acts"><button class="btn sm ghost" type="button">Edit</button><button class="btn sm ghost" type="button">Delete</button></div></div>`).join("")}
+    <form class="srow mem-add" onsubmit="return false"><input class="input" placeholder="Add a line: &quot;I work in Eastern time&quot;" aria-label="Add a line"><button class="btn sm" type="submit">Add</button></form>
+  </div>
+  <div class="mem-foot"><span>Sent with every chat: 4 lines, 262 of 1,500 characters.</span></div>
+</div>`);
+
+const TERMS = [
+  ["Callout", "An unplanned visit to a customer site, billed by the hour.", "call-out", "<a href='#'>From a chat</a>, Nov 18"],
+  ["Snag", "A defect found at handover, not a delay.", "snags, snag list", "<a href='#'>From a chat</a>, today"],
+  ["PO", "Purchase order. Ours start with HB-.", "", "Imported, Nov 12"],
+  ["First fix", "Cables and back boxes in, before plastering.", "first-fix", "Imported, Nov 12"],
+  ["Second fix", "Sockets, switches and fittings, after plastering.", "second-fix", "Imported, Nov 12"],
+  ["Linden", "The Linden Street apartment job, 14 units.", "", "You, Nov 20"],
+];
+const terms = () => settings(`
+<div class="group">
+  ${tabs("terms")}
+  <div class="card">
+    ${TERMS.map(([n, m, also, from]) => `
+    <div class="srow term"><div><div class="name">${n}</div>${also ? `<div class="also">Also: ${also}</div>` : ""}</div>
+      <div class="txt"><div class="t" style="font-weight:400">${m}</div><div class="s">${from}</div></div>
+      <div class="acts" style="display:flex;gap:4px"><button class="btn sm ghost" type="button">Edit</button><button class="btn sm ghost" type="button">Delete</button></div></div>`).join("")}
+    <form class="srow term-add" onsubmit="return false"><input class="input" placeholder="Term" aria-label="Term"><input class="input" placeholder="What it means here" aria-label="What it means"><button class="btn sm" type="submit">Add</button></form>
+  </div>
+  <div class="mem-foot"><span>All 6 terms go with every chat while the list is short.</span><span class="sp"></span><button class="btn sm" type="button"><i data-i="upload" data-s="14"></i>Import a list</button></div>
+</div>`);
+
+const chat = () => `
+<section class="view chat">
+  <header class="bar"><h1>Callout summary for Harbor Mill</h1><span class="sp"></span></header>
+  <div class="thread" role="log"><div class="col">
+    <div class="msg-user"><div class="bubble">Write up yesterday's callout at Harbor Mill for the PO file. Keep it short.</div><time class="msg-time">9:41 AM</time></div>
+    <div class="ai">
+      <div class="steps"><div class="step"><i data-i="check" data-s="14"></i>Searched the Vault for "Harbor Mill"</div><div class="step"><i data-i="check" data-s="14"></i>Read Jobs/Harbor Mill/2026-11-27.md</div></div>
+      <div class="md"><p><b>Callout: Harbor Mill, Nov 27</b></p>
+        <ul><li>Called out at 7:10 AM for a tripped RCD on the second floor.</li><li>Found water in a junction box under the loading door. Replaced the box and resealed the entry.</li><li>2.5 hours on site, parts $86. Bill to PO HB-2291.</li></ul></div>
+      <div class="mem-lines">
+        <div class="mem-line"><i data-i="spark" data-s="14"></i><span>Used memory:</span><button class="linkbtn" type="button" aria-expanded="true">Callout, PO, and 1 line about you</button></div>
+        <ul class="mem-used"><li><span class="k">Term</span><span>Callout: an unplanned visit to a customer site, billed by the hour.</span></li><li><span class="k">Term</span><span>PO: purchase order. Ours start with HB-.</span></li><li><span class="k">About you</span><span>I like short answers in plain words, with prices in US dollars.</span></li></ul>
+      </div>
+      <div class="msg-tools"><time class="msg-time">9:41 AM</time><button class="icon-btn" type="button" aria-label="Copy"><i data-i="copy" data-s="14"></i></button></div>
+    </div>
+    <div class="msg-user"><div class="bubble">Thanks. By the way, a snag here means a defect we find at handover, not a delay.</div><time class="msg-time">9:43 AM</time></div>
+    <div class="ai">
+      <div class="md"><p>Got it. I'll read "snag" that way from now on.</p></div>
+      <div class="mem-lines">
+        <div class="mem-line"><i data-i="check" data-s="14"></i><span>Saved to memory:</span><span class="mem-text"><b>Snag</b>, a defect found at handover, not a delay.</span><button class="linkbtn" type="button">Undo</button><button class="linkbtn" type="button">Edit</button></div>
+      </div>
+      <div class="msg-tools"><time class="msg-time">9:43 AM</time><button class="icon-btn" type="button" aria-label="Copy"><i data-i="copy" data-s="14"></i></button></div>
+    </div>
+  </div></div>
+  <div class="composer-wrap"><div class="composer"><textarea rows="1" placeholder="Ask anything, or type @ to add a file, an email or a chat" aria-label="Message"></textarea></div></div>
+</section>`;
+
+const ABILITIES = [
+  ["Read the Vault", "Reads notes and files in the Vault", true],
+  ["Write in the Vault", "Writes and edits notes and files in the Vault", true],
+  ["Office files", "Makes and edits Word, Excel and PowerPoint files", true],
+  ["Search the web", "Searches the web and reads pages", false],
+];
+const agent = () => `
+<section class="view agents"><div class="ag-screen">
+  <header class="bar"><button class="icon-btn" type="button" aria-label="Back to the agent"><i data-i="back"></i></button><h1>Weekly report</h1><span class="sp"></span>
+    <span class="ag-onoff"><span class="faint small">On</span><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Agent is on"></button></span><button class="btn sm" type="button" disabled>Saved</button></header>
+  <div class="ag-tabs" role="tablist"><button class="ag-tab" type="button" role="tab" aria-selected="false">Identity</button><button class="ag-tab" type="button" role="tab" aria-selected="true">Abilities</button></div>
+  <div class="page"><div class="ag-form">
+    <div class="group"><h3>What it can use</h3><div class="card">
+      ${ABILITIES.map(([t, s, on]) => `<div class="srow"><div class="txt"><div class="t">${t}</div><div class="s">${s}</div></div><span class="sp"></span><button class="switch" type="button" role="switch" aria-checked="${on}" aria-label="${t}"></button></div>`).join("")}
+    </div></div>
+    <div class="group"><h3>Memory</h3><div class="card">
+      <div class="srow"><div class="txt"><div class="t">Uses your memory</div><div class="s">About you and Terms go with every run.</div></div><span class="sp"></span><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Uses your memory"></button></div>
+      <div class="srow"><div class="txt"><div class="t">Learns from its runs</div><div class="s">Keeps its own notes in Vault/Memory/Agents. Each one shows in the run, with Undo.</div></div><span class="sp"></span><button class="switch" type="button" role="switch" aria-checked="true" aria-label="Learns from its runs"></button></div>
+      <div class="srow mem-row"><div class="txt"><div class="t">The weekly report reads Sales/2026, not Sales/.</div><div class="s"><a href="#">From the run on Nov 27</a> · used 1 time</div></div><div class="acts"><button class="btn sm ghost" type="button">Edit</button><button class="btn sm ghost" type="button">Delete</button></div></div>
+    </div></div>
+    <div class="group"><h3>Permission</h3><div class="seg" role="group" aria-label="Permission"><button type="button" aria-pressed="true">Auto</button><button type="button" aria-pressed="false">Ask first</button></div>
+      <p class="ag-hint">Works without asking, except for important steps. Sending mail, invites and deletes always ask.</p></div>
+  </div></div>
+</div></section>`;
+
+const SCREENS = { apps: ["Apps home", appsHome, "apps"], app: ["An app", appOpen, "apps"], about: ["Memory", about, "settings"],
+  terms: ["Terms", terms, "settings"], chat: ["Chat", chat, "chat"], agent: ["Agent", agent, "agents"] };
+
+const params = new URLSearchParams(location.search);
+const pick = SCREENS[params.get("s")] ? params.get("s") : "apps";
+const theme = params.get("theme") === "dark" ? "dark" : "light";
+document.documentElement.dataset.theme = theme;
+const [, draw, area] = SCREENS[pick];
+document.getElementById("main").innerHTML = draw();
+document.querySelector(`.side .nav[data-area="${area}"]`)?.setAttribute("aria-current", "page");
+if (pick === "chat") document.querySelector(".recent[data-chat]").classList.add("on");
+document.title = `${SCREENS[pick][0]} · Stage 10 mockups`;
+
+const link = (s, t) => `?s=${s}${t === "dark" ? "&theme=dark" : ""}`;
+document.getElementById("screens").innerHTML = Object.entries(SCREENS).map(([k, [label]]) =>
+  `<button type="button" aria-pressed="${k === pick}" onclick="location.search='${link(k, theme)}'">${label}</button>`).join("");
+document.getElementById("themes").innerHTML = ["light", "dark"].map((t) =>
+  `<button type="button" aria-pressed="${t === theme}" onclick="location.search='${link(pick, t)}'">${t === "light" ? "Light" : "Dark"}</button>`).join("");
+// Tab clicks in Settings keep the theme.
+document.querySelectorAll(".mem-tabs .seg button").forEach((b) => {
+  const to = b.textContent.startsWith("Terms") ? "terms" : "about";
+  b.onclick = () => { location.search = link(to, theme); };
+});
+
+for (const slot of document.querySelectorAll("i[data-i]")) {
+  const size = Number(slot.dataset.s || 16);
+  slot.replaceWith(icon(slot.dataset.i, { size }));
+}
+</script>
+</body>
+</html>

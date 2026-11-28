@@ -131,6 +131,8 @@ class ChatSession(Base):
     #: None for a chat. "agent" for the chat behind an agent run, which is
     #: kept out of Recent chats, chat search and @ mentions.
     kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: True when this chat does not use memory ("Don't use memory in this chat").
+    memory_off: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 class ChatMessage(Base):
@@ -747,6 +749,9 @@ class Agent(Base, JSONMixin):
     last_run_at: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #: The connections it may use when its "connections" ability is on: a JSON list of ids.
     connections_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Memory: it reads About me and Terms (None means yes), and keeps notes of its own (None means no).
+    uses_memory: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    learns: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 class AgentRun(Base, JSONMixin):

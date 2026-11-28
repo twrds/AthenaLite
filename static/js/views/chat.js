@@ -14,6 +14,7 @@ import { mentionPalette } from "../mention.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
 import { learnCard, skillLinks } from "./skills.js";
+import { memoryLines } from "./memory.js";
 
 /** sessionId -> {messages, running, stream, listeners:Set} */
 const active = new Map();
@@ -142,6 +143,23 @@ export function renderAssistant(message, sessionId, { streaming = false, onRetry
   }
   if (message.error) el.append(errorLine(message.error));
   if (message.stopped) el.append(h("p", { class: "notice", text: "Stopped." }));
+  // Memory it used, and lines saved or learned, with Undo (views/memory.js).
+  const memBox = h("div", { class: "mem-box" });
+  const paintMemory = () => mount(memBox, memoryLines(message.memory, {
+    open: Boolean(message.memoryOpen),
+    onToggle: (open) => { message.memoryOpen = open; paintMemory(); },
+    onUndo: sessionId ? async (entry) => {
+      try {
+        await api.post("/api/memory/undo", { sessionId, id: entry.id });
+        entry.undone = true;
+        paintMemory();
+      } catch (error) {
+        toast(error.message);
+      }
+    } : null,
+  }));
+  paintMemory();
+  if (memBox.childElementCount) el.append(memBox);
   const tools = [
     stamp(message.at),
     !streaming && message.text ? copyButton(() => message.text) : null,
@@ -207,6 +225,11 @@ function applyEvent(entry, event) {
     case "notice":
       turn.notices.push(event.text);
       break;
+    case "memory":
+      turn.memory ??= { used: [], saved: [] };
+      if (event.used) turn.memory.used = event.used;
+      if (event.saved) turn.memory.saved.push(...event.saved);
+      break;
     case "error":
       turn.error = event.message;
       break;
@@ -224,7 +247,7 @@ function send(entry, body, shownReferences = []) {
   const at = Date.now();
   entry.messages.push(
     { role: "user", text: body.text, attachments: body.attachments ?? [], references: shownReferences, at },
-    { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at },
+    { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at, memory: { used: [], saved: [] } },
   );
   entry.notify();
   entry.stream = streamSSE(`/api/chat/sessions/${entry.id}/messages`, body, {
@@ -245,7 +268,8 @@ function send(entry, body, shownReferences = []) {
 function retry(entry, body) {
   if (entry.running) return;
   entry.running = true;
-  entry.messages[entry.messages.length - 1] = { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at: Date.now() };
+  entry.messages[entry.messages.length - 1] = { role: "assistant", text: "", steps: [], files: [], sources: [], notices: [], error: null, at: Date.now(),
+    memory: { used: [], saved: [] } };
   entry.notify();
   entry.stream = streamSSE(`/api/chat/sessions/${entry.id}/retry`, body, {
     onEvent: (event) => {
@@ -348,7 +372,8 @@ export function renderChat(route) {
     modePill.title = st.mode === "ask" ? "Asks before changing anything" : "Works without asking, except for important steps";
     const model = currentModel();
     modelPill.querySelector("span").textContent = modelLabel(model);
-    hint.textContent = !model ? "Choose a model in Settings, Models." : whereItRuns(model);
+    hint.textContent = !model ? "Choose a model in Settings, Models."
+      : `${whereItRuns(model)}${st.session?.memory === false ? " Memory is off in this chat." : ""}`;
     const running = Boolean(st.entry?.running);
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
@@ -715,6 +740,17 @@ export function renderChat(route) {
           toast(error.message);
         }
       } }),
+      h("button", { class: "menu-item", type: "button", role: "menuitemcheckbox", "aria-checked": String(st.session?.memory === false),
+        text: st.session?.memory === false ? "Use memory in this chat" : "Don't use memory in this chat", onclick: async () => {
+          closeMenus();
+          try {
+            st.session = (await api.patch(`/api/chat/sessions/${st.id}`, { memory: st.session?.memory === false })).session;
+            toast(st.session.memory === false ? "This chat does not use memory." : "This chat uses memory.");
+            renderPills();
+          } catch (error) {
+            toast(error.message);
+          }
+        } }),
       h("button", { class: "menu-item danger", type: "button", role: "menuitem", text: "Delete", onclick: async () => {
         closeMenus();
         if (!window.confirm("Delete this chat? This cannot be undone.")) return;
@@ -747,6 +783,17 @@ export function renderChat(route) {
       focusMessage(focus.messageId);
     }
   });
+  // A review after the answer learned something: show it under that chat's last answer.
+  const offMemory = store.on("live:memory", (data) => {
+    const entry = data?.session ? active.get(data.session) : null;
+    if (!entry || !data.saved?.length) return;
+    const answer = [...entry.messages].reverse().find((m) => m.role === "assistant");
+    if (!answer) return;
+    answer.memory ??= { used: [], saved: [] };
+    const have = new Set(answer.memory.saved.map((s) => s.id));
+    answer.memory.saved.push(...data.saved.filter((s) => !have.has(s.id)));
+    if (entry === st.entry) scheduleThread();
+  });
   const offTitle = store.on("chat-title", ({ id, title: name }) => {
     if (id === st.id && st.session) {
       st.session.title = name;
@@ -762,6 +809,7 @@ export function renderChat(route) {
       document.removeEventListener("click", onDocClick);
       offTitle();
       offFocus();
+      offMemory();
       mention.dispose();
       clearTimeout(flashTimer);
       if (frame) cancelAnimationFrame(frame);

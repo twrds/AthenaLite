@@ -1,7 +1,8 @@
 /**
- * Settings: Models, Mail, Calendar, Connections, Skills, Claude Desktop,
- * Privacy, General. Connections, Skills and Claude Desktop live in
- * views/connections.js, views/skills.js and views/claude.js.
+ * Settings: Models, Mail, Calendar, Connections, Skills, Memory, Claude
+ * Desktop, Privacy, General. Connections, Skills, Memory and Claude Desktop
+ * live in views/connections.js, views/skills.js, views/memory.js and
+ * views/claude.js.
  */
 
 import { api } from "../api.js";
@@ -11,6 +12,7 @@ import * as store from "../store.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { claudeSection } from "./claude.js";
 import { connectionsSection } from "./connections.js";
+import { memorySection } from "./memory.js";
 import { modelPicker, vaultPicker } from "./pickers.js";
 import { skillsSection } from "./skills.js";
 
@@ -20,6 +22,7 @@ export const SECTIONS = [
   { name: "calendar", label: "Calendar" },
   { name: "connections", label: "Connections" },
   { name: "skills", label: "Skills" },
+  { name: "memory", label: "Memory" },
   { name: "claude", label: "Claude Desktop" },
   { name: "privacy", label: "Privacy" },
   { name: "general", label: "General" },
@@ -1163,7 +1166,7 @@ function webSearchRows(prefs, rerender) {
 /* ---------- Page ---------- */
 
 const BUILDERS = {
-  models: modelsSection, mail: mailSection, calendar: calendarSection, connections: connectionsSection, skills: skillsSection,
+  models: modelsSection, mail: mailSection, calendar: calendarSection, connections: connectionsSection, skills: skillsSection, memory: memorySection,
   claude: claudeSection, privacy: privacySection, general: generalSection,
 };
 

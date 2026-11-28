@@ -6,7 +6,7 @@
 
 import * as store from "./store.js";
 
-export const TOPICS = ["prefs", "egress", "chats", "vault", "graph", "mail", "calendar", "updates", "agents", "apps", "connections", "skills"];
+export const TOPICS = ["prefs", "egress", "chats", "vault", "graph", "mail", "calendar", "updates", "agents", "apps", "connections", "skills", "memory"];
 
 let source = null;
 let lastId = "0";

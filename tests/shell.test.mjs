@@ -60,7 +60,8 @@ await test("moving between areas updates the view and the rail", async () => {
   assert.equal(text(document.querySelector(".bar h1")), "Apps");
   assert.equal(rail().querySelectorAll('[aria-current="page"]').length, 1);
   assert.equal(rail().querySelector('[aria-current="page"]').dataset.area, "apps");
-  assert.ok(document.querySelector(".view.apps-view .applist"), "Apps is built: its list and gallery");
+  assert.ok(document.querySelector(".view.apps-view .apps-main"), "Apps is built: its home of cards");
+  assert.equal(document.querySelector(".view.apps-view .applist"), null, "no side list");
 });
 
 await test("an unknown address falls back to Chat", async () => {

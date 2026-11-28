@@ -70,6 +70,9 @@ def update(session_id: str, payload: dict[str, Any] = Body(...), db: Session = D
         if model is not None and not (isinstance(model, dict) and model.get("provider") and model.get("model")):
             raise BadRequest("Choose a model from the list.")
         session.model_json = json.dumps(model) if model else None
+    if "memory" in payload:
+        # "Don't use memory in this chat": nothing is read or learned here.
+        session.memory_off = None if payload["memory"] else True
     session.updated_at = now_ms()
     db.commit()
     return {"session": chat.session_summary(session)}

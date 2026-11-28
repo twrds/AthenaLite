@@ -59,25 +59,27 @@ const A = await import(pathToFileURL(join(JS, "views", "apps.js")).href);
 const lastCall = (method, path) => calls.filter((c) => c.method === method && c.path === path).at(-1);
 const live = (topic, data) => { sources[0].emit(topic, data); };
 
-await test("#/apps: the gallery, with name, kind and last changed, and the list beside it", () => {
+await test("#/apps: the home is a card for each app, with name, kind and last changed, and no side list", () => {
   assert.equal(document.title, "Apps · Athena Lite");
   assert.equal(text(document.querySelector(".bar .faint")), "2 apps in Vault/Apps");
-  const cards = [...document.querySelectorAll(".app-gallery .app-card:not(.app-card-new)")];
+  assert.equal(document.querySelector(".bar").hidden, false);
+  const cards = [...document.querySelectorAll(".app-gallery .app-card")];
   assert.deepEqual(cards.map((c) => text(c.querySelector(".app-card-name"))), ["Team tasks", "Reading list"]);
   assert.equal(cards[0].getAttribute("href"), "#/apps/Team%20tasks");
   assert.equal(text(cards[0].querySelector(".chip")), "Tasks");
   assert.match(text(cards[0].querySelector(".app-card-meta .faint")), /^Changed today \d/);
   assert.match(text(cards[1].querySelector(".app-card-meta .faint")), /^Changed \w{3}, \w{3} \d+$/);
   assert.equal(text(cards[1].querySelector(".chip")), "Made with AI");
-  assert.equal(byText(".app-gallery a", "New app").getAttribute("href"), "#/apps/new");
-  const side = [...document.querySelectorAll(".applist-items .nav")];
-  assert.deepEqual(side.map(text), ["Team tasks", "Reading list"]);
-  assert.ok(side.every((a) => a.querySelector("svg.i")), "each app has its kind's icon");
-  assert.equal(document.querySelector(".applist-new").getAttribute("href"), "#/apps/new");
+  assert.ok(cards.every((a) => a.querySelector(".app-card-icon svg.i")), "each app has its kind's icon");
+  assert.equal(byText(".apps-head a.btn", "New app").getAttribute("href"), "#/apps/new", "New app sits at the top right");
+  assert.equal(document.querySelector(".app-gallery a[href='#/apps/new']"), null, "and not as a card at the end");
+  assert.equal(document.querySelector(".applist"), null, "no list of apps beside the cards");
 });
 
 await test("New app: the five templates and Describe your own, then a name, then the app opens", async () => {
   await goTo("#/apps/new");
+  assert.equal(document.querySelector(".apps-head a.icon-btn").getAttribute("href"), "#/apps", "New app has a back arrow to the home");
+  assert.equal(document.querySelector(".view.apps-view > .bar").hidden, false);
   const choices = [...document.querySelectorAll(".app-template")];
   assert.deepEqual(choices.map((c) => text(c.querySelector(".app-card-name"))), ["Dashboard", "Tasks", "Notes", "Tracker", "Docs", "Describe your own"]);
   assert.equal(document.querySelector(".app-new-form"), null, "no form before a template is picked");
@@ -136,7 +138,12 @@ await test("An app opens full size in a sandboxed frame: scripts only, nothing e
   assert.match(frame.getAttribute("src"), /^\/api\/apps\/Team%20tasks\/page\?theme=light&v=\d+$/);
   assert.equal(text(document.querySelector(".app-title")), "Team tasks");
   assert.equal(byText(".app-lede a", "Vault/Apps/Team tasks").getAttribute("href"), "#/vault/Apps/Team%20tasks");
-  assert.equal(document.querySelector(".applist-items .nav[aria-current='page']")?.textContent, "Team tasks");
+  // The app has the whole width: its own top row, back arrow first, in place of the Apps bar.
+  assert.equal(document.querySelector(".view.apps-view > .bar").hidden, true);
+  const back = document.querySelector(".app-top > .apps-back");
+  assert.ok(back && back === document.querySelector(".app-top").firstElementChild);
+  assert.equal(back.getAttribute("href"), "#/apps");
+  assert.equal(back.getAttribute("aria-label"), "Back to Apps");
   assert.equal(byText(".app-top button", "Undo").disabled, true, "nothing to undo yet");
   assert.ok(document.querySelector("form.askbar input[aria-label='Change this app']"));
   frame.contentWindow.postMessage = (message) => posted.push(message);
