@@ -5,7 +5,8 @@
 State lives in the folder `FAKE_DOCKER_DIR` names: `down` makes `version`
 fail (Docker not running), `image` says the Python image is here (`pull`
 makes it), `pull-fails` makes `pull` fail, `run-fails` makes `run` exit 125
-as Docker does when it cannot start a container. Every call is written to
+as Docker does when it cannot start a container, and `not-shared` makes the
+mounted folder look empty, as when it is outside what Docker's VM shares. Every call is written to
 `calls.log`, one JSON list per line. `run` runs `python -I main.py` in the
 folder mounted at /work, on this computer, with no network guard: it only
 stands in for the container in tests.
@@ -52,6 +53,9 @@ def main(argv: list[str]) -> int:
         if (state / "run-fails").exists():
             print("docker: Error response from daemon.", file=sys.stderr)
             return 125
+        if (state / "not-shared").exists():
+            print("python: can't open file '/work/main.py': [Errno 2] No such file or directory", file=sys.stderr)
+            return 2
         mount = next(argv[i + 1] for i, a in enumerate(argv) if a == "-v")
         folder = mount.rsplit(":/work", 1)[0]
         if os.name != "nt":

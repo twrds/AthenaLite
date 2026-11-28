@@ -208,8 +208,15 @@ async def run_python(code: str, *, work_root: Path, inputs: list[Path] | None = 
         "work": work,
         "inputs": names,
         "box": "docker",
-        "dockerFailed": not timed_out and process.returncode == 125,
+        # 125: Docker could not start the container. The other: the folder is
+        # outside what Docker's VM shares (Colima shares only the home folder),
+        # so the container sees an empty /work.
+        "dockerFailed": not timed_out and (process.returncode == 125 or _not_shared(process.returncode, err)),
     }
+
+
+def _not_shared(code: int | None, stderr: str) -> bool:
+    return code == 2 and "can't open file '/work/main.py'" in stderr
 
 
 def _kill(name: str) -> None:

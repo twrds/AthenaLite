@@ -474,6 +474,19 @@ def test_a_container_docker_cannot_start_falls_back_to_contained(db, vault, dock
     assert state["status"] == "done" and state["python"]["box"] == "contained"
 
 
+def test_a_folder_docker_cannot_see_falls_back_to_contained(db, vault, docker) -> None:
+    # Found by hand with Colima: a work folder outside the shared home folder
+    # looked empty in the container, and the step failed instead of falling back.
+    (docker.state / "image").write_text("")
+    (docker.state / "not-shared").write_text("")
+    flow = python_flow(db, "print('{\"ok\": true}')")
+    run = workflowrun.start(db, flow, "Go", started_by="schedule")
+    assert workflowrun.wait(run.id, 30)
+    db.expire_all()
+    state = json.loads(db.get(WorkflowRun, run.id).steps_json)["count"]
+    assert state["status"] == "done" and state["python"]["box"] == "contained"
+
+
 def test_a_scheduled_agent_s_python_runs_in_docker(db, vault, docker, monkeypatch) -> None:
     (docker.state / "image").write_text("")
     agent = an_agent(db, "Calc", abilities={"python": True, "vault_read": True})
