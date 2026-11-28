@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from core.exceptions import BadRequest
-from src import updates
+from src import desktop, updates
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "Test Runner", "GIT_AUTHOR_EMAIL": "tests@example.invalid",
            "GIT_COMMITTER_NAME": "Test Runner", "GIT_COMMITTER_EMAIL": "tests@example.invalid",
@@ -255,14 +255,69 @@ def test_the_release_check_obeys_the_network_guard(packaged, db) -> None:
     assert seen == [] and result["error"], "nothing is sent when the internet is off"
 
 
-def test_the_desktop_app_never_updates_itself(packaged, client) -> None:
+def test_a_desktop_copy_that_cannot_update_itself_offers_the_download(packaged, client, monkeypatch) -> None:
+    monkeypatch.delenv("ATHENA_LITE_SELF_UPDATE", raising=False)
     view = client.get("/api/updates").json()
     assert view["packaged"] is True and view["local"] == {"git": False} and view["blocked"] is None
+    assert view["selfUpdate"] is False
     refused = client.post("/api/updates/apply")
     assert refused.status_code == 400
-    assert refused.json()["error"]["message"] == "The desktop app updates by downloading the new version."
+    assert refused.json()["error"]["message"] == "This copy updates by downloading the new version."
     with pytest.raises(BadRequest):
         asyncio.run(updates.apply())
+
+
+@pytest.fixture
+def self_update(packaged, monkeypatch):
+    monkeypatch.setenv("ATHENA_LITE_DESKTOP", "1")
+    monkeypatch.setenv("ATHENA_LITE_SELF_UPDATE", "1")
+    said: list[str] = []
+    monkeypatch.setattr(desktop, "say", lambda line, out=None: said.append(line))
+    updates._set(busy=None, percent=None, error=None, message=None, publish=False)
+    yield said
+    updates._set(busy=None, percent=None, error=None, message=None, publish=False)
+
+
+def test_update_asks_the_desktop_app_to_install_the_new_version(self_update, client, env, db) -> None:
+    from core import netlog
+    from core.database import EgressEvent
+
+    view = client.get("/api/updates").json()
+    assert view["selfUpdate"] is True
+    answer = client.post("/api/updates/apply")
+    assert answer.status_code == 200 and answer.json()["busy"] == "downloading"
+    assert self_update == ["ATHENA_LITE_UPDATE {}"], "one line on stdout for the desktop app"
+    again = client.post("/api/updates/apply")
+    assert again.status_code == 400 and again.json()["error"]["message"] == "An update is already running."
+    netlog.flush()
+    logged = db.query(EgressEvent).filter(EgressEvent.purpose == "update").all()
+    assert [(e.host, e.path) for e in logged] == [("github.com", "/twrds/AthenaLite/releases/latest/download/latest.json")], \
+        "the updater's download is listed in Privacy"
+
+
+def test_the_desktop_apps_lines_move_the_page_along(self_update) -> None:
+    updates.install_release()
+    updates.desktop_state({"state": "downloading", "percent": 42})
+    assert (updates.snapshot()["busy"], updates.snapshot()["percent"]) == ("downloading", 42)
+    updates.desktop_state({"state": "installing"})
+    assert updates.snapshot()["busy"] == "installing"
+    updates.desktop_state({"state": "failed", "message": "the signature did not match"})
+    now = updates.snapshot()
+    assert now["busy"] is None and now["error"] == "The update did not install: the signature did not match"
+    updates.install_release()
+    updates.desktop_state({"state": "none"})
+    assert updates.snapshot()["busy"] is None and updates.snapshot()["message"] == "Already up to date."
+
+
+def test_the_updater_obeys_the_network_guard(self_update, db) -> None:
+    from core.database import set_pref
+    from core.exceptions import EgressDenied
+
+    set_pref(db, "networkPolicy", "loopback")
+    db.commit()
+    with pytest.raises(EgressDenied):
+        updates.install_release()
+    assert self_update == [] and updates.snapshot()["busy"] is None, "nothing is asked when the internet is off"
 
 
 def test_a_clone_is_not_the_desktop_app(client, monkeypatch, repos) -> None:

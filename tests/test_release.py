@@ -116,3 +116,85 @@ def test_the_shell_and_backend_agree_on_the_ready_line_and_data_folder() -> None
     assert '.join("athena-lite")' in shell, "Linux: the same folder name as core/config.py"
     spec = (ROOT / "desktop" / "athena-lite.spec").read_text(encoding="utf-8")
     assert 'name="athena-lite-backend"' in spec and '"athena-lite-backend"' in shell
+
+
+# Updates in the desktop app.
+
+
+def _updater_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("updater_files", ROOT / "desktop" / "updater_files.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_app_checks_updates_against_its_own_key_and_the_release() -> None:
+    from src import updates
+
+    conf = json.loads((ROOT / "desktop" / "src-tauri" / "tauri.conf.json").read_text())
+    updater = conf["plugins"]["updater"]
+    assert updater["endpoints"] == [updates.UPDATER_URLS[0]], "the backend's guard checks the same address"
+    assert updater["pubkey"].startswith("dW50cnVzdGVk"), "a minisign public key, base64"
+    assert updater["windows"] == {"installMode": "passive"}
+    assert 'tauri-plugin-updater = "2"' in (ROOT / "desktop" / "src-tauri" / "Cargo.toml").read_text()
+    assert not (ROOT / "desktop" / "updater.key").exists(), "the private key never sits in the repository"
+
+
+def test_update_files_are_signed_after_all_signing_and_merged_into_latest_json() -> None:
+    build = _workflow()["jobs"]["build"]
+    names = [step.get("name", "") for step in _steps(build)]
+    at = names.index("Update files")
+    assert at > max(i for i, n in enumerate(names) if n.startswith("Optional:")), "after code signing"
+    assert at < names.index("Collect the installers")
+    step = _steps(build)[at]
+    assert step["run"] == "python desktop/updater_files.py out"
+    assert step["env"]["TAURI_SIGNING_PRIVATE_KEY"] == "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}"
+    release = _runs(_workflow()["jobs"]["release"])
+    assert 'python3 desktop/updater_files.py --merge artifacts "$GITHUB_REF_NAME"' in release
+    assert release.index("--merge") < release.index("sha256sum"), "latest.json is in the checksums too"
+
+
+def test_latest_json_links_each_system_to_its_signed_file(tmp_path) -> None:
+    module = _updater_module()
+    (tmp_path / "updater-macos.json").write_text(json.dumps({
+        "darwin-aarch64": {"file": "Athena-Lite_0.2.0_aarch64.app.tar.gz", "signature": "sig-mac"}}))
+    (tmp_path / "updater-windows.json").write_text(json.dumps({
+        "windows-x86_64": {"file": "Athena-Lite_0.2.0_x64-setup.exe", "signature": "sig-win"},
+        "windows-x86_64-msi": {"file": "Athena-Lite_0.2.0_x64_en-US.msi", "signature": "sig-msi"}}))
+    latest = module.merge(tmp_path, "v0.2.0", when="2026-11-28T12:00:00Z")
+    assert latest["version"] == "0.2.0" and latest["pub_date"] == "2026-11-28T12:00:00Z"
+    assert latest["platforms"]["darwin-aarch64"] == {
+        "signature": "sig-mac", "url": "https://github.com/twrds/AthenaLite/releases/download/v0.2.0/Athena-Lite_0.2.0_aarch64.app.tar.gz"}
+    assert latest["platforms"]["windows-x86_64-msi"]["url"].endswith("/v0.2.0/Athena-Lite_0.2.0_x64_en-US.msi")
+    assert json.loads((tmp_path / "latest.json").read_text()) == latest
+    assert not list(tmp_path.glob("updater-*.json")), "the pieces are not released"
+    assert module.merge(tmp_path, "v0.2.1") is None, "no signed files, no latest.json"
+
+
+def test_update_file_names_match_the_installers_and_the_app_keeps_its_links(tmp_path, monkeypatch) -> None:
+    import tarfile
+
+    module = _updater_module()
+    assert module.release_name("Athena Lite_0.2.0_x64-setup.exe") == "Athena-Lite_0.2.0_x64-setup.exe"
+    assert module.release_name("athena-lite_0.2.0_amd64.AppImage") == "Athena-Lite_0.2.0_amd64.AppImage"
+    app = tmp_path / "Athena Lite.app"
+    (app / "Contents" / "Resources" / "Python.framework" / "Versions" / "3.12").mkdir(parents=True)
+    (app / "Contents" / "Resources" / "Python.framework" / "Versions" / "Current").symlink_to("3.12")
+    monkeypatch.setattr(module, "version", lambda: "0.2.0")
+    packed = module.pack_app(app, tmp_path, "aarch64")
+    assert packed.name == "Athena-Lite_0.2.0_aarch64.app.tar.gz"
+    with tarfile.open(packed) as archive:
+        names = archive.getnames()
+        link = archive.getmember("Athena Lite.app/Contents/Resources/Python.framework/Versions/Current")
+    assert names[0] == "Athena Lite.app", "the app folder is at the top, as the updater unpacks it"
+    assert link.issym() and link.linkname == "3.12"
+
+
+def test_without_the_key_a_build_makes_no_update_files(tmp_path, monkeypatch, capsys) -> None:
+    module = _updater_module()
+    monkeypatch.delenv("TAURI_SIGNING_PRIVATE_KEY", raising=False)
+    assert module.main(["updater_files.py", str(tmp_path / "out")]) == 0
+    assert not (tmp_path / "out").exists()
+    assert "No TAURI_SIGNING_PRIVATE_KEY" in capsys.readouterr().out

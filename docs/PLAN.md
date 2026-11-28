@@ -345,8 +345,9 @@ Each stage ends with its tests passing on all three platforms.
    `desktop/smoke_backend.py` checks a frozen backend with scratch folders: script mode, Graphify on a small vault,
    the ready line, `/api/health`, the page, a second start, and stopping on stdin close. **Updates in the desktop
    app**: `updates.check` asks GitHub for the latest release of `twrds/AthenaLite` instead of comparing commits
-   (same guard, log and daily switch); a newer one shows "Version x.y.z is available." and Download the new version
-   (the release page, a link made from the tag, never taken from the answer); Update and Git are refused. **Icons**:
+   (same guard, log and daily switch); a newer one shows "Version x.y.z is available." and, since stage 12, Update,
+   which installs it in place (see stage 12); a copy that cannot update itself shows Download the new version (the
+   release page, a link made from the tag, never taken from the answer). **Icons**:
    the vector mark and `tools/make_icons.py` (Pillow and `iconutil` only). **Release workflow**
    (`.github/workflows/release.yml`): only on `v*` tags; the tag must match `core/config.py`; tests on three systems;
    then macOS (Apple silicon) `.dmg`, Windows `-setup.exe` and `.msi`, Linux `.AppImage`, `.deb` and `.rpm`, each
@@ -395,6 +396,25 @@ Each stage ends with its tests passing on all three platforms.
    answer that is not a title, and agent runs keep their name; the rail and the chat header change live. Not verified
    here: a real vision model (the model server was down), and the frozen desktop backend with PDFium (the spec
    collects it; the app was not rebuilt).
+
+12. **Long answers and updates that install themselves.** Built. **Answers**: chat no longer caps an answer at
+   4,096 tokens (a thinking model used that up before it finished): OpenAI-style servers and Ollama get no cap and
+   let the model write what fits its context, Anthropic gets 32,000 and less for the older models that refuse it,
+   and an answer that still stops at a length limit says so ("The answer was cut off: ... ran out of room.").
+   Titles, memory reviews and app making keep their own small caps. **Updates in the desktop app**: Update asks the
+   window to install the new version (`ATHENA_LITE_UPDATE {}` on the backend's stdout); its updater
+   (tauri-plugin-updater) reads the release's `latest.json`, downloads the file for this system, checks it against
+   the public key in `tauri.conf.json`, stops the backend, installs and starts again, and writes
+   `ATHENA_LITE_UPDATE_STATE` lines (downloading with a percent, installing, none, failed) to the backend's stdin,
+   which the page shows. The backend checks the updater's addresses against the network guard and lists the
+   download in Privacy before it asks. macOS and Windows update themselves, and Linux as an AppImage; a .deb or .rpm
+   gets the download link. **Releases**: `desktop/updater_files.py` packs the app (macOS) or takes the installer
+   (Windows .exe and .msi, Linux AppImage) after all code signing, signs it with the updater key from the
+   TAURI_SIGNING_PRIVATE_KEY secret, and the release job merges each system's piece into `latest.json`. Without the
+   secret a release simply has no updates. The private key and its password live only in the maintainer's hands
+   and in GitHub secrets; losing them means installed apps cannot take updates and need one manual install. Not
+   verified here: a full update on a published release (it needs the secret and a tag), and the Windows and Linux
+   installers taking an update.
 
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 

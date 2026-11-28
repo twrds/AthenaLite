@@ -1,7 +1,7 @@
 /** Settings: Models, Mail (IMAP and Outlook on this PC), Calendar, Privacy (network and the log) and General. Connections and Skills are in connections.test.mjs and skills.test.mjs. */
 
 import assert from "node:assert/strict";
-import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
+import { baseState, byText, calls, click, done, goTo, settle, sources, startPage, test, text } from "./_env.mjs";
 
 const NOW = Date.now();
 let state = baseState({ egress: { today: 2, blockedToday: 1, keep: "public", keepDays: 7 } });
@@ -556,7 +556,7 @@ await test("Updates: check now, and the daily check can be turned off", async ()
   assert.deepEqual(patches().at(-1), { updateCheck: false });
 });
 
-await test("Updates in the desktop app: the version and a link to the new release, no Update button", async () => {
+await test("Updates in a desktop copy that cannot update itself: a link to the new release, no Update button", async () => {
   updateData = { status: "available", behind: 0, commits: [], checkedAt: NOW, error: null, busy: null, message: null, blocked: null,
     launcher: false, packaged: true, local: { git: false },
     release: { version: "0.2.0", url: "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0" } };
@@ -578,6 +578,39 @@ await test("Updates in the desktop app: the version and a link to the new releas
   assert.match(text(group().querySelector(".update-state")), /^Up to date\. Checked today at /);
   assert.equal(group().querySelector("a.update-download"), null);
   updateData = { ...updateData, packaged: false, release: undefined };
+  await goTo("#/settings/models");
+});
+
+await test("Updates in the desktop app: Update installs the new version in place and shows how far it got", async () => {
+  updateData = { status: "available", behind: 0, commits: [], checkedAt: NOW, error: null, busy: null, message: null, blocked: null,
+    launcher: false, packaged: true, selfUpdate: true, local: { git: false }, percent: null,
+    release: { version: "0.2.0", url: "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0" } };
+  applyAnswer = () => { updateData = { ...updateData, busy: "downloading", percent: 0 }; return { ...updateData, restarting: false }; };
+  await goTo("#/settings/models");
+  await goTo("#/settings/general");
+  await settle(40);
+  const group = () => byText(".spane .group h3", "Updates").closest(".group");
+  assert.equal(group().querySelector("a.update-download"), null, "no installer to download");
+  const button = group().querySelector("button.update-apply");
+  assert.equal(text(button), "Update");
+  click(button);
+  await settle(40);
+  assert.ok(calls.some((c) => c.method === "POST" && c.path === "/api/updates/apply"));
+  assert.equal(text(group().querySelector(".update-state")), "Downloading the new version...");
+  assert.equal(group().querySelector("button.update-apply").disabled, true);
+  sources[0].emit("updates", { status: "available", busy: "downloading", percent: 46 });
+  await settle(40);
+  assert.equal(text(group().querySelector(".update-state")), "Downloading the new version: 46%");
+  updateData = { ...updateData, busy: "installing", percent: 100 };
+  sources[0].emit("updates", { status: "available", busy: "installing", percent: 100 });
+  await settle(40);
+  assert.equal(text(group().querySelector(".update-state")), "Installing the new version. Athena Lite starts again by itself.");
+  updateData = { ...updateData, busy: null, percent: null, error: "The update did not install: the signature did not match" };
+  sources[0].emit("updates", { status: "available", busy: null });
+  await settle(40);
+  assert.equal(text(group().querySelector(".error")), "The update did not install: the signature did not match");
+  assert.equal(group().querySelector("button.update-apply").disabled, false, "it can be tried again");
+  updateData = { ...updateData, packaged: false, selfUpdate: false, release: undefined, error: null, status: "unknown" };
   await goTo("#/settings/models");
 });
 

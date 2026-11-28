@@ -243,3 +243,29 @@ def test_a_source_start_opens_the_one_already_running(desktop_env, tmp_path) -> 
         assert "Athena Lite is already running on http://127.0.0.1:7399" in done.stdout
     finally:
         lock.release()
+
+
+def test_update_lines_from_the_desktop_app_are_heard_on_stdin() -> None:
+    heard: list[dict] = []
+    desktop._on_update.clear()
+    desktop.on_update_state(heard.append)
+    read, write = os.pipe()
+    stopped = threading.Event()
+    assert desktop.watch_stdin(stopped.set, fd=read)
+    os.write(write, b'ATHENA_LITE_UPDATE_STATE {"state": "downloading", "percent": 10}\nnoise\nATHENA_LITE_UPDATE_STATE {"sta')
+    os.write(write, b'te": "installing"}\nATHENA_LITE_UPDATE_STATE not json\n')
+    os.close(write)
+    assert stopped.wait(5), "it still stops when stdin closes"
+    os.close(read)
+    assert heard == [{"state": "downloading", "percent": 10}, {"state": "installing"}], "a line split across reads is joined"
+    desktop._on_update.clear()
+
+
+def test_self_update_needs_the_desktop_app_to_say_so(monkeypatch) -> None:
+    monkeypatch.setenv("ATHENA_LITE_SELF_UPDATE", "1")
+    monkeypatch.delenv("ATHENA_LITE_DESKTOP", raising=False)
+    assert desktop.self_update() is False, "only in desktop mode"
+    monkeypatch.setenv("ATHENA_LITE_DESKTOP", "1")
+    assert desktop.self_update() is True
+    monkeypatch.setenv("ATHENA_LITE_SELF_UPDATE", "0")
+    assert desktop.self_update() is False

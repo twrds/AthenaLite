@@ -70,8 +70,14 @@ one of them runs at a time, and starting the other opens the one already running
 ## Updating
 
 Settings, General, Updates shows your version. Athena Lite asks GitHub once a day whether there is
-a newer release (you can turn that off there). When there is one, click **Download the new
-version**, then install it the same way over the old one. Your data stays where it is.
+a newer release (you can turn that off there). When there is one, click **Update**: the app
+downloads the new version, checks its signature, installs it and starts again. Your data stays
+where it is.
+
+On Linux this works for the AppImage. A `.deb` or `.rpm` belongs to your package manager, so there
+the button is **Download the new version**: install the new package the same way over the old one.
+Version 0.1.0 has no updater yet, so it shows the download too; from the next version on, updates
+install themselves.
 
 ## Uninstalling
 

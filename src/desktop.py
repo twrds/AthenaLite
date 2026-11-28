@@ -12,7 +12,12 @@ it reads. In that mode the backend:
 - never opens a browser;
 - writes its log to `<data>/logs/backend.log`;
 - stops when its stdin closes, which happens when the window closes and also
-  when the desktop app dies in any way, so it is never left running alone.
+  when the desktop app dies in any way, so it is never left running alone;
+- installs updates through the desktop app when it can update itself
+  (`ATHENA_LITE_SELF_UPDATE=1`: macOS, Windows, and Linux as an AppImage):
+  it prints `ATHENA_LITE_UPDATE {}`, the desktop app downloads, checks the
+  signature and installs the new version, and writes back how it is going as
+  `ATHENA_LITE_UPDATE_STATE {"state": ...}` lines on stdin.
 
 Any start, from source or packaged, holds a lock in the data folder while it
 runs, so two copies never share one database (schedules would run twice). A
@@ -42,6 +47,8 @@ log = logging.getLogger("athena.desktop")
 
 READY = "ATHENA_LITE_READY"
 RUNNING = "ATHENA_LITE_RUNNING"
+UPDATE = "ATHENA_LITE_UPDATE"
+UPDATE_STATE = "ATHENA_LITE_UPDATE_STATE"
 LOCK_FILE = "athena-lite.lock"
 RUNNING_FILE = "running.json"
 LOG_LIMIT = 1_000_000
@@ -50,6 +57,11 @@ LOG_KEPT = 3
 
 def enabled() -> bool:
     return os.environ.get("ATHENA_LITE_DESKTOP", "") == "1"
+
+
+def self_update() -> bool:
+    """The desktop app can install a new version itself (it says so when it starts the backend)."""
+    return enabled() and os.environ.get("ATHENA_LITE_SELF_UPDATE", "") == "1"
 
 
 def packaged() -> bool:
@@ -95,9 +107,35 @@ def say(line: str, out: IO[str] | None = None) -> None:
 # ─────────────────────────────── Stopping ───────────────────────────────
 
 
+#: Who hears the desktop app's update lines (src/updates.py `desktop_state`).
+_on_update: list[Callable[[dict[str, Any]], None]] = []
+
+
+def on_update_state(handler: Callable[[dict[str, Any]], None]) -> None:
+    _on_update.append(handler)
+
+
+def heard(line: str) -> None:
+    """One line from the desktop app on stdin."""
+    event, _, rest = line.strip().partition(" ")
+    if event != UPDATE_STATE:
+        return
+    try:
+        data = json.loads(rest or "{}")
+    except ValueError:
+        return
+    if isinstance(data, dict):
+        for handler in list(_on_update):
+            try:
+                handler(data)
+            except Exception:  # noqa: BLE001  a bad line never stops the reader
+                log.exception("update line not handled")
+
+
 def watch_stdin(stop: Callable[[], None], fd: int | None = None) -> bool:
-    """Call `stop` once stdin closes. Only when stdin is a pipe: a terminal or
-    /dev/null never closes in that sense. True when it is watching."""
+    """Read the desktop app's lines, and call `stop` once stdin closes. Only
+    when stdin is a pipe: a terminal or /dev/null never closes in that sense.
+    True when it is watching."""
     try:
         fd = sys.stdin.fileno() if fd is None else fd
         mode = os.fstat(fd).st_mode
@@ -107,9 +145,14 @@ def watch_stdin(stop: Callable[[], None], fd: int | None = None) -> bool:
         return False
 
     def wait() -> None:
+        pending = b""
         with contextlib.suppress(OSError):
-            while os.read(fd, 4096):
-                pass
+            while chunk := os.read(fd, 4096):
+                pending += chunk
+                while b"\n" in pending:
+                    line, pending = pending.split(b"\n", 1)
+                    heard(line.decode("utf-8", "replace"))
+                pending = pending[-65536:]
         log.info("stdin closed: stopping")
         stop()
 

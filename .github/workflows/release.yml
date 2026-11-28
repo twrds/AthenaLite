@@ -15,6 +15,13 @@
 #            APPLE_APP_PASSWORD, APPLE_TEAM_ID
 #   Windows: WINDOWS_CERTIFICATE_PFX (base64 of a code signing .pfx),
 #            WINDOWS_CERTIFICATE_PASSWORD
+#
+# Updates: with TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
+# empty when the key has none) each system also signs its update file
+# (desktop/updater_files.py), and the release gets a latest.json that the
+# installed apps read once the release is published. The public half of the key
+# is in desktop/src-tauri/tauri.conf.json; without the secret, a release has
+# no updates and the apps offer the download instead.
 
 name: release
 
@@ -188,6 +195,13 @@ jobs:
           }
           Remove-Item certificate.pfx
 
+      # After all signing: signing a file changes it, which would break its update signature.
+      - name: Update files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: python desktop/updater_files.py out
+
       - name: Collect the installers
         run: |
           mkdir -p out
@@ -215,10 +229,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      - name: latest.json for the updater
+        run: python3 desktop/updater_files.py --merge artifacts "$GITHUB_REF_NAME"
       - name: Checksums
         run: |
           cd artifacts

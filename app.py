@@ -244,7 +244,9 @@ def main() -> None:
 
     updates.on_exit(stop)
     if on_desktop:
-        # The window closed, or the desktop app is gone.
+        # How an update the desktop app installs is going, and when the window
+        # closed or the desktop app is gone.
+        desktop.on_update_state(updates.desktop_state)
         desktop.watch_stdin(stop)
     try:
         server.run(sockets=sockets)

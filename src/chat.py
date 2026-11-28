@@ -467,6 +467,7 @@ async def run_turn(
                 tools = chattools.definitions(ctx)
             answer = ""
             calls: list[dict[str, Any]] = []
+            stop_reason = ""
             meta: dict[str, Any] = {"steps": [], "files": [], "sources": [], "notices": []}
             if _round == 0 and recalled.used:
                 meta["memory"] = {"used": recalled.used}
@@ -486,6 +487,8 @@ async def run_turn(
                         yield event
                     elif event["type"] == "tool_calls":
                         calls = event["calls"]
+                    elif event["type"] == "done":
+                        stop_reason = str(event.get("stop") or "")
             except providers.ImagesUnsupported:
                 # It cannot see: say so once, forget the pictures, and answer without them.
                 _remember_blind(db, target)
@@ -505,6 +508,8 @@ async def run_turn(
                         yield event
                     elif event["type"] == "tool_calls":
                         calls = event["calls"]
+                    elif event["type"] == "done":
+                        stop_reason = str(event.get("stop") or "")
             except providers.ToolsUnsupported:
                 if not tools:
                     raise
@@ -519,6 +524,8 @@ async def run_turn(
                         if event["type"] == "text":
                             answer += event["text"]
                         yield event
+                    elif event["type"] == "done":
+                        stop_reason = str(event.get("stop") or "")
             except (asyncio.CancelledError, GeneratorExit):
                 # The page closed the stream (Stop, or the tab went away).
                 meta["stopped"] = True
@@ -529,6 +536,15 @@ async def run_turn(
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
                 db.commit()
 
+            if stop_reason in providers.CUT_OFF and session_id not in _STOP:
+                # Said, rather than an answer that simply ends mid-sentence.
+                note = (f"The answer was cut off: {target.model} ran out of room. A new chat, "
+                        "or fewer pages or files at a time, gives it more.")
+                meta["notices"].append(note)
+                row.meta_json = json.dumps(meta, ensure_ascii=False)
+                db.commit()
+                yield {"type": "notice", "text": note}
+                calls = []
             if session_id in _STOP:
                 meta["stopped"] = True
                 row.meta_json = json.dumps(meta, ensure_ascii=False)

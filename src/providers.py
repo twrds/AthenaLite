@@ -57,7 +57,13 @@ ANTHROPIC_VERSION = "2023-06-01"
 #: Ollama's context window for chat. Its default is small enough to drop the
 #: tool list and the start of a conversation without saying so.
 OLLAMA_NUM_CTX = 16384
-DEFAULT_MAX_TOKENS = 4096
+#: Answers have no length cap of their own: a server lets the model write what
+#: fits in its context. Anthropic needs a number, so it gets this, and less
+#: for the older models that refuse it (ANTHROPIC_FALLBACKS).
+ANTHROPIC_MAX_TOKENS = 32000
+ANTHROPIC_FALLBACKS = (8192, 4096)
+#: Stop reasons that mean the answer was cut off at a length limit.
+CUT_OFF = frozenset({"length", "max_tokens", "model_context_window_exceeded"})
 
 
 class ModelError(AthenaError):
@@ -452,12 +458,12 @@ async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, An
 
 
 def _request(target: Target, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
-             max_tokens: int, temperature: float | None) -> tuple[str, dict[str, str], dict[str, Any]]:
+             max_tokens: int | None, temperature: float | None) -> tuple[str, dict[str, str], dict[str, Any]]:
     """(path, headers, body) for one streamed chat request."""
     headers = {"Content-Type": "application/json", **target.extra_headers}
     if target.dialect == "anthropic":
         system, wire = anthropic_messages(messages)
-        body: dict[str, Any] = {"model": target.model, "messages": wire, "max_tokens": max_tokens, "stream": True}
+        body: dict[str, Any] = {"model": target.model, "messages": wire, "max_tokens": max_tokens or ANTHROPIC_MAX_TOKENS, "stream": True}
         if system:
             body["system"] = system
         if tools:
@@ -468,13 +474,17 @@ def _request(target: Target, messages: list[dict[str, Any]], tools: list[dict[st
         return "v1/messages", headers, body
     if target.dialect == "ollama":
         body = {"model": target.model, "messages": ollama_messages(messages), "stream": True,
-                "options": {"num_ctx": OLLAMA_NUM_CTX, "num_predict": max_tokens}}
+                "options": {"num_ctx": OLLAMA_NUM_CTX}}
+        if max_tokens:
+            body["options"]["num_predict"] = max_tokens
         if tools:
             body["tools"] = openai_tools(tools)
         if temperature is not None:
             body["options"]["temperature"] = temperature
         return "api/chat", headers, body
-    body = {"model": target.model, "messages": openai_messages(messages), "stream": True, "max_tokens": max_tokens}
+    body = {"model": target.model, "messages": openai_messages(messages), "stream": True}
+    if max_tokens:
+        body["max_tokens"] = max_tokens
     if tools:
         body["tools"] = openai_tools(tools)
     if temperature is not None:
@@ -490,12 +500,26 @@ async def stream_chat(
     tools: list[dict[str, Any]] | None = None,
     *,
     guard: Guard | None = None,
-    max_tokens: int = DEFAULT_MAX_TOKENS,
+    max_tokens: int | None = None,
     temperature: float | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
+    """`max_tokens` None lets the answer be as long as the model's room allows."""
     if not target.model:
         raise BadRequest("Choose a model first, in the composer or in Settings, Models.")
+    if target.dialect == "anthropic" and max_tokens is None:
+        # Anthropic needs a cap: the largest it takes, then smaller for older models.
+        for cap in (ANTHROPIC_MAX_TOKENS, *ANTHROPIC_FALLBACKS):
+            try:
+                async for event in stream_chat(target, messages, tools, guard=guard, max_tokens=cap,
+                                               temperature=temperature, transport=transport):
+                    yield event
+                return
+            except ModelError as exc:
+                if "max_tokens" not in exc.message or cap == ANTHROPIC_FALLBACKS[-1]:
+                    raise
+                log.info("%s refused max_tokens %d, trying less", target.model, cap)
+        return
     path, headers, body = _request(target, messages, tools or [], max_tokens=max_tokens, temperature=temperature)
     url = build_url(target.root(), path, guard or Guard(endpoint_enabled=True))
     decode = {"anthropic": _stream_anthropic, "ollama": _stream_ollama}.get(target.dialect, _stream_openai)

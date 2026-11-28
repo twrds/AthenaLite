@@ -16,7 +16,15 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "nsis", "msi", "deb", "rpm", "appimage"],
+    "targets": [
+      "app",
+      "dmg",
+      "nsis",
+      "msi",
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -24,7 +32,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["backend"],
+    "resources": [
+      "backend"
+    ],
     "category": "Productivity",
     "copyright": "Apache-2.0",
     "shortDescription": "An AI workspace for office work that runs on your own computer",
@@ -46,5 +56,15 @@
       }
     }
   },
-  "plugins": {}
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyQkQ1QjEzNzU5Qzg5MTkKUldRWmlaeDFFMXU5WXJyNnNEM3JmejIxL0IwbjlXamFWNnE5c3JOeWVWMDg4YitGZG9GWlg5RlEK",
+      "endpoints": [
+        "https://github.com/twrds/AthenaLite/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }

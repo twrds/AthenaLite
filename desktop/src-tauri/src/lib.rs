@@ -6,8 +6,15 @@
 //! quits. The backend watches its stdin and stops when that closes, which also
 //! happens when this process dies in any way, so no backend is left behind.
 //!
-//! The shell makes no network requests of its own. The window shows only the
-//! app on 127.0.0.1; every other link opens in the system browser.
+//! Updates: when the person presses Update, the backend prints
+//! `ATHENA_LITE_UPDATE {}`. The shell's updater then reads the latest release's
+//! `latest.json`, downloads the new version, checks its signature against the
+//! public key in tauri.conf.json, stops the backend, installs it and starts
+//! again, writing `ATHENA_LITE_UPDATE_STATE {...}` lines to the backend's stdin
+//! so the page can say how far it got. Those are the only requests the shell
+//! makes; the backend checks them against its network guard and lists them in
+//! Privacy before it asks. The window shows only the app on 127.0.0.1; every
+//! other link opens in the system browser.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -19,6 +26,7 @@ use std::time::{Duration, Instant};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_updater::UpdaterExt;
 
 const APP_NAME: &str = "Athena Lite";
 /// How long the backend gets to print its ready line.
@@ -32,7 +40,7 @@ const LOG_LIMIT: u64 = 1_000_000;
 
 struct Backend {
     child: Mutex<Option<Child>>,
-    /// Held open, never written to. Dropping it is the polite "please stop".
+    /// Held open; update lines are written to it. Dropping it is the polite "please stop".
     stdin: Mutex<Option<ChildStdin>>,
     stopping: AtomicBool,
 }
@@ -43,6 +51,107 @@ struct Ready {
     /// True when another Athena Lite already uses this data folder: the window
     /// opens on its port and this shell has no backend of its own to stop.
     elsewhere: bool,
+}
+
+/// An update is being installed: a second Update waits for this one.
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
+/// Whether this copy can replace itself: macOS and Windows always; Linux only
+/// as an AppImage (a .deb or .rpm belongs to the system's package manager).
+fn can_self_update() -> bool {
+    if cfg!(target_os = "linux") {
+        return std::env::var_os("APPIMAGE").is_some();
+    }
+    cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+/// The backend asked for the new version to be installed.
+fn is_update_request(line: &str) -> bool {
+    let line = line.trim();
+    line == "ATHENA_LITE_UPDATE" || line.split_once(' ').map(|(event, _)| event) == Some("ATHENA_LITE_UPDATE")
+}
+
+/// Tell the backend how the update is going, as one line on its stdin.
+fn tell(backend: &Backend, state: serde_json::Value) {
+    if let Some(stdin) = backend.stdin.lock().unwrap().as_mut() {
+        let _ = writeln!(stdin, "ATHENA_LITE_UPDATE_STATE {state}");
+        let _ = stdin.flush();
+    }
+}
+
+fn update_failed(backend: &Backend, message: String) {
+    log_line(&format!("update failed: {message}"));
+    tell(backend, serde_json::json!({ "state": "failed", "message": message }));
+}
+
+/// Download, check and install the new version, then start again.
+async fn run_update(app: AppHandle) {
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let backend = app.state::<Arc<Backend>>().inner().clone();
+    log_line("update: checking");
+    let updater = match app.updater() {
+        Ok(updater) => updater,
+        Err(error) => {
+            update_failed(&backend, error.to_string());
+            UPDATING.store(false, Ordering::SeqCst);
+            return;
+        }
+    };
+    let update = match updater.check().await {
+        Ok(Some(update)) => update,
+        Ok(None) => {
+            log_line("update: none newer");
+            tell(&backend, serde_json::json!({ "state": "none" }));
+            UPDATING.store(false, Ordering::SeqCst);
+            return;
+        }
+        Err(error) => {
+            update_failed(&backend, error.to_string());
+            UPDATING.store(false, Ordering::SeqCst);
+            return;
+        }
+    };
+    log_line(&format!("update: downloading {}", update.version));
+    let mut received: u64 = 0;
+    let mut told: u64 = 0;
+    let for_progress = backend.clone();
+    let bytes = update
+        .download(
+            move |chunk, total| {
+                received += chunk as u64;
+                if let Some(total) = total.filter(|t| *t > 0) {
+                    let percent = (received * 100 / total).min(99);
+                    if percent >= told + 2 {
+                        told = percent;
+                        tell(&for_progress, serde_json::json!({ "state": "downloading", "percent": percent }));
+                    }
+                }
+            },
+            || {},
+        )
+        .await;
+    let bytes = match bytes {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            update_failed(&backend, error.to_string());
+            UPDATING.store(false, Ordering::SeqCst);
+            return;
+        }
+    };
+    tell(&backend, serde_json::json!({ "state": "installing" }));
+    // The new version replaces the backend's own files, so it stops first
+    // (Windows will not replace a program that is running).
+    log_line("update: installing");
+    stop_backend(&backend);
+    if let Err(error) = update.install(bytes) {
+        log_line(&format!("update failed while installing: {error}"));
+        // The backend is stopped: starting again brings the old version back.
+        app.restart();
+    }
+    log_line("update: installed, starting again");
+    app.restart();
 }
 
 /// The data folder, the same one `core/config.py` picks: ATHENA_LITE_DATA_DIR,
@@ -144,6 +253,7 @@ fn start_backend(app: &AppHandle, backend: &Backend) -> Result<Ready, String> {
     let mut command = Command::new(&path);
     command
         .env("ATHENA_LITE_DESKTOP", "1")
+        .env("ATHENA_LITE_SELF_UPDATE", if can_self_update() { "1" } else { "0" })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -166,10 +276,13 @@ fn start_backend(app: &AppHandle, backend: &Backend) -> Result<Ready, String> {
         }
     });
     let (sender, receiver) = std::sync::mpsc::channel::<Ready>();
+    let for_updates = app.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(ready) = parse_line(&line) {
                 let _ = sender.send(ready);
+            } else if is_update_request(&line) {
+                tauri::async_runtime::spawn(run_update(for_updates.clone()));
             }
             // Keep reading so the backend never blocks on a full pipe.
         }
@@ -457,6 +570,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(backend.clone())
         .setup(move |app| {
             let handle = app.handle().clone();
             #[cfg(unix)]
@@ -501,7 +616,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{navigation_allowed, parse_line, Ready};
+    use super::{is_update_request, navigation_allowed, parse_line, Ready};
+
+    #[test]
+    fn hears_an_update_request() {
+        assert!(is_update_request("ATHENA_LITE_UPDATE {}"));
+        assert!(is_update_request("ATHENA_LITE_UPDATE"));
+        assert!(!is_update_request("ATHENA_LITE_UPDATE_STATE {}"));
+        assert!(!is_update_request("ATHENA_LITE_READY {\"port\": 7300}"));
+    }
 
     #[test]
     fn reads_the_ready_line() {

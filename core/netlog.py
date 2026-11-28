@@ -157,6 +157,14 @@ def note_service(host: str, port: int, service: str, *, tls: bool) -> None:
             reason="TLS" if tls else "no TLS")
 
 
+def note_outside(method: str, url: str, reason: str) -> None:
+    """A request another program makes for Athena Lite (the desktop app's
+    updater), allowed by the guard first, so it is listed like the rest."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    _record(method=method, host=host, path=_path_of(url), scope=classify_host(host).value, result="sent", reason=reason)
+
+
 def note_blocked(host: str, reason: str) -> None:
     _record(method="", host=host, path="", scope=classify_host(host).value, result="blocked", reason=reason)
 

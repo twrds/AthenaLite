@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from core.database import ChatMessage, set_pref, set_secret
@@ -503,3 +504,20 @@ def test_only_a_new_chat_is_named_and_never_an_agents(db, vault, monkeypatch) ->
     db.commit()
     run("agentchat", "Task", FakeModel([[("text", "Done.")]]))
     assert called == [session.id]
+
+
+def test_an_answer_cut_off_at_a_length_limit_says_so(db, vault) -> None:
+    class Cut(FakeModel):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            self.requests.append({"url": str(request.url), "headers": dict(request.headers), "body": json.loads(request.content or b"{}")})
+            frames = [{"choices": [{"delta": {"content": "VM670 is released in Oct"}}]},
+                      {"choices": [{"delta": {}, "finish_reason": "length"}]}]
+            body = "".join(f"data: {json.dumps(f)}\n\n" for f in frames) + "data: [DONE]\n\n"
+            return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
+
+    session = chat.create_session(db)
+    events = run(session.id, "When is VM670 released?", Cut([]))
+    note = "The answer was cut off: local-model ran out of room. A new chat, or fewer pages or files at a time, gives it more."
+    assert [e["text"] for e in events if e["type"] == "notice"] == [note]
+    assert chat.transcript(db, session.id)[1]["notices"] == [note]
+    assert chat.transcript(db, session.id)[1]["text"] == "VM670 is released in Oct"

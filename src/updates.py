@@ -17,9 +17,12 @@ commits GitHub does not, or when it was not installed with Git.
 
 The desktop app (the packaged backend, see src/desktop.py) has no Git clone.
 It asks GitHub for the latest release of `RELEASES` instead, with the same
-guard, log and daily switch, and when a newer version is out the page offers
-"Download the new version", which opens the release page. Nothing installs
-itself.
+guard, log and daily switch. When a newer version is out, Update asks the
+desktop app to install it (`desktop.UPDATE`): its updater downloads the new
+version from the release, checks it against the public key built into the
+app, installs it and starts again, telling the page how far it got. A copy
+that cannot update itself (a .deb or .rpm install on Linux) offers "Download
+the new version", which opens the release page.
 """
 
 from __future__ import annotations
@@ -56,6 +59,10 @@ RESTART_PACKAGES = 76
 API = "https://api.github.com"
 #: Where the installers are published.
 RELEASES = "twrds/AthenaLite"
+#: What the desktop app's updater reads: the list of the latest release's
+#: files and signatures, then the file itself (GitHub sends it from its file host).
+UPDATER_URLS = (f"https://github.com/{RELEASES}/releases/latest/download/latest.json",
+                "https://release-assets.githubusercontent.com/", "https://objects.githubusercontent.com/")
 #: A release tag: v1.2.3, maybe with a suffix (v1.2.3-beta.1).
 TAG = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})([-+][0-9A-Za-z.-]{1,40})?$")
 DAY_SECONDS = 24 * 3600
@@ -67,7 +74,7 @@ MAX_ANSWER = 12_000_000
 
 _lock = threading.Lock()
 _state: dict[str, Any] = {"status": "unknown", "behind": 0, "commits": [], "checkedAt": None, "error": None,
-                          "busy": None, "message": None, "release": None}
+                          "busy": None, "message": None, "release": None, "percent": None}
 _exit: dict[str, Any] = {"code": 0, "stop": None}
 
 
@@ -260,7 +267,7 @@ def _set(*, publish: bool = True, **changes: Any) -> dict[str, Any]:
     if publish:
         from src import live
 
-        live.publish("updates", {"status": snapshot["status"], "busy": snapshot["busy"]})
+        live.publish("updates", {"status": snapshot["status"], "busy": snapshot["busy"], "percent": snapshot["percent"]})
     return snapshot
 
 
@@ -272,7 +279,10 @@ def snapshot() -> dict[str, Any]:
 def view(root: Path | None = None) -> dict[str, Any]:
     """Everything the Settings page shows."""
     if packaged():
-        return {**snapshot(), "local": {"git": False}, "packaged": True, "blocked": None, "launcher": False}
+        from src import desktop
+
+        return {**snapshot(), "local": {"git": False}, "packaged": True, "blocked": None, "launcher": False,
+                "selfUpdate": desktop.self_update()}
     here = local(root)
     return {**snapshot(), "local": {k: here.get(k) for k in ("git", "short", "branch", "dateMs", "repo")},
             "packaged": False, "blocked": blocked(here), "launcher": under_launcher()}
@@ -292,7 +302,7 @@ async def apply(*, root: Path | None = None) -> dict[str, Any]:
     from src.egressproxy import EgressProxy
 
     if packaged():
-        raise BadRequest("The desktop app updates by downloading the new version.")
+        return install_release()
     here = await asyncio.to_thread(local, root)
     reason = blocked(here)
     if reason:
@@ -325,6 +335,52 @@ async def apply(*, root: Path | None = None) -> dict[str, Any]:
     if packages:
         message = "Updated. Close Athena Lite, run pip install -r requirements.txt, and start it again."
     return {**_set(busy=None, status="current", behind=0, commits=[], message=message), "restarting": False}
+
+
+def install_release() -> dict[str, Any]:
+    """The desktop app: ask its updater to install the new version."""
+    from src import desktop
+
+    if not desktop.self_update():
+        raise BadRequest("This copy updates by downloading the new version.")
+    from core.egress import assert_allowed
+
+    with _lock:
+        if _state["busy"]:
+            raise BadRequest("An update is already running.")
+        _state["busy"] = "downloading"
+    # The desktop app's updater fetches these itself: the guard decides first,
+    # and Privacy lists them like every other request.
+    try:
+        guard = _guard()
+        for url in UPDATER_URLS:
+            assert_allowed(url, guard)
+    except Exception:
+        _set(busy=None)
+        raise
+    with netlog.purpose("update"):
+        netlog.note_outside("GET", UPDATER_URLS[0], "the desktop app's updater: the new version and its signature")
+    _set(percent=0, message=None, error=None)
+    desktop.say(f"{desktop.UPDATE} {{}}")
+    return {**snapshot(), "restarting": False}
+
+
+def desktop_state(data: dict[str, Any]) -> None:
+    """How the desktop app's install is going: downloading (with percent),
+    installing, restarting, none (nothing newer) or failed."""
+    state = str(data.get("state") or "")
+    if state == "downloading":
+        percent = data.get("percent")
+        _set(busy="downloading", percent=int(percent) if isinstance(percent, (int, float)) else None)
+    elif state == "installing":
+        _set(busy="installing", percent=100)
+    elif state == "restarting":
+        _set(busy="restarting", percent=None)
+    elif state == "none":
+        _set(busy=None, percent=None, status="current", release=None, message="Already up to date.")
+    elif state == "failed":
+        reason = " ".join(str(data.get("message") or "").split())[:300] or "it did not say why"
+        _set(busy=None, percent=None, error=f"The update did not install: {reason}")
 
 
 def on_exit(stop: Callable[[], None]) -> None:

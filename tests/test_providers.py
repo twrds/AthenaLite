@@ -267,3 +267,44 @@ def test_only_a_failed_connection_says_could_not_reach() -> None:
 
     with pytest.raises(NetworkFailure, match=r"^Could not reach Box at http://127.0.0.1:8080/v1\.$"):
         asyncio.run(go())
+
+
+# How long an answer may be.
+
+
+def _collect(target: Target, fake: FakeModel, **kwargs: Any) -> list[dict[str, Any]]:
+    async def go() -> list[dict[str, Any]]:
+        return [e async for e in providers.stream_chat(target, [{"role": "user", "content": "Hi"}], [], guard=Guard(endpoint_enabled=True),
+                                                       transport=fake.transport, **kwargs)]
+
+    return asyncio.run(go())
+
+
+def test_a_chat_answer_has_no_length_cap_of_its_own() -> None:
+    fake = FakeModel([[("text", "Hello")]])
+    _collect(Target(provider="lmstudio", base_url="http://127.0.0.1:1234/v1", model="m"), fake)
+    assert "max_tokens" not in fake.requests[0]["body"], "the server lets the model write what fits"
+    _collect(Target(provider="lmstudio", base_url="http://127.0.0.1:1234/v1", model="m"), fake, max_tokens=400)
+    assert fake.requests[1]["body"]["max_tokens"] == 400, "a short job still asks for a short answer"
+    ollama = FakeModel([[("text", "Hello")]], dialect="ollama")
+    _collect(Target(provider="ollama", base_url="http://127.0.0.1:11434", model="m"), ollama)
+    assert "num_predict" not in ollama.requests[0]["body"]["options"]
+
+
+def test_anthropic_gets_a_large_cap_and_less_when_a_model_refuses_it() -> None:
+    class Older(FakeModel):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content or b"{}")
+            if body.get("max_tokens", 0) > 8192:
+                self.requests.append({"url": str(request.url), "headers": dict(request.headers), "body": body})
+                return httpx.Response(400, text='{"error": {"message": "max_tokens: 32000 > 8192, the maximum for this model"}}')
+            return super().handler(request)
+
+    fake = Older([[("text", "x")], [("text", "Hello")]], dialect="anthropic")
+    events = _collect(Target(provider="anthropic", base_url="https://api.anthropic.com", model="claude-x", api_key="k"), fake)
+    assert [r["body"]["max_tokens"] for r in fake.requests] == [32000, 8192]
+    assert "".join(e.get("text", "") for e in events if e["type"] == "text") == "Hello"
+
+
+def test_the_stop_reason_that_means_cut_off_is_known() -> None:
+    assert {"length", "max_tokens"} <= providers.CUT_OFF
