@@ -472,7 +472,8 @@ await test("streaming: a closed block draws; not streaming, an unclosed one fall
 /* ---------- The instructions for the model ---------- */
 
 await test("every example in src/prompts/cards.md draws a card", () => {
-  const prompt = readFileSync(join(ROOT, "src", "prompts", "cards.md"), "utf8");
+  // A Windows checkout may have \r\n line endings; the model gets the text either way.
+  const prompt = readFileSync(join(ROOT, "src", "prompts", "cards.md"), "utf8").replace(/\r\n/g, "\n");
   const blocks = [...prompt.matchAll(/^```ui\n([\s\S]*?)\n```$/gm)].map((m) => m[1]);
   assert.ok(blocks.length >= TYPES.length, `only ${blocks.length} examples`);
   const seen = new Set();

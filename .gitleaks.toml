@@ -10,3 +10,7 @@ paths = [
   '''tests/test_public_safe\.py''',
   '''package-lock\.json''',
 ]
+# Fake keys in tests are named test-key-..., so they can never be mistaken for real ones.
+regexes = [
+  '''test-key-[A-Za-z0-9-]+''',
+]

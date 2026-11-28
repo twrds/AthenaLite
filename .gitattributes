@@ -1,2 +1,5 @@
+# Text files have \n line endings in every checkout, Windows included: tests read
+# files byte for byte, and the installers built on Windows ship the same files.
+* text=auto eol=lf
 # Windows runs batch files reliably only with CRLF line endings.
 *.cmd text eol=crlf
