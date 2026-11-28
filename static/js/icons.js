@@ -50,6 +50,9 @@ export const ICONS = {
   redo: '<path d="m15 7 5 5-5 5"/><path d="M20 12H10a6 6 0 0 0 0 12h1" transform="translate(0 -6)"/>',
   pick: '<circle cx="6" cy="12" r="2.2"/><path d="M8.2 12H12l6-6M12 12l6 6M15 6h3v3M15 18h3v-3"/>',
   alert: '<path d="M12 4 3 20h18z"/><path d="M12 10v4M12 17h.01"/>',
+  chart: '<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  spark: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3"/>',
 };
 
 /** An icon as an <svg> element. Unknown names draw nothing rather than fail. */

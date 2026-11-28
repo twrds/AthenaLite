@@ -13,7 +13,8 @@ Permission modes (decided here, never by the model):
 
 Writes that replace a file keep the old version in `<data>/backups/`.
 Deleting moves the file to the Vault's `.trash` folder (as Obsidian does).
-Sending mail always asks. Calendar: adding or changing an event in your own
+Sending mail always asks. App records (Vault/Apps) follow the mode like Vault
+writes. Calendar: adding or changing an event in your own
 calendars runs in Auto; an event with people (invites) and any delete ask.
 
 An agent run narrows this further (src/agents.py): `allowed` names the only
@@ -240,6 +241,8 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
                         f"To: {to}\nSubject: {args.get('subject') or '(no subject)'}\n\n{preview}")
     if effect == "calendar":
         return calendar_decision(name, args, ctx)
+    if effect == "app":
+        return apps_decision(name, args, ctx)
     try:
         paths = paths_of(name, args, ctx)
     except ToolError as exc:
@@ -1013,6 +1016,132 @@ async def calendar_edit(args: dict[str, Any], ctx: ToolContext) -> Outcome:
             return f"Changed:\n{calendarservice.line(item)}", f"Changed \"{item['title']}\""
         finally:
             db.close()
+
+    text, step = await asyncio.to_thread(work)
+    return Outcome(text, step)
+
+
+# Apps (src/apps.py). Their records are files in Vault/Apps/<app>/. Reading runs;
+# saving and deleting a record follow the mode, like a Vault write: Auto runs,
+# Ask first asks. An agent that may only read the Vault may not change them.
+
+
+def apps_decision(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
+    if name in ("app_list", "app_read"):
+        return Decision("allow")
+    app = str(args.get("app") or "").strip()
+    if ctx.vault is not None and ctx.read_only and not ctx.may_change((ctx.vault / "Apps" / app).resolve()):
+        return Decision("deny", detail="This agent may read the Vault but not change it.")
+    collection = str(args.get("collection") or "").strip()
+    if args.get("delete"):
+        if ctx.mode == "ask":
+            return Decision("ask", f"Delete a record in {app}?", f"{collection}/{args.get('id') or ''}")
+        return Decision("allow")
+    if ctx.mode == "ask":
+        fields = json.dumps(args.get("data") or {}, ensure_ascii=False)
+        return Decision("ask", f"Save a record in {app}?", f"{collection}/{args.get('id') or '(new)'}\n{fields[:400]}")
+    return Decision("allow")
+
+
+def _apps_vault(ctx: ToolContext) -> Path:
+    if ctx.vault is None:
+        raise ToolError("There is no Vault yet, so there are no apps. Choose one in Settings, General.")
+    return ctx.vault.resolve()
+
+
+def _record_line(record: dict[str, Any], limit: int = 1500) -> str:
+    shown = {"id": record["id"], "data": record.get("data") or {}}
+    if "body" in record:
+        shown["body"] = record["body"]
+    text = json.dumps(shown, ensure_ascii=False)
+    return text if len(text) <= limit else text[:limit] + "...(cut)"
+
+
+@tool("app_list", "List the person's apps (Dashboard, Tasks, Notes, Tracker, Docs and their own) with the collections of records each keeps.",
+      _schema({}, []), "app")
+async def app_list(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import apps
+
+    vault = _apps_vault(ctx)
+
+    def work() -> str:
+        found = apps.list_apps(vault)
+        if not found:
+            return "There are no apps yet. They are made in Apps."
+        lines = []
+        for app in found:
+            records = apps.all_records(vault, app["id"])
+            shelves = ", ".join(f"{k} ({len(v)})" for k, v in records.items()) or "no records yet"
+            lines.append(f"- {app['id']} ({app['kindLabel']}): {shelves}. Folder: Vault/{app['folder']}")
+        return "\n".join(lines)
+
+    text = await asyncio.to_thread(work)
+    return Outcome(text, "Listed the apps")
+
+
+@tool("app_read", "Read an app's records: every collection, or one. Each record has an id, its fields (data) and, for notes, a markdown body.",
+      _schema({"app": {"type": "string", "description": "The app's name, as app_list gives it."},
+               "collection": {"type": "string", "description": "Optional: one collection, like tasks or notes."}}, ["app"]), "app")
+async def app_read(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import apps
+
+    vault = _apps_vault(ctx)
+    app_id = str(args.get("app") or "").strip()
+    collection = str(args.get("collection") or "").strip()
+
+    def work() -> tuple[str, int]:
+        if collection:
+            shelves = {collection: apps.list_records(vault, app_id, collection)}
+        else:
+            shelves = apps.all_records(vault, app_id)
+        lines, count = [], 0
+        for name, items in shelves.items():
+            lines.append(f"Collection {name}: {plural(len(items), 'record')}")
+            lines += [_record_line(r) for r in items]
+            count += len(items)
+        return ("\n".join(lines) if lines else "This app has no records yet."), count
+
+    text, count = await asyncio.to_thread(work)
+    return Outcome(_cap(text), f"Read {plural(count, 'record')} in {app_id}")
+
+
+@tool("app_write", "Save or delete one record of an app. To change a record, send its id and all its fields. "
+      "Notes and documents have a markdown body. Deleting moves the record's file to the Vault's trash.",
+      _schema({"app": {"type": "string", "description": "The app's name, as app_list gives it."},
+               "collection": {"type": "string", "description": "The collection, like tasks, notes, docs or rows."},
+               "id": {"type": "string", "description": "The record's id. Leave it out to add a new record."},
+               "data": {"type": "object", "description": "The record's fields, like {\"title\": \"Call Sam\", \"done\": false}."},
+               "body": {"type": "string", "description": "Markdown text, for a note or a document."},
+               "delete": {"type": "boolean", "description": "True to delete the record with this id."}}, ["app", "collection"]), "app")
+async def app_write(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    import asyncio
+
+    from src import apps, live, vaultservice
+
+    vault = _apps_vault(ctx)
+    app_id = str(args.get("app") or "").strip()
+    collection = str(args.get("collection") or "").strip()
+
+    def work() -> tuple[str, str]:
+        if args.get("delete"):
+            done = apps.delete_record(vault, app_id, collection, str(args.get("id") or ""))
+            for rel in done["paths"]:
+                vaultservice.touch(rel)
+            live.publish("apps", {"app": app_id, "change": "records", "client": ""})
+            return f"Deleted {done['id']} (moved to the Vault's trash).", f"Deleted a record in {app_id}"
+        record: dict[str, Any] = {"data": args.get("data") if isinstance(args.get("data"), dict) else {}}
+        if args.get("id"):
+            record["id"] = str(args["id"])
+        if isinstance(args.get("body"), str):
+            record["body"] = args["body"]
+        saved = apps.save_record(vault, app_id, collection, record)
+        vaultservice.touch(saved["path"])
+        live.publish("apps", {"app": app_id, "change": "records", "client": ""})
+        return f"Saved {saved['id']} in Vault/{saved['path']}.", f"Saved {saved['id']} in {app_id}"
 
     text, step = await asyncio.to_thread(work)
     return Outcome(text, step)

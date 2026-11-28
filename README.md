@@ -11,8 +11,9 @@ is listed in Settings, Privacy.
 > **Status:** in development, nothing released yet. Built so far: first run, the app shell,
 > Chat (with files, office documents, Python, web search and answer cards), the Vault (your
 > Obsidian folder with search, links and a knowledge graph), Mail (any IMAP account, or Outlook on a
-> Windows PC), Calendar (CalDAV, calendar links, a local calendar, or Outlook on a Windows PC), and
-> Settings for model servers, mail, calendars, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
+> Windows PC), Calendar (CalDAV, calendar links, a local calendar, or Outlook on a Windows PC), Agents
+> and workflows with schedules, Apps (five templates, or your own described to a model, saved as files in
+> your Vault), and Settings for model servers, mail, calendars, privacy, web search and appearance. See the [plan](docs/PLAN.md) and the
 > [mockups](docs/mockups/index.html).
 
 ## What's inside
@@ -26,8 +27,10 @@ is listed in Settings, Privacy.
   Windows. Make a meeting note in one click.
 - **Agents.** Agents and workflows that run on a schedule or when you ask. You see what each one is
   doing and can stop it at any time.
-- **Apps.** Build your own pages by describing them: a dashboard, a task list, a tracker, notes.
-  Their data stays in your vault.
+- **Apps.** Small apps of your own: start from Dashboard, Tasks, Notes, Tracker or Docs, or
+  describe one and a model writes it. Say "Change this app" to change it, and Undo to go back. Each
+  app is a folder in `Vault/Apps` with its records as markdown and JSON files, and it runs with no
+  network access at all.
 - **Vault.** Your Obsidian folder. Athena maps it with [Graphify](https://github.com/Graphify-Labs/graphify)
   so the AI can find related files. Open any note in Obsidian with one click.
 - **Settings.** Models, mail, calendar, connections (MCP servers and APIs), skills, Claude Desktop

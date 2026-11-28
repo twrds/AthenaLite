@@ -1,0 +1,180 @@
+<main class="app">
+  <header class="app-head">
+    <div>
+      <p class="lede" id="lede"></p>
+    </div>
+  </header>
+  <div class="tiles" id="tiles"></div>
+  <div class="grid two">
+    <section class="card">
+      <div class="card-head"><span id="trend-title">Trend</span><span class="sp"></span>
+        <select class="input" id="measure" aria-label="Number to show" style="width:auto;height:28px"></select>
+      </div>
+      <div class="card-body"><div id="trend"></div></div>
+    </section>
+    <section class="card">
+      <div class="card-head" id="share-title">Share</div>
+      <div class="card-body"><div id="share"></div></div>
+    </section>
+  </div>
+  <section class="card">
+    <div class="card-head" id="bars-title">By group</div>
+    <div class="card-body"><div id="bars"></div></div>
+  </section>
+  <section class="card">
+    <div class="card-head" id="table-title">Rows</div>
+    <div class="card-body flush" id="table"></div>
+  </section>
+  <section class="card" id="input-card">
+    <div class="card-head">Your data<span class="sp"></span><span class="faint small" id="input-note"></span></div>
+    <div class="card-body stack">
+      <p class="muted small">Paste rows from a spreadsheet, with a header row. Or pick a CSV, Excel or JSON file from the Vault with Data file in the app's menu.</p>
+      <textarea class="input" id="paste" aria-label="Rows to add" placeholder="Month,Revenue,Region&#10;Jan,1200,North&#10;Feb,1350,North"></textarea>
+      <div class="row">
+        <button class="btn primary" type="button" id="import">Add these rows</button>
+        <button class="btn ghost" type="button" id="clear">Remove my rows</button>
+        <span class="saving" id="import-status"></span>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+var h = athena.h;
+var columns = [];
+var rows = [];
+var measure = "";
+var fromFile = false;
+var mine = [];
+
+function isNumber(v) { return typeof v === "number" && isFinite(v); }
+function numericColumns() { return columns.filter(function (c) { var vals = rows.map(function (r) { return r[c]; }).filter(function (v) { return v !== "" && v != null; }); return vals.length && vals.every(isNumber); }); }
+function textColumns() { return columns.filter(function (c) { return numericColumns().indexOf(c) < 0; }); }
+function looksLikeDate(c) { return /date|day|month|week|year|time|period|quarter/i.test(c) || rows.slice(0, 5).every(function (r) { return /^\d{4}-\d{2}(-\d{2})?/.test(String(r[c] || "")); }); }
+
+function parseRows(text) {
+  var lines = String(text || "").split(/\r?\n/).filter(function (l) { return l.trim(); });
+  if (lines.length < 2) throw new Error("Paste a header row and at least one row.");
+  var sep = lines[0].indexOf("\t") >= 0 ? "\t" : lines[0].indexOf(";") >= 0 && lines[0].indexOf(",") < 0 ? ";" : ",";
+  var split = function (line) {
+    var out = [], cur = "", quoted = false;
+    for (var i = 0; i < line.length; i += 1) {
+      var ch = line[i];
+      if (ch === '"') { if (quoted && line[i + 1] === '"') { cur += '"'; i += 1; } else quoted = !quoted; }
+      else if (ch === sep && !quoted) { out.push(cur); cur = ""; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out.map(function (c) { return c.trim(); });
+  };
+  var head = split(lines[0]).map(function (c, i) { return c || "Column " + (i + 1); });
+  return lines.slice(1, 1001).map(function (line) {
+    var cells = split(line);
+    var row = {};
+    head.forEach(function (name, i) {
+      var v = cells[i] === undefined ? "" : cells[i];
+      var plain = v.replace(/,/g, "");
+      row[name.slice(0, 60)] = /^-?\d+(\.\d+)?$/.test(plain) ? Number(plain) : v;
+    });
+    return row;
+  });
+}
+
+function paint() {
+  var src = athena.source();
+  document.getElementById("lede").textContent = fromFile ? "From Vault/" + src.path + (src.total > rows.length ? ", first " + rows.length + " of " + src.total + " rows" : ", " + rows.length + " rows")
+    : rows.length ? rows.length + " rows you added" : "Add data below to fill the dashboard.";
+  if (src && src.error) document.getElementById("lede").textContent = src.error;
+  document.getElementById("input-card").hidden = fromFile;
+  document.getElementById("input-note").textContent = mine.length ? mine.length + " rows saved" : "";
+
+  var numbers = numericColumns();
+  var texts = textColumns();
+  if (measure && numbers.indexOf(measure) < 0) measure = "";
+  measure = measure || numbers[0] || "";
+  var select = document.getElementById("measure");
+  while (select.firstChild) select.removeChild(select.firstChild);
+  numbers.forEach(function (n) { select.appendChild(h("option", { value: n, text: n })); });
+  select.value = measure;
+  select.hidden = numbers.length < 2;
+
+  var tiles = document.getElementById("tiles");
+  while (tiles.firstChild) tiles.removeChild(tiles.firstChild);
+  tiles.appendChild(athena.stat(h("div"), { label: "Rows", value: rows.length }));
+  numbers.slice(0, 3).forEach(function (n) {
+    var values = rows.map(function (r) { return r[n]; }).filter(isNumber);
+    var last = values[values.length - 1], prev = values[values.length - 2];
+    var delta = values.length > 1 && prev ? Math.round(((last - prev) / Math.abs(prev)) * 1000) / 10 : null;
+    tiles.appendChild(athena.stat(h("div"), { label: "Total " + n, value: athena.sum(rows, n),
+      delta: delta === null ? undefined : (delta > 0 ? "+" : "") + athena.fmt.number(delta) + "% on the row before",
+      hint: delta === null ? "Average " + athena.fmt.compact(athena.avg(rows, n)) : undefined }));
+  });
+
+  var label = texts.filter(looksLikeDate)[0] || texts[0] || "";
+  var group = texts.filter(function (c) { return c !== label; })[0] || label;
+  document.getElementById("trend-title").textContent = measure ? measure + (label ? " by " + label.toLowerCase() : "") : "Trend";
+  athena.chart("#trend", {
+    type: "area",
+    labels: label ? rows.map(function (r) { return r[label]; }) : rows.map(function (_, i) { return String(i + 1); }),
+    series: measure ? [{ name: measure, values: rows.map(function (r) { return r[measure]; }) }] : [],
+    empty: "No numbers yet.",
+  });
+  var groups = group && measure ? athena.groupBy(rows, group, measure, "sum") : [];
+  document.getElementById("share-title").textContent = group && measure ? measure + " by " + group.toLowerCase() : "Share";
+  athena.chart("#share", { type: "donut", labels: groups.map(function (g) { return g.key; }), series: [{ name: measure, values: groups.map(function (g) { return g.value; }) }], empty: "Needs a text column and a number." });
+  var second = numbers.filter(function (n) { return n !== measure; })[0] || measure;
+  document.getElementById("bars-title").textContent = group && second ? second + " by " + group.toLowerCase() : "By group";
+  var barGroups = group && second ? athena.groupBy(rows, group, second, "sum") : [];
+  athena.chart("#bars", {
+    type: "bar",
+    labels: barGroups.map(function (g) { return g.key; }),
+    series: barGroups.length ? [{ name: second, values: barGroups.map(function (g) { return g.value; }) }] : [],
+    empty: "Needs a text column and a number.",
+  });
+  document.getElementById("table-title").textContent = rows.length > 50 ? "First 50 rows" : "Rows";
+  athena.table("#table", rows, { columns: columns, limit: 50, empty: "No rows yet." });
+}
+
+document.getElementById("measure").addEventListener("change", function (e) { measure = e.target.value; paint(); });
+
+document.getElementById("import").addEventListener("click", function () {
+  var status = document.getElementById("import-status");
+  var parsed;
+  try { parsed = parseRows(document.getElementById("paste").value); } catch (error) { status.textContent = error.message; return; }
+  status.textContent = "Saving " + parsed.length + " rows...";
+  var start = Date.now();
+  var chain = Promise.resolve();
+  parsed.forEach(function (row, i) {
+    chain = chain.then(function () { return athena.save("rows", { id: "row-" + start + "-" + String(i).padStart(4, "0"), data: row }); });
+  });
+  chain.then(function () {
+    status.textContent = "Added " + parsed.length + " rows.";
+    document.getElementById("paste").value = "";
+    return athena.list("rows");
+  }).then(function (list) { use({ records: { rows: list }, source: athena.source() }); }).catch(function (error) { status.textContent = error.message; });
+});
+
+document.getElementById("clear").addEventListener("click", function () {
+  var status = document.getElementById("import-status");
+  var chain = Promise.resolve();
+  mine.forEach(function (r) { chain = chain.then(function () { return athena.delete("rows", r.id); }); });
+  status.textContent = "Removing...";
+  chain.then(function () { status.textContent = "Removed. They are in the Vault's trash."; use({ records: { rows: [] }, source: athena.source() }); }).catch(function (error) { status.textContent = error.message; });
+});
+
+function use(data) {
+  var src = data.source;
+  mine = (data.records.rows || []).slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+  fromFile = Boolean(src && src.rows && src.rows.length);
+  if (fromFile) {
+    columns = src.columns.slice();
+    rows = src.rows;
+  } else {
+    rows = mine.map(function (r) { return r.data; });
+    columns = [];
+    rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (columns.indexOf(k) < 0) columns.push(k); }); });
+  }
+  paint();
+}
+
+athena.onData(use);
+</script>

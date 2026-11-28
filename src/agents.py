@@ -62,7 +62,7 @@ KEYS = [a["key"] for a in ABILITIES]
 DEFAULT_ABILITIES = {"vault_read": True}
 
 READ_TOOLS = ["list_files", "search_files", "read_file"]
-VAULT_TOOLS = ["vault_search", "note_links", "graph_query"]
+VAULT_TOOLS = ["vault_search", "note_links", "graph_query", "app_list", "app_read"]
 WRITE_TOOLS = ["write_file", "edit_file", "move_to_trash"]
 OFFICE_TOOLS = ["create_word", "edit_word", "create_spreadsheet", "edit_spreadsheet", "create_slides", "edit_slides"]
 
@@ -90,6 +90,8 @@ def tools_for(abilities: dict[str, bool]) -> list[str]:
         tools += VAULT_TOOLS
     if writes:
         tools += WRITE_TOOLS
+    if a["vault_write"]:
+        tools += ["app_write"]
     if a["office"] and writes:
         tools += OFFICE_TOOLS
     if a["web"]:

@@ -1,0 +1,128 @@
+<main class="app wide">
+  <header class="app-head">
+    <div>
+      <p class="lede" id="lede"></p>
+    </div>
+    <span class="sp"></span>
+    <button class="btn primary" type="button" id="new">New document</button>
+  </header>
+  <div class="split">
+    <section class="card">
+      <div class="card-head"><input class="input" id="search" type="search" placeholder="Search documents" aria-label="Search documents"></div>
+      <div class="list" id="list"></div>
+    </section>
+    <section class="card" id="page"></section>
+  </div>
+</main>
+<script>
+var COLLECTION = "docs";
+var h = athena.h;
+var docs = [];
+var openId = "";
+var mode = "read";
+var query = "";
+
+function titleOf(doc) { return (doc.data.title || "").trim() || "Untitled"; }
+
+function byTitle(a, b) { return titleOf(a).localeCompare(titleOf(b), "en", { sensitivity: "base" }); }
+
+function outline(text) {
+  return String(text || "").split("\n").map(function (line) { return line.match(/^(#{1,3})\s+(.*)$/); }).filter(Boolean)
+    .map(function (m) { return { level: m[1].length, text: m[2].trim() }; });
+}
+
+function paintList() {
+  var list = document.getElementById("list");
+  while (list.firstChild) list.removeChild(list.firstChild);
+  var q = query.toLowerCase();
+  var shown = docs.slice().sort(byTitle).filter(function (d) { return !q || (titleOf(d) + " " + (d.body || "")).toLowerCase().indexOf(q) >= 0; });
+  if (!shown.length) list.appendChild(h("div", { class: "empty", text: docs.length ? "Nothing matches." : "No documents yet." }));
+  shown.forEach(function (d) {
+    list.appendChild(h("button", { class: "item" + (d.id === openId ? " on" : ""), type: "button", "aria-current": d.id === openId ? "true" : null,
+      onclick: function () { openId = d.id; mode = "read"; paint(); } },
+      athena.icon("file"), h("span", { class: "grow", text: titleOf(d) }), h("span", { class: "meta", text: athena.fmt.date(d.data.updated || d.updatedAt) })));
+  });
+  document.getElementById("lede").textContent = docs.length === 1 ? "1 document" : docs.length + " documents";
+}
+
+function readView(doc) {
+  var heads = outline(doc.body);
+  return [
+    h("div", { class: "card-head" },
+      h("span", { class: "faint small", text: "Changed " + athena.fmt.ago(doc.updatedAt) }), h("span", { class: "sp" }),
+      h("button", { class: "btn sm", type: "button", onclick: function () { mode = "edit"; paintPage(); } }, athena.icon("pen"), "Edit")),
+    h("div", { class: "card-body stack" },
+      h("h1", { text: titleOf(doc) }),
+      heads.length > 2 ? h("nav", { class: "stack", "aria-label": "Outline", style: { gap: "4px", paddingBottom: "8px", borderBottom: "1px solid var(--line)" } },
+        heads.map(function (x) { return h("span", { class: "small muted", text: x.text, style: { paddingLeft: (x.level - 1) * 12 + "px" } }); })) : null,
+      doc.body && doc.body.trim() ? athena.md(doc.body) : h("p", { class: "faint", text: "This document is empty. Press Edit to write it." })),
+  ];
+}
+
+function editView(doc) {
+  var title = h("input", { class: "input", value: doc.data.title || "", "aria-label": "Title", style: { fontSize: "16px", fontWeight: "600" } });
+  var body = h("textarea", { class: "input", "aria-label": "Document", placeholder: "# Heading\n\nWrite in markdown...", style: { minHeight: "420px", fontFamily: "var(--mono)", fontSize: "13px" } });
+  body.value = doc.body || "";
+  var status = h("span", { class: "saving" });
+  function save() {
+    status.textContent = "Saving...";
+    var data = Object.assign({}, doc.data, { title: title.value.trim() || "Untitled", updated: new Date().toISOString() });
+    return athena.save(COLLECTION, { id: doc.id, data: data, body: body.value }).then(function (saved) {
+      // The file takes the document's title as its name, so the Vault shows it by its title.
+      return athena.rename(COLLECTION, saved.id);
+    }).then(function (saved) {
+      docs = docs.filter(function (d) { return d.id !== doc.id && d.id !== saved.id; }).concat([saved]);
+      openId = saved.id;
+      mode = "read";
+      paint();
+    }, function (error) { status.textContent = error.message; });
+  }
+  body.addEventListener("keydown", function (e) { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); } });
+  setTimeout(function () { body.focus(); }, 0);
+  return [
+    h("div", { class: "card-head" }, status, h("span", { class: "sp" }),
+      h("button", { class: "btn sm ghost", type: "button", text: "Delete", onclick: function () {
+        athena.delete(COLLECTION, doc.id).then(function () {
+          docs = docs.filter(function (d) { return d.id !== doc.id; });
+          openId = (docs.slice().sort(byTitle)[0] || {}).id || "";
+          mode = "read";
+          paint();
+        }).catch(athena.fail);
+      } }),
+      h("button", { class: "btn sm", type: "button", text: "Cancel", onclick: function () { mode = "read"; paintPage(); } }),
+      h("button", { class: "btn sm primary", type: "button", text: "Save", onclick: save })),
+    h("div", { class: "card-body stack" }, title, body),
+  ];
+}
+
+function paintPage() {
+  var box = document.getElementById("page");
+  while (box.firstChild) box.removeChild(box.firstChild);
+  var doc = docs.filter(function (d) { return d.id === openId; })[0];
+  if (!doc) { box.appendChild(h("div", { class: "empty", text: docs.length ? "Pick a document." : "Make your first document." })); return; }
+  (mode === "edit" ? editView(doc) : readView(doc)).forEach(function (node) { box.appendChild(node); });
+}
+
+function paint() {
+  paintList();
+  paintPage();
+}
+
+document.getElementById("new").insertBefore(athena.icon("plus"), document.getElementById("new").firstChild);
+document.getElementById("new").addEventListener("click", function () {
+  athena.save(COLLECTION, { data: { title: "Untitled document", updated: new Date().toISOString() }, body: "" }).then(function (saved) {
+    docs.push(saved);
+    openId = saved.id;
+    mode = "edit";
+    paint();
+  }).catch(athena.fail);
+});
+document.getElementById("search").addEventListener("input", function (e) { query = e.target.value.trim(); paintList(); });
+
+athena.onData(function (data) {
+  docs = (data.records[COLLECTION] || []).filter(function (d) { return d.data && typeof d.data === "object"; });
+  if (!docs.some(function (d) { return d.id === openId; })) { openId = (docs.slice().sort(byTitle)[0] || {}).id || ""; mode = "read"; }
+  if (mode === "edit") { paintList(); return; }
+  paint();
+});
+</script>

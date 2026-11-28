@@ -1,0 +1,325 @@
+"""An app's page: checked before it is saved, and wrapped with the kit when it is shown.
+
+The page runs in a frame with `sandbox="allow-scripts"` (an opaque origin:
+no cookies, no storage, no reading the parent) and this policy, sent as a
+header and repeated in the page: script and style only inline, images only
+`data:` and `blob:`, and no connections at all. The kit's stylesheet and
+script are read from `src/appkit/` and inlined, because a page with no
+origin and `connect-src 'none'` can load nothing by URL. Athena Lite's own
+colour tokens (the token blocks of `static/css/athena.css`) are inlined too,
+so an app follows light and dark like the rest of the app.
+
+`clean_page` is the check on what a model wrote (and on any page saved):
+it must be a page that uses the kit, with no addresses on the internet.
+Links, embeds and loads from elsewhere are taken out, network calls in the
+script are turned into a call that fails with a plain message, and what was
+taken out is listed so the person can see it.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from pathlib import Path
+
+from core.exceptions import BadRequest
+
+ROOT = Path(__file__).resolve().parent.parent
+KIT_DIR = Path(__file__).resolve().parent / "appkit"
+KIT_CSS = KIT_DIR / "kit.css"
+KIT_JS = KIT_DIR / "kit.js"
+TEMPLATES = KIT_DIR / "templates"
+ATHENA_CSS = ROOT / "static" / "css" / "athena.css"
+
+#: What the framed page may do: run its own inline script and style, show
+#: its own data: and blob: images, and reach nothing. `sandbox` makes the
+#: page sandboxed even when it is opened on its own in a tab.
+POLICY = "; ".join([
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "img-src data: blob:",
+    "media-src data: blob:",
+    "font-src data:",
+    "connect-src 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "child-src 'none'",
+    "worker-src 'none'",
+    "manifest-src 'none'",
+    "frame-ancestors 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "sandbox allow-scripts",
+])
+#: The same policy as a <meta> (sandbox and frame-ancestors only work as a header).
+META_POLICY = "; ".join(p for p in POLICY.split("; ") if not p.startswith(("sandbox", "frame-ancestors")))
+
+MAX_PAGE_CHARS = 400_000
+MIN_PAGE_CHARS = 40
+
+_SCRIPT_END = re.compile(r"</script", re.IGNORECASE)
+_STYLE_END = re.compile(r"</style", re.IGNORECASE)
+
+
+@functools.lru_cache(maxsize=16)
+def _read(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def refresh_cache() -> None:
+    _read.cache_clear()
+    tokens.cache_clear()
+
+
+@functools.lru_cache(maxsize=1)
+def tokens() -> str:
+    """The token blocks of athena.css, for the frame."""
+    css = _read(str(ATHENA_CSS))
+    match = re.search(r"/\* -+ Tokens -+ \*/(.*?)/\* -+ Base -+ \*/", css, re.S)
+    return match.group(1).strip() if match else ""
+
+
+def template(kind: str) -> str:
+    path = TEMPLATES / f"{kind}.html"
+    if not re.fullmatch(r"[a-z]+", kind or "") or not path.is_file():
+        raise BadRequest("There is no template of that kind.")
+    return path.read_text(encoding="utf-8")
+
+
+# ─────────────────────────────── Reading what the model wrote ───────────────────────────────
+
+_FENCE = re.compile(r"```[ \t]*(?:html|HTML|htm)?[ \t]*\r?\n(.*?)(?:\r?\n)?```", re.S)
+_THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
+
+
+def extract_html(answer: str) -> str:
+    """The page out of a model's answer: the largest fenced block, or the
+    answer itself from its first tag. A block that was never closed (the
+    answer was cut off) is taken as it is."""
+    text = _THINK.sub("", answer or "").strip()
+    blocks = [m.group(1) for m in _FENCE.finditer(text)]
+    if blocks:
+        return max(blocks, key=len).strip()
+    opened = re.search(r"```[ \t]*(?:html|HTML|htm)?[ \t]*\r?\n", text)
+    if opened:
+        return text[opened.end():].strip()
+    start = text.find("<")
+    return text[start:].strip() if start >= 0 else ""
+
+
+# ─────────────────────────────── The check ───────────────────────────────
+
+#: Calls that would reach out, and what they become. `athena.offline` throws
+#: "Apps have no network access", so the page says why instead of hanging.
+_NETWORK_CALLS = [
+    (re.compile(r"(?<![\w$.])(?<!function )(?:(?:window|self|globalThis)\.)?fetch\s*\("), "athena.offline("),
+    (re.compile(r"\bnew\s+(?:window\.)?(?:XMLHttpRequest|WebSocket|EventSource|RTCPeerConnection|webkitRTCPeerConnection|Worker|SharedWorker)\s*\("),
+     "new athena.offline("),
+    (re.compile(r"(?<![\w$.])navigator\.sendBeacon\s*\("), "athena.offline("),
+    (re.compile(r"(?<![\w$.])importScripts\s*\("), "athena.offline("),
+    (re.compile(r"(?<![\w$.])import\s*\("), "athena.offline("),
+    (re.compile(r"(?<![\w$.])window\.open\s*\("), "athena.offline("),
+    (re.compile(r"(?<![\w$.])navigator\.serviceWorker\b"), "athena.offlineValue"),
+]
+_STORAGE = re.compile(r"(?<![\w$.])(?:window\.)?(localStorage|sessionStorage|document\.cookie)\b")
+
+_EXTERNAL = re.compile(r"""^\s*(?:[a-z][a-z0-9+.-]*:|//|\\\\)""", re.I)
+_SAFE_SCHEMES = re.compile(r"^\s*(?:data:|blob:|#|javascript:void\(0\);?\s*$)", re.I)
+_URL_IN_TEXT = re.compile(r"""(?:https?:)?//(?!www\.w3\.org/)[A-Za-z0-9.-]+\.[A-Za-z]{2,}[^\s'"`)<>]*""")
+
+_DROP_TAGS = re.compile(
+    r"<\s*(link|base|meta|iframe|frame|frameset|object|embed|applet|portal|form)\b[^>]*?(?:/>|>(?:.*?<\s*/\s*\1\s*>)?)",
+    re.I | re.S)
+_FORM_TAGS = re.compile(r"<\s*/?\s*form\b[^>]*>", re.I)
+_SCRIPT_TAG = re.compile(r"<script\b(?P<attrs>[^>]*)>(?P<code>.*?)</script\s*>", re.I | re.S)
+_STYLE_TAG = re.compile(r"<style\b(?P<attrs>[^>]*)>(?P<css>.*?)</style\s*>", re.I | re.S)
+_URL_ATTR = re.compile(
+    r"""\s(?P<name>src|href|srcset|action|formaction|poster|data|background|xlink:href|ping|cite|longdesc|manifest|codebase)\s*=\s*(?P<q>["']?)(?P<value>[^"'>\s]*)(?P=q)""",
+    re.I)
+_CSS_URL = re.compile(r"""url\(\s*(['"]?)(?P<value>[^'")]*)\1\s*\)""", re.I)
+_CSS_IMPORT = re.compile(r"@import\b[^;]*;?", re.I)
+_SRC_ON_SCRIPT = re.compile(r"\ssrc\s*=", re.I)
+_TAG = re.compile(r"<[A-Za-z][^>]*>")
+_HANDLER = re.compile(r"""(\son[a-z]+\s*=\s*)("[^"]*"|'[^']*')""", re.I)
+
+#: What makes a page an app page: a call into the kit, or its classes.
+_USES_KIT = re.compile(r"\bathena\.\w+|class\s*=\s*[\"'][^\"']*\b(?:app|card|tiles|tile|btn|list|field|input|table)\b", re.I)
+
+
+def _clean_css(css: str, notes: set[str]) -> str:
+    if _CSS_IMPORT.search(css):
+        notes.add("a style import")
+        css = _CSS_IMPORT.sub("", css)
+
+    def url(match: re.Match[str]) -> str:
+        value = match.group("value").strip()
+        if not value or _SAFE_SCHEMES.match(value):
+            return match.group(0)
+        notes.add("a style that loads from elsewhere")
+        return "none"
+
+    return _CSS_URL.sub(url, css)
+
+
+def _clean_script(code: str, notes: set[str]) -> str:
+    for pattern, replacement in _NETWORK_CALLS:
+        if pattern.search(code):
+            notes.add("a network call")
+            code = pattern.sub(replacement, code)
+    if _STORAGE.search(code):
+        notes.add("browser storage (apps save with athena.save)")
+        code = _STORAGE.sub(lambda m: "athena.cookie" if m.group(1) == "document.cookie" else "athena.memory", code)
+    if _URL_IN_TEXT.search(code):
+        notes.add("an internet address")
+        code = _URL_IN_TEXT.sub("about:blank", code)
+    return _SCRIPT_END.sub("<\\/script", code)
+
+
+def clean_page(html: str) -> tuple[str, list[str]]:
+    """`(page, notes)`: the page with everything that would reach out taken
+    out, and what was taken out. BadRequest when it is not an app page."""
+    text = str(html or "").replace("\x00", "")
+    if len(text) > MAX_PAGE_CHARS:
+        raise BadRequest("The page is too large (over 400,000 characters).")
+    if len(text.strip()) < MIN_PAGE_CHARS or "<" not in text:
+        raise BadRequest("The answer had no page in it.")
+    notes: set[str] = set()
+    kept: list[str] = []
+
+    # Scripts and styles are set aside first, so the markup rules below never
+    # read code, and the code rules never read markup.
+    def script(match: re.Match[str]) -> str:
+        attrs = match.group("attrs") or ""
+        if _SRC_ON_SCRIPT.search(attrs):
+            notes.add("a script loaded from a file")
+            return ""
+        attrs = re.sub(r"\stype\s*=\s*([\"']?)module\1", "", attrs, flags=re.I)
+        kept.append(f"<script{attrs}>{_clean_script(match.group('code'), notes)}</script>")
+        return f"\x00{len(kept) - 1}\x00"
+
+    def style(match: re.Match[str]) -> str:
+        css = _STYLE_END.sub("<\\/style", _clean_css(match.group("css"), notes))
+        kept.append("<style" + match.group("attrs") + ">" + css + "</style>")
+        return f"\x00{len(kept) - 1}\x00"
+
+    text = _SCRIPT_TAG.sub(script, text)
+    if re.search(r"<script\b", text, re.I):
+        raise BadRequest("The page's script was cut off. Try again, or ask for a smaller change.")
+    text = _STYLE_TAG.sub(style, text)
+
+    # Whole tags that load, embed or send: gone.
+    def drop(match: re.Match[str]) -> str:
+        notes.add({"link": "a link to a file", "base": "a base address", "meta": "a meta tag", "form": "a form that sends"}.get(
+            match.group(1).lower(), "an embedded page"))
+        if match.group(1).lower() == "form":
+            # Keep what is inside a form; only the sending goes.
+            return _FORM_TAGS.sub("", match.group(0))
+        return ""
+
+    text = _DROP_TAGS.sub(drop, text)
+    if _FORM_TAGS.search(text):
+        notes.add("a form that sends")
+        text = _FORM_TAGS.sub("", text)
+
+    # Attributes that point somewhere: only data:, blob: and #anchors stay.
+    def attr(match: re.Match[str]) -> str:
+        value = match.group("value")
+        if _SAFE_SCHEMES.match(value):
+            return match.group(0)
+        notes.add("an internet address" if _EXTERNAL.match(value) else "a link to a file")
+        return ""
+
+    def tag(match: re.Match[str]) -> str:
+        inside = _URL_ATTR.sub(attr, match.group(0))
+        inside = re.sub(r"""\sstyle\s*=\s*(["'])(.*?)\1""", lambda m: " style=" + m.group(1) + _clean_css(m.group(2), notes) + m.group(1),
+                        inside, flags=re.S)
+        # Inline handlers are script too.
+        return _HANDLER.sub(lambda m: m.group(1) + m.group(2)[0] + _clean_script(m.group(2)[1:-1], notes) + m.group(2)[0], inside)
+
+    text = _TAG.sub(tag, text)
+    text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], text)
+
+    if not _USES_KIT.search(text):
+        raise BadRequest("The page does not use the app kit, so it was not saved. Try again.")
+    return text, [f"Took out {w}." for w in sorted(notes)]
+
+
+# ─────────────────────────────── Showing it ───────────────────────────────
+
+_PLAIN_ATTRS = re.compile(r"^\s*(type\s*=\s*[\"']?(text/javascript|application/javascript)[\"']?\s*)?$", re.I)
+
+
+def guard_scripts(html: str) -> str:
+    """Wrap the page's own script in try/catch, so an error reaches the app
+    with its message (a sandboxed frame reports uncaught errors as the bare
+    "Script error." in some browsers). Only a page with exactly one plain
+    inline script is wrapped: a try block scopes `let` and `const`, and two
+    scripts sharing them would break."""
+    found = list(_SCRIPT_TAG.finditer(html))
+    if len(found) != 1 or not _PLAIN_ATTRS.match(found[0].group("attrs") or ""):
+        return html
+    match = found[0]
+    code = match.group("code")
+    if re.search(r"^\s*(import|export)\b", code, re.M):
+        return html
+    wrapped = "\ntry {\n" + code + "\n} catch (error) { athena.fail(error, \"page script\"); }\n"
+    return html[: match.start("code")] + wrapped + html[match.end("code"):]
+
+
+def _parts(html: str) -> tuple[str, str]:
+    """A page written as a whole document is unwrapped into what was in its
+    <head> and its <body>, so the kit comes first. A fragment is used as is."""
+    text = html or ""
+    head = ""
+    found = re.search(r"<head[^>]*>(.*?)</head>", text, re.I | re.S)
+    if found:
+        head = found.group(1)
+        head = re.sub(r"<title[^>]*>.*?</title>", "", head, flags=re.I | re.S)
+    body = re.search(r"<body[^>]*>(.*?)</body>", text, re.I | re.S)
+    if body:
+        return head, body.group(1)
+    if found:
+        text = text[found.end():]
+    text = re.sub(r"</?html[^>]*>|<!doctype[^>]*>|</?body[^>]*>", "", text, flags=re.I)
+    return head, text
+
+
+def _escape(text: str) -> str:
+    return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def render(html: str, *, theme: str = "light", title: str = "App") -> str:
+    head, body = _parts(guard_scripts(html))
+    theme = "dark" if theme == "dark" else "light"
+    kit_js = _SCRIPT_END.sub("<\\/script", _read(str(KIT_JS)))
+    return "\n".join([
+        "<!doctype html>",
+        f'<html lang="en" data-theme="{theme}">',
+        "<head>",
+        '<meta charset="utf-8">',
+        f'<meta http-equiv="Content-Security-Policy" content="{_escape(META_POLICY)}">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f"<title>{_escape(title)}</title>",
+        "<style>" + tokens() + "\n" + _read(str(KIT_CSS)) + "</style>",
+        "<script>" + kit_js + "</script>",
+        head,
+        "</head>",
+        '<body class="app-content">',
+        body,
+        "<script>athena.start();</script>",
+        "</body>",
+        "</html>",
+    ])
+
+
+#: Marks a page that is only a stand-in, so the next change writes it from scratch.
+EMPTY_MARK = "<!-- athena:empty -->"
+
+
+def empty_page(text: str) -> str:
+    """A page for an app the model is still writing (or that has none)."""
+    return f'{EMPTY_MARK}\n<main class="app"><div class="empty"><p>{_escape(text)}</p></div></main>\n<script>athena.onData(function () {{}});</script>\n'

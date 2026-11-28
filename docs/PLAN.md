@@ -1,6 +1,6 @@
 # Athena Lite: plan
 
-Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows) and 5c (Home and schedules) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
+Status: stages 0 (foundation), 1 (chat), 2 (vault), 3 (mail), 4 (calendar), 5a (agents), 5b (workflows), 5c (Home and schedules) and 6 (apps) built. Mockups are in [`mockups/`](mockups/index.html). To view them, serve
 the folder (the logo is a CSS mask and does not load from `file://`):
 
 ```bash
@@ -210,7 +210,30 @@ Each stage ends with its tests passing on all three platforms.
    sandbox; never a shell. Settings, General says which, with Get the image when Docker is here without it (the pull is
    logged with `netlog.note_service` and shows in Privacy). Live updates use the `agents` topic. Left for later: schedules
    proposed by Claude Desktop under Needs you (stage 8), and showing a workflow's schedules in its library detail.
-6. **Apps.** Kit, sandbox, saving, templates, "Change this app".
+6. **Apps.** Built. `#/apps` has the gallery (cards with name, kind and last changed, and the same list in a sidebar),
+   `#/apps/new` with the templates Dashboard, Tasks, Notes, Tracker and Docs (each works without a model) and Describe
+   your own, and `#/apps/<name>` with the app full size, Change this app under it, Undo, Versions and More (rename, data
+   file for a dashboard, reload, delete to the Vault's trash). Each app is a folder `Vault/Apps/<name>/` (`src/apps.py`):
+   `app.html` (the page), `app.json` (name, kind, description, times, data file) and one folder per collection of records,
+   a record with text as markdown with its fields as properties, any other as JSON, so Obsidian, Graphify and the chat's
+   Vault tools see them; earlier pages are in the hidden `.versions/` (30 kept). Every path is checked to stay in the app's
+   folder (no `..`, no links out). The page (`src/apppage.py`) runs in an iframe with `sandbox="allow-scripts"` and a policy
+   sent as a header and in the page (`default-src 'none'`, `connect-src 'none'`, script and style only inline, images only
+   `data:` and `blob:`, `form-action 'none'`, `sandbox allow-scripts`); the middleware lets that one route keep its policy
+   and `X-Frame-Options: SAMEORIGIN`. The kit (`src/appkit/kit.js`, `kit.css`) is inlined with Athena Lite's own tokens, so
+   apps follow light and dark: stat tiles, line, area, bar, pie and donut charts in SVG, tables, lists, forms, buttons,
+   markdown, number formats. Forms work through the kit, since the sandbox never submits one. Data reaches the page as
+   `athena:data`; the page saves with `athena:save`, `athena:list` and `athena:delete` (and `athena:rename`, so a note's file
+   takes its title as its name), which `views/apps.js` checks (shape,
+   names, 250 KB a record, 64 at once, only from its own frame) and the backend checks again. "Describe your own" and
+   "Change this app" (`src/appmake.py`) send the request, the page and a sample of the records to the chosen model with
+   `src/prompts/apps.md`, on a loop of their own, one job per app, with progress, Stop and errors on the `apps` live
+   topic; a model that thinks first gets room for it (32,000 tokens, less when its server refuses), and one that only
+   thinks is told so plainly. The answer is checked before it is saved: it must be a page that uses the kit; links, embeds and loads from
+   elsewhere are taken out, network calls and browser storage in its script are turned into calls that say why, and the
+   page says what was taken out. Chat has `app_list`, `app_read` and `app_write` (writes follow Auto and Ask first like
+   Vault writes; agents get them with the Vault abilities). App records are Vault files, so @ brings them into a message
+   like any note. Left for stage 8: app definitions from Claude Desktop under Needs you.
 7. **Settings.** Connections, skills, privacy log, accounts, general.
 8. **Claude Desktop.** The scoped server, the `.mcpb` relay, the install button.
 9. **Release.** Desktop shell, installers, release workflow, install guide.

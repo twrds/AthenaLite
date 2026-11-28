@@ -64,6 +64,12 @@ def _hostname(host_header: str) -> str:
     return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
 
 
+def _is_app_page(scope: dict[str, Any]) -> bool:
+    """`GET /api/apps/<name>/page`: the only response with a policy of its own."""
+    path = str(scope.get("path") or "")
+    return scope.get("method", "GET").upper() == "GET" and path.startswith("/api/apps/") and path.endswith("/page") and path.count("/") == 4
+
+
 def allowed_origins(port: int) -> set[str]:
     return {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"http://[::1]:{port}", *TAURI_ORIGINS}
 
@@ -92,8 +98,13 @@ class SecurityMiddleware:
 
         async def with_headers(message: Any) -> None:
             if message["type"] == "http.response.start":
-                kept = [(k, v) for k, v in message.get("headers", []) if k.lower() not in {n for n, _ in _SECURITY_HEADERS}]
-                message = {**message, "headers": kept + list(_SECURITY_HEADERS)}
+                given = message.get("headers", [])
+                # An app's page (routes/app_routes.py) brings a stricter policy of
+                # its own and must be framed by Athena Lite: it keeps both.
+                own = (_is_app_page(scope) and any(k.lower() == b"content-security-policy" for k, _ in given))
+                mine = {b"content-security-policy", b"x-frame-options"} if own else set()
+                kept = [(k, v) for k, v in given if k.lower() not in {n for n, _ in _SECURITY_HEADERS} or k.lower() in mine]
+                message = {**message, "headers": kept + [(n, v) for n, v in _SECURITY_HEADERS if n not in mine]}
             await send(message)
 
         await self.app(scope, receive, with_headers)

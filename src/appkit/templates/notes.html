@@ -1,0 +1,155 @@
+<main class="app wide">
+  <header class="app-head">
+    <div>
+      <p class="lede" id="lede"></p>
+    </div>
+    <span class="sp"></span>
+    <button class="btn primary" type="button" id="new"></button>
+  </header>
+  <div class="split">
+    <section class="card">
+      <div class="card-head"><input class="input" id="search" type="search" placeholder="Search notes" aria-label="Search notes"></div>
+      <div class="list" id="list"></div>
+    </section>
+    <section class="card" id="editor"></section>
+  </div>
+</main>
+<script>
+var COLLECTION = "notes";
+var h = athena.h;
+var notes = [];
+var openId = "";
+var dirty = false;
+var query = "";
+var status = "";
+
+function titleOf(note) { return (note.data.title || "").trim() || "Untitled"; }
+
+function byNewest(a, b) { return String(b.data.updated || b.updatedAt || "").localeCompare(String(a.data.updated || a.updatedAt || "")); }
+
+function preview(note) {
+  var text = (note.body || "").replace(/\[[ xX]\]/g, " ").replace(/[#>*_`\[\]-]/g, " ").replace(/\s+/g, " ").trim();
+  return text.length > 80 ? text.slice(0, 79) + "..." : text;
+}
+
+var saveSoon = athena.debounce(function () { saveOpen(); }, 700);
+
+// The file is named after the title once the title field is left, not while typing.
+function renameOpen() {
+  var note = notes.filter(function (n) { return n.id === openId; })[0];
+  if (!note || dirty) return;
+  athena.rename(COLLECTION, note.id).then(function (moved) {
+    if (moved.id === note.id) return;
+    notes = notes.filter(function (n) { return n.id !== note.id; }).concat([moved]);
+    if (openId === note.id) openId = moved.id;
+    paintList();
+  }).catch(athena.fail);
+}
+
+function saveOpen() {
+  var note = notes.filter(function (n) { return n.id === openId; })[0];
+  var title = document.getElementById("note-title");
+  var body = document.getElementById("note-body");
+  if (!note || !title || !body || !dirty) return Promise.resolve();
+  dirty = false;
+  setStatus("Saving...");
+  var data = Object.assign({}, note.data, { title: title.value.trim() || "Untitled", updated: new Date().toISOString() });
+  return athena.save(COLLECTION, { id: note.id, data: data, body: body.value }).then(function (saved) {
+    notes = notes.map(function (n) { return n.id === saved.id ? saved : n; });
+    setStatus("Saved");
+    paintList();
+  }, function (error) { dirty = true; setStatus(error.message); });
+}
+
+function setStatus(text) {
+  status = text;
+  var node = document.getElementById("note-status");
+  if (node) node.textContent = text;
+}
+
+function newNote() {
+  saveOpen();
+  var stamp = new Date();
+  var name = "Note " + stamp.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " " + stamp.toTimeString().slice(0, 5).replace(":", ".");
+  athena.save(COLLECTION, { data: { title: name, updated: stamp.toISOString() }, body: "" }).then(function (saved) {
+    notes.push(saved);
+    openId = saved.id;
+    paint();
+    var title = document.getElementById("note-title");
+    if (title) { title.focus(); title.select(); }
+  }).catch(athena.fail);
+}
+
+function paintList() {
+  var list = document.getElementById("list");
+  while (list.firstChild) list.removeChild(list.firstChild);
+  var q = query.toLowerCase();
+  var shown = notes.slice().sort(byNewest).filter(function (n) { return !q || (titleOf(n) + " " + (n.body || "")).toLowerCase().indexOf(q) >= 0; });
+  if (!shown.length) list.appendChild(h("div", { class: "empty", text: notes.length ? "Nothing matches." : "No notes yet." }));
+  shown.forEach(function (n) {
+    list.appendChild(h("button", { class: "item" + (n.id === openId ? " on" : ""), type: "button", "aria-current": n.id === openId ? "true" : null,
+      onclick: function () { saveOpen(); openId = n.id; paint(); } },
+      h("span", { class: "grow" }, h("div", { text: titleOf(n), style: { fontWeight: "500" } }), h("div", { class: "faint small", text: preview(n) || "Empty" }))));
+  });
+  document.getElementById("lede").textContent = notes.length === 1 ? "1 note" : notes.length + " notes";
+}
+
+function paintEditor() {
+  var box = document.getElementById("editor");
+  var note = notes.filter(function (n) { return n.id === openId; })[0];
+  while (box.firstChild) box.removeChild(box.firstChild);
+  if (!note) {
+    box.appendChild(h("div", { class: "empty", text: notes.length ? "Pick a note." : "Make your first note." }));
+    return;
+  }
+  var reading = false;
+  var title = h("input", { class: "input", id: "note-title", value: note.data.title || "", "aria-label": "Title", style: { fontSize: "16px", fontWeight: "600" } });
+  var body = h("textarea", { class: "input", id: "note-body", "aria-label": "Note", placeholder: "Write in markdown...", style: { minHeight: "360px" } });
+  body.value = note.body || "";
+  var view = h("div", { hidden: true, style: { minHeight: "360px" } });
+  var toggle = h("button", { class: "btn sm", type: "button", text: "Preview" });
+  toggle.addEventListener("click", function () {
+    reading = !reading;
+    toggle.textContent = reading ? "Edit" : "Preview";
+    while (view.firstChild) view.removeChild(view.firstChild);
+    if (reading) view.appendChild(athena.md(body.value));
+    view.hidden = !reading;
+    body.hidden = reading;
+  });
+  [title, body].forEach(function (input) { input.addEventListener("input", function () { dirty = true; setStatus("Not saved yet"); saveSoon(); }); });
+  title.addEventListener("blur", function () { saveOpen().then(renameOpen); });
+  body.addEventListener("blur", saveOpen);
+  var del = h("button", { class: "btn sm ghost", type: "button", text: "Delete" });
+  del.addEventListener("click", function () {
+    athena.delete(COLLECTION, note.id).then(function () {
+      notes = notes.filter(function (n) { return n.id !== note.id; });
+      openId = (notes.slice().sort(byNewest)[0] || {}).id || "";
+      paint();
+    }).catch(athena.fail);
+  });
+  box.appendChild(h("div", { class: "card-head" }, h("span", { class: "saving", id: "note-status", text: status || athena.fmt.ago(note.updatedAt) }), h("span", { class: "sp" }), toggle, del));
+  box.appendChild(h("div", { class: "card-body stack" }, title, body, view));
+}
+
+function paint() {
+  paintList();
+  paintEditor();
+}
+
+document.getElementById("new").appendChild(athena.icon("plus"));
+document.getElementById("new").appendChild(document.createTextNode("New note"));
+document.getElementById("new").addEventListener("click", newNote);
+document.getElementById("search").addEventListener("input", function (e) { query = e.target.value.trim(); paintList(); });
+
+athena.onData(function (data) {
+  var incoming = (data.records[COLLECTION] || []).filter(function (n) { return n.data && typeof n.data === "object"; });
+  var current = notes.filter(function (n) { return n.id === openId; })[0];
+  var fresh = incoming.filter(function (n) { return n.id === openId; })[0];
+  notes = incoming;
+  if (!openId || !fresh) openId = (incoming.slice().sort(byNewest)[0] || {}).id || "";
+  // Someone else changed the open note: show it, unless there are changes here not saved yet.
+  var changedElsewhere = !current || !fresh || current.body !== fresh.body || current.data.title !== fresh.data.title;
+  if (dirty && fresh && current) { paintList(); return; }
+  if (changedElsewhere || !document.getElementById("note-body")) paint(); else paintList();
+});
+</script>

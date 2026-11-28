@@ -1,0 +1,198 @@
+<main class="app">
+  <header class="app-head">
+    <div>
+      <p class="lede" id="lede"></p>
+    </div>
+    <span class="sp"></span>
+    <button class="btn" type="button" id="fields-btn">Fields</button>
+  </header>
+  <section class="card" id="fields-card" hidden>
+    <div class="card-head">Fields<span class="sp"></span><span class="faint small">Each row has these. Numbers can be charted.</span></div>
+    <div class="card-body stack" id="fields"></div>
+  </section>
+  <div class="tiles" id="tiles"></div>
+  <section class="card">
+    <div class="card-head"><span id="chart-title">Over time</span><span class="sp"></span>
+      <select class="input" id="measure" aria-label="Number to chart" style="width:auto;height:28px"></select>
+      <div class="seg" id="kind" role="group" aria-label="Chart">
+        <button type="button" data-kind="line" aria-pressed="true">Line</button>
+        <button type="button" data-kind="bar" aria-pressed="false">Bars</button>
+      </div>
+    </div>
+    <div class="card-body"><div id="chart"></div></div>
+  </section>
+  <section class="card">
+    <div class="card-head">Add a row</div>
+    <div class="card-body" id="add"></div>
+  </section>
+  <section class="card">
+    <div class="card-head" id="rows-head">Rows</div>
+    <div class="card-body flush" id="rows"></div>
+  </section>
+</main>
+<script>
+var h = athena.h;
+var DEFAULT_FIELDS = [
+  { name: "Date", type: "date" },
+  { name: "Item", type: "text" },
+  { name: "Amount", type: "number" },
+  { name: "Note", type: "text" },
+];
+var fields = DEFAULT_FIELDS;
+var rows = [];
+var kind = "line";
+var measure = "";
+var adder = null;
+var editing = "";
+
+function dateField() { return (fields.filter(function (f) { return f.type === "date"; })[0] || {}).name || ""; }
+function numberFields() { return fields.filter(function (f) { return f.type === "number"; }).map(function (f) { return f.name; }); }
+function today() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+
+function saveFields(next) {
+  return athena.save("settings", { id: "fields", data: { fields: next } }).then(function () { fields = next; paint(); });
+}
+
+function paintFields() {
+  var box = document.getElementById("fields");
+  while (box.firstChild) box.removeChild(box.firstChild);
+  fields.forEach(function (f, i) {
+    box.appendChild(h("div", { class: "row" },
+      h("span", { text: f.name, style: { minWidth: "140px", fontWeight: "500" } }),
+      h("span", { class: "chip", text: { date: "Date", number: "Number", text: "Text" }[f.type] || f.type }),
+      h("span", { class: "sp" }),
+      h("button", { class: "btn sm ghost", type: "button", disabled: fields.length < 2 || null, text: "Remove", onclick: function () {
+        saveFields(fields.filter(function (_, j) { return j !== i; })).catch(athena.fail);
+      } })));
+  });
+  var holder = h("div");
+  box.appendChild(holder);
+  athena.form(holder, {
+    fields: [
+      { name: "name", label: "New field", placeholder: "Hours", required: true },
+      { name: "type", label: "Kind", type: "select", options: [{ value: "text", label: "Text" }, { value: "number", label: "Number" }, { value: "date", label: "Date" }] },
+    ],
+    submit: "Add field",
+    onSubmit: function (v) {
+      var name = v.name.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 40);
+      if (!name || !/^[A-Za-z_]/.test(name)) throw new Error("A field name starts with a letter.");
+      if (fields.some(function (f) { return f.name.toLowerCase() === name.toLowerCase(); })) throw new Error("There is a field with that name.");
+      return saveFields(fields.concat([{ name: name, type: v.type || "text" }]));
+    },
+  });
+}
+
+function paintAdd() {
+  adder = athena.form("#add", {
+    fields: fields.map(function (f) { return { name: f.name, label: f.name, type: f.type, value: f.type === "date" ? today() : undefined }; }),
+    submit: "Add row",
+    onSubmit: function (v) {
+      if (!Object.keys(v).some(function (k) { return v[k] !== "" && v[k] !== null; })) throw new Error("Fill in at least one field.");
+      return athena.save("rows", { data: v }).then(function (saved) { rows.push(saved); paint(); });
+    },
+  });
+}
+
+function sortedRows() {
+  var d = dateField();
+  return rows.slice().sort(function (a, b) {
+    var x = String(a.data[d] || ""), y = String(b.data[d] || "");
+    return x === y ? String(b.id).localeCompare(String(a.id)) : x < y ? 1 : -1;
+  });
+}
+
+function paintChart() {
+  var numbers = numberFields();
+  var select = document.getElementById("measure");
+  if (measure && numbers.indexOf(measure) < 0) measure = "";
+  measure = measure || numbers[0] || "";
+  while (select.firstChild) select.removeChild(select.firstChild);
+  numbers.forEach(function (n) { select.appendChild(h("option", { value: n, text: n })); });
+  select.value = measure;
+  select.hidden = numbers.length < 2;
+  var d = dateField();
+  document.getElementById("chart-title").textContent = measure ? measure + (d ? " by " + d.toLowerCase() : "") : "Chart";
+  if (!measure) { athena.chart("#chart", { type: kind, labels: [], series: [], empty: "Add a number field to chart it." }); return; }
+  var groups = d ? athena.groupBy(rows.slice().sort(function (a, b) { return String(a.data[d] || "") < String(b.data[d] || "") ? -1 : 1; }), d, measure, "sum")
+    : rows.map(function (r, i) { return { key: String(i + 1), value: Number(r.data[measure]) || 0 }; });
+  athena.chart("#chart", {
+    type: kind,
+    labels: groups.map(function (g) { return d && g.key !== "(blank)" ? athena.fmt.date(g.key) : g.key; }),
+    series: [{ name: measure, values: groups.map(function (g) { return g.value; }) }],
+    empty: "Add rows with a " + measure.toLowerCase() + " to see the chart.",
+  });
+}
+
+function paintTiles() {
+  var box = document.getElementById("tiles");
+  while (box.firstChild) box.removeChild(box.firstChild);
+  var all = rows.map(function (r) { return r.data; });
+  box.appendChild(athena.stat(h("div"), { label: "Rows", value: rows.length }));
+  numberFields().slice(0, 3).forEach(function (n) {
+    box.appendChild(athena.stat(h("div"), { label: "Total " + n.toLowerCase(), value: athena.sum(all, n), hint: "Average " + athena.fmt.number(athena.avg(all, n)) }));
+  });
+}
+
+function paintRows() {
+  var list = sortedRows();
+  document.getElementById("rows-head").textContent = list.length === 1 ? "1 row" : list.length + " rows";
+  var columns = fields.map(function (f) {
+    return { key: f.name, label: f.name, align: f.type === "number" ? "right" : "left", format: f.type === "date" ? athena.fmt.date : f.type === "number" ? function (v) { return v === null || v === "" || v === undefined ? "" : athena.fmt.number(v); } : null };
+  });
+  columns.push({ key: "_actions", label: "", align: "right", format: function (_, row) {
+    var record = list.filter(function (r) { return r.data === row; })[0];
+    return h("span", { class: "row", style: { justifyContent: "flex-end", flexWrap: "nowrap" } },
+      h("button", { class: "icon-btn", type: "button", title: "Edit", "aria-label": "Edit row", onclick: function (e) { e.stopPropagation(); editing = record.id; adder.set(record.data); adder.el.querySelector("button[type=submit]").textContent = "Save row"; document.getElementById("add").scrollIntoView({ block: "nearest" }); } }, athena.icon("pen")),
+      h("button", { class: "icon-btn", type: "button", title: "Delete", "aria-label": "Delete row", onclick: function (e) {
+        e.stopPropagation();
+        athena.delete("rows", record.id).then(function () { rows = rows.filter(function (r) { return r.id !== record.id; }); paint(); }).catch(athena.fail);
+      } }, athena.icon("trash")));
+  } });
+  athena.table("#rows", list.map(function (r) { return r.data; }), { columns: columns, empty: "No rows yet. Add one above." });
+}
+
+function paint() {
+  document.getElementById("lede").textContent = rows.length ? "Last added " + athena.fmt.ago(Math.max.apply(null, rows.map(function (r) { return r.updatedAt || 0; }))) + "." : "Add rows below.";
+  paintTiles();
+  paintChart();
+  if (!editing) paintAdd();
+  paintRows();
+  if (!document.getElementById("fields-card").hidden) paintFields();
+}
+
+// Adding and editing share one form: while a row is being edited, it saves that row.
+document.getElementById("add").addEventListener("submit", function (event) {
+  if (!editing) return;
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  var id = editing;
+  athena.save("rows", { id: id, data: adder.values() }).then(function (saved) {
+    rows = rows.map(function (r) { return r.id === saved.id ? saved : r; });
+    editing = "";
+    paint();
+  }).catch(athena.fail);
+}, true);
+
+document.getElementById("fields-btn").addEventListener("click", function () {
+  var card = document.getElementById("fields-card");
+  card.hidden = !card.hidden;
+  if (!card.hidden) paintFields();
+});
+document.getElementById("measure").addEventListener("change", function (e) { measure = e.target.value; paintChart(); });
+Array.prototype.forEach.call(document.querySelectorAll("#kind button"), function (button) {
+  button.addEventListener("click", function () {
+    kind = button.getAttribute("data-kind");
+    Array.prototype.forEach.call(document.querySelectorAll("#kind button"), function (b) { b.setAttribute("aria-pressed", String(b === button)); });
+    paintChart();
+  });
+});
+
+athena.onData(function (data) {
+  var saved = (data.records.settings || []).filter(function (r) { return r.id === "fields"; })[0];
+  var list = saved && saved.data && Array.isArray(saved.data.fields) ? saved.data.fields.filter(function (f) { return f && f.name; }) : [];
+  fields = list.length ? list : DEFAULT_FIELDS;
+  rows = (data.records.rows || []).filter(function (r) { return r.data && typeof r.data === "object"; });
+  if (editing && !rows.some(function (r) { return r.id === editing; })) editing = "";
+  paint();
+});
+</script>
