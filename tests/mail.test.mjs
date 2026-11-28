@@ -293,12 +293,33 @@ await test("picking one account shows its folders under Folders", async () => {
 });
 
 await test("opening a message shows its header and a safe body, and marks it read", async () => {
+  // jsdom lays nothing out: a To or Cc line is "too wide" past 280 px at 7 px a letter.
+  const wide = (get) => ({ configurable: true, get() { return this.classList?.contains("fold-line") ? get(this) : 0; } });
+  Object.defineProperty(window.HTMLElement.prototype, "scrollWidth", wide((node) => node.textContent.length * 7));
+  Object.defineProperty(window.HTMLElement.prototype, "clientWidth", wide(() => 280));
   click(list().querySelector('[data-id="m1"] .mail-open'));
   await tick(80);
   assert.equal(window.location.hash, "#/mail/m1");
   assert.equal(text(reader().querySelector(".mail-rsubject")), "Supplier review before Friday");
   assert.match(text(reader().querySelector(".mail-who")), /Lena Berg <lena@nordvik\.example>/);
-  assert.match(text(reader().querySelector(".mail-heads")), /To\s*sara@nordvik\.example, omar@nordvik\.example\s*Cc\s*priya@nordvik\.example\s*Date/);
+  const [toLine, ccLine] = reader().querySelectorAll(".mail-heads .fold");
+  assert.equal(text(toLine.querySelector(".fold-line")), "sara@nordvik.example, omar@nordvik.example", "To keeps to one line");
+  assert.equal(text(ccLine.querySelector(".fold-line")), "priya@nordvik.example");
+  assert.equal(toLine.querySelector(".fold-btn").hidden, false, "a line too wide for its row offers the rest");
+  assert.equal(text(toLine.querySelector(".fold-btn")), "Show all 2");
+  assert.equal(toLine.querySelector(".fold-btn").getAttribute("aria-label"), "Show all 2 in To");
+  assert.equal(ccLine.querySelector(".fold-btn").hidden, true, "a line that fits offers nothing");
+  click(toLine.querySelector(".fold-btn"));
+  await tick();
+  const heads = reader().querySelector(".mail-heads");
+  assert.match(text(heads), /To\s*sara@nordvik\.example, omar@nordvik\.example\s*Show less\s*Cc\s*priya@nordvik\.example/);
+  assert.equal(heads.querySelector(".fold.open .fold-btn").getAttribute("aria-expanded"), "true");
+  assert.equal(heads.querySelectorAll(".fold.open").length, 1, "only To opened");
+  click(heads.querySelector(".fold.open .fold-btn"));
+  await tick();
+  assert.equal(reader().querySelectorAll(".mail-heads .fold.open").length, 0);
+  delete window.HTMLElement.prototype.scrollWidth;
+  delete window.HTMLElement.prototype.clientWidth;
   const body = reader().querySelector(".mailhtml");
   assert.equal(text(body.querySelector("b")), "Sara");
   assert.equal(body.querySelector("script"), null);

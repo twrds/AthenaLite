@@ -15,7 +15,7 @@ import { api } from "../api.js";
 import { h, mount } from "../dom.js";
 import { renderMailHtml, remoteBar } from "../mailbody.js";
 import * as store from "../store.js";
-import { errorLine, toast } from "../ui.js";
+import { errorLine, foldLine, toast } from "../ui.js";
 import { createComposer } from "./mailparts/compose.js";
 import { micon } from "./mailparts/icons.js";
 import {
@@ -67,6 +67,8 @@ const emptyBox = (text, ...extra) => h("div", { class: "empty mail-empty" }, h("
 
 export function renderMail(route) {
   const st = {
+    // To and Cc lists opened past their one line, as "<message id>:to" or ":cc".
+    openHeads: new Set(),
     loaded: false,
     error: "",
     accounts: [],
@@ -994,6 +996,15 @@ export function renderMail(route) {
     const from = message.from ?? {};
     const name = from.name || from.address || "Unknown sender";
 
+    // To and Cc keep to one line until opened.
+    const heads = (msg, field) => {
+      const key = `${msg.id}:${field}`;
+      return foldLine({
+        names: msg[field], open: st.openHeads.has(key), label: field === "to" ? "in To" : "in Cc",
+        onToggle: (next) => { if (next) st.openHeads.add(key); else st.openHeads.delete(key); renderReader(); },
+      });
+    };
+
     mount(readerPane,
       h("div", { class: "mail-rtools", role: "toolbar", "aria-label": "Message actions" },
         // Shown only in narrow windows, where the open message takes the list's place.
@@ -1023,8 +1034,8 @@ export function renderMail(route) {
             h("div", { class: "mail-who-from" }, h("span", { class: "mail-who-name", text: name }),
               from.name && from.address ? h("span", { class: "faint", text: ` <${from.address}>` }) : null),
             h("dl", { class: "mail-heads" },
-              h("dt", { text: "To" }), h("dd", { text: (message.to ?? []).join(", ") || "No one listed" }),
-              message.cc?.length ? [h("dt", { text: "Cc" }), h("dd", { text: message.cc.join(", ") })] : null,
+              h("dt", { text: "To" }), h("dd", null, message.to?.length ? heads(message, "to") : "No one listed"),
+              message.cc?.length ? [h("dt", { text: "Cc" }), h("dd", null, heads(message, "cc"))] : null,
               h("dt", { text: "Date" }), h("dd", { text: fullTime(message.dateAt) }),
               st.accounts.length > 1 ? [h("dt", { text: "Account" }), h("dd", { text: account?.name || "" })] : null))),
         st.replyDraft && (st.replyDraft.body || "").trim()

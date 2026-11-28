@@ -331,6 +331,17 @@ await test("Calendar: keep one on this computer, and how often calendars are rea
   localStorage.setItem("athena-lite-advanced", "0");
 });
 
+await test("Calendar: only show weekdays", async () => {
+  await goTo("#/settings/calendar");
+  await settle(40);
+  assert.match(text(pane()), /View\s*Only show weekdays\s*Week and month leave out the weekend\./);
+  const toggle = pane().querySelector('[role="switch"][aria-label="Only show weekdays"]');
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+  click(toggle);
+  await settle();
+  assert.deepEqual(patches().at(-1), { calendarWeekdays: true });
+});
+
 await test("Privacy shows today and the log", async () => {
   await goTo("#/settings/privacy");
   assert.equal(text(pane().querySelector(".lede")), "2 requests left this computer today. 1 blocked.");

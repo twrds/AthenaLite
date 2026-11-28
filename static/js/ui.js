@@ -1,4 +1,4 @@
-/** Small shared controls: switch, segmented choice, toast, error line. */
+/** Small shared controls: switch, segmented choice, toast, error line, folded list. */
 
 import { h } from "./dom.js";
 
@@ -53,4 +53,32 @@ export function toast(message) {
 /** A line under a control that says what went wrong. */
 export function errorLine(message) {
   return h("div", { class: "error", role: "alert", text: message });
+}
+
+/**
+ * A list of names on one line, cut short with "...", and a button that shows
+ * all of them. The button appears when the line does not fit, or always when
+ * `more` says the open list holds more than the names (such as replies).
+ * `open` and `onToggle(next)` let the view keep the choice across repaints;
+ * `full` is what the open list shows (the names, wrapped, by default), and
+ * `label` ends the button's spoken name ("in To").
+ */
+export function foldLine({ names, open = false, onToggle, full = null, more = false, label = "" }) {
+  const text = names.join(", ");
+  const words = open ? "Show less" : `Show all ${names.length}`;
+  const toggle = h("button", {
+    class: "fold-btn", type: "button", "aria-expanded": String(open),
+    // The spoken name starts with the words on the button: "Show all 22 in To".
+    "aria-label": label ? `${words} ${label}` : null, text: words,
+    onclick: (event) => { event.stopPropagation(); onToggle?.(!open); },
+  });
+  if (open) return h("div", { class: "fold open" }, full ?? h("span", { class: "fold-all", text }), toggle);
+  const line = h("span", { class: "fold-line", text, title: text });
+  toggle.hidden = !more;
+  const check = () => {
+    if (line.isConnected) toggle.hidden = !(more || line.scrollWidth > line.clientWidth + 1);
+  };
+  requestAnimationFrame(check);
+  if (typeof ResizeObserver === "function") new ResizeObserver(check).observe(line);
+  return h("div", { class: "fold" }, line, toggle);
 }

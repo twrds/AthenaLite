@@ -319,6 +319,14 @@ await test("the editor opens with the canvas, the tools and the Request pill", a
   const tools = [...document.querySelectorAll(".wf-tools .wf-tool")].map((b) => b.getAttribute("aria-label"));
   assert.deepEqual(tools, ["Select (V)", "Add a step (A)", "Then (L)", "Only when (I)", "Send back (B)", "Pick one (P)", "For each task (T)"]);
   assert.equal(document.querySelector(".wf-tool[data-tool='select']").getAttribute("aria-pressed"), "true");
+  // Undo, redo and Send back are whole drawings: one arrowhead joined to its curve, nothing shifted.
+  const { ICONS } = await import(pathToFileURL(join(process.cwd(), "static", "js", "icons.js")).href);
+  for (const name of ["undo", "redo", "sendback"]) assert.ok(ICONS[name] && !ICONS[name].includes("transform"), name);
+  const shapes = (svg) => [...svg.querySelectorAll("path")].map((d) => d.getAttribute("d")).join(" | ");
+  const drawn = (name) => [...ICONS[name].matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(" | ");
+  assert.equal(shapes(document.querySelector(".wf-tool[data-tool='back'] svg")), drawn("sendback"), "Send back has its own icon");
+  assert.equal(shapes(document.querySelector("[aria-label='Undo'] svg")), drawn("undo"));
+  assert.equal(shapes(document.querySelector("[aria-label='Redo'] svg")), drawn("redo"));
   assert.equal(text(document.querySelector(".wf-request")), "Request");
   assert.equal(document.querySelectorAll(".wf-step").length, 3);
   assert.ok(document.querySelector("[aria-label='Send back from Check to Read the notes, up to 2 times']"));

@@ -211,6 +211,13 @@ def test_the_refresh_interval_is_a_preference(client) -> None:
     assert client.patch("/api/prefs", json={"calendarRefreshMinutes": 1}).status_code == 400
 
 
+def test_only_weekdays_is_a_preference(client) -> None:
+    assert client.get("/api/prefs").json()["calendarWeekdays"] is False
+    assert client.patch("/api/prefs", json={"calendarWeekdays": True}).json()["calendarWeekdays"] is True
+    assert client.get("/api/prefs").json()["calendarWeekdays"] is True
+    assert client.patch("/api/prefs", json={"calendarWeekdays": "yes"}).status_code == 400
+
+
 def test_a_local_calendar_has_nothing_to_refresh(cal) -> None:
     answer = cal["client"].post(f"/api/calendar/calendars/{cal['id']}/refresh")
     assert answer.status_code == 400

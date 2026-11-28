@@ -29,7 +29,7 @@ export const TOOLS = [
   { id: "add", icon: "plus", name: "Add a step", key: "a", hint: "" },
   { id: "then", icon: "arrow", name: "Then", key: "l", hint: "Drag from one step to the step that comes next" },
   { id: "when", icon: "branch", name: "Only when", key: "i", hint: "Drag from a step to the step that runs only in one case" },
-  { id: "back", icon: "undo", name: "Send back", key: "b", hint: "Drag from the step that checks to the step that redoes the work" },
+  { id: "back", icon: "sendback", name: "Send back", key: "b", hint: "Drag from the step that checks to the step that redoes the work" },
   { id: "pick", icon: "pick", name: "Pick one", key: "p", hint: "Drag from the step that chooses to each step it may pick" },
   { id: "each", icon: "repeat", name: "For each task", key: "t", hint: "Drag a box round the steps that run once for each task" },
 ];

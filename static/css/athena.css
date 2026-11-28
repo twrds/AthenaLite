@@ -185,6 +185,18 @@ select.input { padding-right: 28px; }
 .more { margin-top: 8px; font-size: 12.5px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
 .more:hover { color: var(--ink); }
 
+/* A list of names kept to one line, with a button that shows them all (ui.js foldLine). */
+.fold { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.fold-line { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fold.open { display: block; }
+.fold-all { overflow-wrap: anywhere; }
+.fold-btn { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--ink-3); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.fold-btn:hover { color: var(--ink); text-decoration-color: var(--ink-3); }
+.fold-btn:active { opacity: 0.7; }
+.fold-btn[hidden] { display: none; }
+.fold.open > .fold-btn { display: block; margin-top: 4px; }
+.fold.open > .fold-btn[hidden] { display: none; }
+
 /* ---------- Settings ---------- */
 .settings { display: grid; grid-template-columns: 220px 1fr; flex: 1; min-height: 0; }
 .settings > * { min-height: 0; overflow: auto; }
@@ -1091,6 +1103,7 @@ button.mail-twisty:active { background: var(--press); }
 .evd .meta { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px 10px; align-items: start; margin: 14px 0; font-size: 13px; color: var(--ink-2); }
 .evd .meta svg.i { margin-top: 2px; color: var(--ink-3); }
 .meta-v { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.people-all { display: flex; flex-direction: column; gap: 4px; }
 .evd-link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .evd-link:hover { text-decoration-color: var(--ink-3); }
 .evd-desc { margin: 0 0 14px; font-size: 13px; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }

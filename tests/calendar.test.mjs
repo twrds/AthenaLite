@@ -37,6 +37,7 @@ const routes = {
 const { document, window } = await startPage({ routes, hash: "#/chat" });
 const cal = await import(pathToFileURL(join(process.cwd(), "static", "js", "views", "calendar.js")).href);
 const { clockTime } = await import(pathToFileURL(join(process.cwd(), "static", "js", "dom.js")).href);
+const store = await import(pathToFileURL(join(process.cwd(), "static", "js", "store.js")).href);
 
 const week = cal.startOfWeek(new Date());
 const at = (dayIndex, hour, minute = 0) => new Date(week.getFullYear(), week.getMonth(), week.getDate() + dayIndex, hour, minute).getTime();
@@ -121,13 +122,26 @@ await test("the hours follow the system clock", () => {
 await test("an open event shows its time, place, people, calendar, links and notes", async () => {
   click(document.querySelector('.wk-body [data-key^="e1:"]'));
   await settle();
-  const panel = document.querySelector(".calside .evd");
+  let panel = document.querySelector(".calside .evd");
   assert.equal(text(panel.querySelector("h2")), "Supplier call");
   assert.equal(text(panel.querySelector(".evd-when")), cal.whenText(events[0]));
   assert.match(text(panel.querySelector(".evd-when")), new RegExp(`${clockTime(at(1, 13))} to ${clockTime(at(1, 14))}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(text(panel), /Room 3 and https:\/\/meet\.example\/supplier/);
+  const people = panel.querySelector(".fold");
+  assert.equal(text(people.querySelector(".fold-line")), "Lena Berg, omar@nordvik.example", "two or more people keep to one line");
+  assert.equal(panel.querySelector(".person"), null);
+  const all = people.querySelector(".fold-btn");
+  assert.equal(all.hidden, false, "shown because the open list says who accepted");
+  assert.equal(text(all), "Show all 2");
+  assert.equal(all.getAttribute("aria-label"), "Show all 2 people");
+  click(all);
+  await settle();
+  panel = document.querySelector(".calside .evd");
   assert.match(text(panel), /Lena Berg accepted/);
   assert.match(text(panel), /omar@nordvik\.example/);
+  assert.equal(panel.querySelectorAll(".people-all .person").length, 2);
+  assert.equal(text(panel.querySelector(".fold-btn")), "Show less");
+  assert.equal(panel.querySelector(".fold-btn").getAttribute("aria-expanded"), "true");
   const link = panel.querySelector(".evd-link");
   assert.equal(link.getAttribute("href"), "https://meet.example/supplier");
   assert.equal(link.getAttribute("rel"), "noopener noreferrer");
@@ -180,6 +194,37 @@ await test("Day, Month, previous, next and Today move the window", async () => {
   assert.ok(offsite && offsite.closest(".mday").dataset.day === cal.addDays(week, 3).toLocaleDateString("sv-SE"));
   click(byText(".seg button", "Week"));
   await settle(40);
+});
+
+await test("only weekdays leaves the weekend out of week and month, and day by day steps over it", async () => {
+  const off = cal.weekendFor(window.navigator.language);
+  const workdays = Array.from({ length: 7 }, (_, i) => cal.addDays(week, i)).filter((d) => !off.has(d.getDay()));
+  store.setPrefs({ calendarWeekdays: true });
+  await settle(40);
+  const heads = [...document.querySelectorAll(".wk-head .wd")];
+  assert.equal(heads.length, workdays.length);
+  assert.deepEqual(heads.map((d) => d.querySelector("b").textContent), workdays.map((d) => String(d.getDate())));
+  assert.match(document.querySelector(".wk-body").style.gridTemplateColumns, new RegExp(`repeat\\(${workdays.length}, `));
+  assert.equal(document.querySelectorAll(".wk-body .day.off").length, 0, "no weekend column");
+  click(byText(".seg button", "Month"));
+  await settle(40);
+  assert.equal(document.querySelectorAll(".month .mday").length, 6 * workdays.length);
+  assert.equal(document.querySelectorAll(".month .mhead").length, workdays.length);
+  assert.match(document.querySelector(".month").style.gridTemplateColumns, new RegExp(`repeat\\(${workdays.length}, `));
+  click(byText(".seg button", "Day"));
+  await settle(40);
+  // From the last workday of this week, Next day lands on the first workday of the next.
+  click(document.querySelector(`.mini-day[data-day="${workdays.at(-1).toLocaleDateString("sv-SE")}"]`));
+  await settle(40);
+  click(document.querySelector('[aria-label="Next day"]'));
+  await settle(40);
+  const next = cal.addDays(workdays[0], 7);
+  assert.equal(text(document.querySelector(".cal-title")), next.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }));
+  store.setPrefs({ calendarWeekdays: false });
+  click(byText(".calhead .btn", "Today"));
+  click(byText(".seg button", "Week"));
+  await settle(40);
+  assert.equal(document.querySelectorAll(".wk-head .wd").length, 7, "all seven days again");
 });
 
 await test("the mini month picks a day", async () => {

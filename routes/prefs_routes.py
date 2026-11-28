@@ -38,6 +38,8 @@ DEFAULTS: dict[str, Any] = {
     "mailSyncLimit": 50,
     # Calendar: how often calendar links and CalDAV calendars are read again.
     "calendarRefreshMinutes": 15,
+    # Calendar: week and month leave out the weekend.
+    "calendarWeekdays": False,
     # Ask GitHub once a day whether there is newer code (src/updates.py).
     "updateCheck": True,
 }
@@ -124,7 +126,7 @@ CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "eg
           "mailAutoFetch": _bool, "mailPollSeconds": _int_between(60, 3600), "mailIdle": _bool,
           "mailSendMode": _choice("undo", "confirm", "immediate"), "mailSendDelay": _int_between(0, 600),
           "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500), "updateCheck": _bool,
-          "calendarRefreshMinutes": _int_between(5, 1440)}
+          "calendarRefreshMinutes": _int_between(5, 1440), "calendarWeekdays": _bool}
 
 
 def public_prefs(db: Session) -> dict[str, Any]:

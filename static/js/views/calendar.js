@@ -16,7 +16,7 @@ import { api } from "../api.js";
 import { clockTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import * as store from "../store.js";
-import { errorLine, seg, switchEl, toast } from "../ui.js";
+import { errorLine, foldLine, seg, switchEl, toast } from "../ui.js";
 
 const DAY = 86_400_000;
 const HOUR_PX = 48;
@@ -200,6 +200,8 @@ export function renderCalendar(route) {
     formError: "",
     confirm: null,
     busy: false,
+    // Events whose people are opened past their one line, by key.
+    openPeople: new Set(),
   };
   const first = weekStartFor(locale());
   const weekend = weekendFor(locale());
@@ -213,7 +215,14 @@ export function renderCalendar(route) {
     const firstOfMonth = new Date(st.anchor.getFullYear(), st.anchor.getMonth(), 1);
     return { start: startOfWeek(firstOfMonth, first), days: 42 };
   };
-  const dayList = () => { const r = range(); return Array.from({ length: r.days }, (_, i) => addDays(r.start, i)); };
+  // Week and month leave out the weekend when "Only show weekdays" is on (Settings, Calendar).
+  const noWeekends = () => store.state.boot?.prefs?.calendarWeekdays === true && weekend.size < 7;
+  const weekdaysOnly = () => st.view !== "day" && noWeekends();
+  const dayList = () => {
+    const r = range();
+    const days = Array.from({ length: r.days }, (_, i) => addDays(r.start, i));
+    return weekdaysOnly() ? days.filter((d) => !weekend.has(d.getDay())) : days;
+  };
 
   const load = async () => {
     const seq = ++loadSeq;
@@ -251,7 +260,12 @@ export function renderCalendar(route) {
 
   const step = (direction) => {
     const a = st.anchor;
-    if (st.view === "day") go(null, addDays(a, direction));
+    if (st.view === "day") {
+      // Day by day steps over the weekend too when it is hidden.
+      let next = addDays(a, direction);
+      while (noWeekends() && weekend.has(next.getDay())) next = addDays(next, direction);
+      go(null, next);
+    }
     else if (st.view === "week") go(null, addDays(a, 7 * direction));
     else go(null, new Date(a.getFullYear(), a.getMonth() + direction, 1));
   };
@@ -273,7 +287,7 @@ export function renderCalendar(route) {
     if (st.view === "week") {
       const days = dayList();
       const s = days[0];
-      const e = days[6];
+      const e = days[days.length - 1];
       if (s.getMonth() === e.getMonth()) return s.toLocaleDateString("en-US", { month: "long", year: "numeric" });
       const left = s.toLocaleDateString("en-US", { month: "short", year: s.getFullYear() === e.getFullYear() ? undefined : "numeric" });
       return `${left} and ${e.toLocaleDateString("en-US", { month: "short", year: "numeric" })}`;
@@ -413,8 +427,9 @@ export function renderCalendar(route) {
     const days = dayList();
     const today = new Date();
     const month = st.anchor.getMonth();
-    return h("div", { class: "month fade" },
-      days.slice(0, 7).map((d) => h("div", { class: "mhead", text: d.toLocaleDateString("en-US", { weekday: "short" }) })),
+    const perWeek = days.length / 6;
+    return h("div", { class: "month fade", style: { gridTemplateColumns: `repeat(${perWeek}, minmax(0, 1fr))` } },
+      days.slice(0, perWeek).map((d) => h("div", { class: "mhead", text: d.toLocaleDateString("en-US", { weekday: "short" }) })),
       days.map((d) => {
         const items = st.events.filter((e) => onDay(e, d));
         const shown = items.slice(0, 3);
@@ -496,6 +511,23 @@ export function renderCalendar(route) {
     }
   };
 
+  const personRow = (p) => h("div", { class: "person", title: p.address },
+    h("span", { text: p.name || p.address }),
+    p.response && p.response !== "none" ? h("span", { class: "faint small", text: ` ${p.response}` }) : null);
+
+  // One person shows as is; more keep to one line of names until opened,
+  // and the open list adds who said yes or no.
+  const peopleList = (entry, people) => {
+    if (people.length === 1) return personRow(people[0]);
+    return foldLine({
+      names: people.map((p) => p.name || p.address),
+      open: st.openPeople.has(entry.key), label: "people",
+      more: people.some((p) => p.response && p.response !== "none"),
+      full: h("div", { class: "people-all" }, people.map(personRow)),
+      onToggle: (next) => { if (next) st.openPeople.add(entry.key); else st.openPeople.delete(entry.key); render(); },
+    });
+  };
+
   const details = (entry) => {
     const links = linksIn(`${entry.url} ${entry.location} ${entry.description}`);
     const people = entry.attendees ?? [];
@@ -506,9 +538,7 @@ export function renderCalendar(route) {
       h("div", { class: "faint evd-when", text: whenText(entry) }),
       h("div", { class: "meta" },
         entry.location ? meta("pin", h("span", { text: entry.location })) : null,
-        people.length ? meta("people", people.map((p) => h("div", { class: "person", title: p.address },
-          h("span", { text: p.name || p.address }),
-          p.response && p.response !== "none" ? h("span", { class: "faint small", text: ` ${p.response}` }) : null))) : null,
+        people.length ? meta("people", peopleList(entry, people)) : null,
         entry.organizer && !entry.mine ? meta("mail", h("span", { text: `From ${entry.organizer.name || entry.organizer.address}` })) : null,
         meta("calendar", h("span", { text: entry.calendar })),
         entry.repeatText ? meta("repeat", h("span", { text: entry.repeatText })) : null,
@@ -812,6 +842,12 @@ export function renderCalendar(route) {
     }
   };
   document.addEventListener("keydown", onKey);
+  let weekdaysWas = noWeekends();
+  const offPrefs = store.on("prefs", () => {
+    if (noWeekends() === weekdaysWas) return;
+    weekdaysWas = noWeekends();
+    render();
+  });
 
   render();
   load();
@@ -820,6 +856,6 @@ export function renderCalendar(route) {
   return {
     el,
     update: (r) => openFromRoute(r),
-    dispose: () => { offLive(); clearTimeout(liveTimer); document.removeEventListener("keydown", onKey); },
+    dispose: () => { offLive(); offPrefs(); clearTimeout(liveTimer); document.removeEventListener("keydown", onKey); },
   };
 }
