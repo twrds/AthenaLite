@@ -121,6 +121,9 @@ def _app_dir(vault: Path, app_id: Any) -> Path:
     name = _check_id(app_id)
     root = apps_root(vault)
     folder = root / name
+    if not folder.exists() and root.is_dir():
+        # App names match without regard to case on every system, as on macOS and Windows disks.
+        folder = root / next((n for n in os.listdir(root) if n.lower() == name.lower()), name)
     try:
         real = folder.resolve()
     except (OSError, RuntimeError) as exc:

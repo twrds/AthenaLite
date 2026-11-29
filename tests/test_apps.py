@@ -694,3 +694,11 @@ def test_a_page_cut_off_in_the_tool_call_says_the_answer_ran_out_of_room(vault) 
     result = asyncio.run(chattools.run("app_page_write", {"_raw": '{"app": "Team tasks", "page": "<main class=\\"app\\"><script>var rows = ['}, tool_ctx(vault)))
     assert not result.ok and "ran out of room" in result.content and "Nothing was changed" in result.content
     assert result.step == "Could not use app_page_write: it was cut off"
+
+
+def test_an_app_is_found_whatever_the_case_of_its_name(vault) -> None:
+    make(vault, "Sales", "dashboard")
+    assert apps.get_app(vault, "sales")["id"] == "Sales"
+    assert apps.get_app(vault, "SALES")["id"] == "Sales"
+    with pytest.raises(NotFound):
+        apps.get_app(vault, "Sale")

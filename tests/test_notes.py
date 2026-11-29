@@ -27,7 +27,8 @@ def root(tmp_path: Path) -> Path:
 def write(root: Path, rel: str, text: str, *, age: float = 0) -> Path:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    # As written: \n stays \n on Windows too, the way a note from Obsidian is.
+    path.write_bytes(text.encode("utf-8"))
     if age:
         stamp = time.time() - age
         os.utime(path, (stamp, stamp))
@@ -343,7 +344,7 @@ def test_chat_can_search_read_write_append_and_edit_notes(root) -> None:
     ctx = tool_ctx(root)
     wrote = run("note_write", {"title": "Linden Street site visit", "folder": "Site visits", "body": "## Snags\n\n- [ ] Unit 14 switch\n"}, ctx)
     assert wrote.ok and wrote.content == "Created the note Linden Street site visit in Vault/Notes/Site visits/Linden Street site visit.md."
-    assert wrote.files[0]["action"] == "created" and wrote.files[0]["display"] == "Vault/Notes/Site visits/Linden Street site visit.md"
+    assert wrote.files[0]["action"] == "created" and wrote.files[0]["display"].replace("\\", "/") == "Vault/Notes/Site visits/Linden Street site visit.md"
     assert wrote.step == "Wrote the note Linden Street site visit"
     found = run("notes_search", {"query": "unit 14"}, ctx)
     assert "Linden Street site visit (folder: Site visits; path: Notes/Site visits/Linden Street site visit.md)" in found.content
