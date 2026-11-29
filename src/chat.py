@@ -13,6 +13,7 @@ routes/chat_routes.py for how they are streamed):
     confirmed  {id, allow}
     notice     {text}                       a short line, for example "This model cannot use tools"
     memory     {used} | {saved}             memory lines sent with the message, or saved by it
+    app        {app: {app, name, changes, key}}   an app this answer made or changed
     error      {message, kind}
     done       {messageId, title}
 
@@ -89,7 +90,7 @@ def _loads(text: str | None, default: Any) -> Any:
 def session_summary(s: ChatSession) -> dict[str, Any]:
     return {"id": s.id, "title": s.title, "createdAt": s.created_at, "updatedAt": s.updated_at,
             "model": _loads(s.model_json, None), "folders": _loads(s.folders_json, []), "running": is_running(s.id),
-            "memory": not s.memory_off}
+            "memory": not s.memory_off, "app": s.app_id or None}
 
 
 def get_session(db: Session, session_id: str) -> ChatSession:
@@ -99,15 +100,18 @@ def get_session(db: Session, session_id: str) -> ChatSession:
     return session
 
 
-def create_session(db: Session, title: str | None = None) -> ChatSession:
-    session = ChatSession(id=dbm.new_id(), title=(title or "New chat")[:200])
+def create_session(db: Session, title: str | None = None, *, app_id: str | None = None) -> ChatSession:
+    session = ChatSession(id=dbm.new_id(), title=(title or "New chat")[:200], app_id=(app_id or None) and str(app_id)[:80])
     db.add(session)
     db.commit()
     return session
 
 
-def list_sessions(db: Session, limit: int = 60) -> list[dict[str, Any]]:
-    rows = db.scalars(select(ChatSession).where(chatindex.shown()).order_by(ChatSession.updated_at.desc()).limit(limit))
+def list_sessions(db: Session, limit: int = 60, *, app_id: str | None = None) -> list[dict[str, Any]]:
+    query = select(ChatSession).where(chatindex.shown())
+    if app_id:
+        query = query.where(func.lower(ChatSession.app_id) == app_id.lower())
+    rows = db.scalars(query.order_by(ChatSession.updated_at.desc()).limit(limit))
     return [session_summary(s) for s in rows]
 
 
@@ -133,7 +137,7 @@ def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
             continue
         if not out or out[-1]["role"] != "assistant":
             out.append({"id": row.id, "role": "assistant", "text": "", "steps": [], "files": [], "sources": [],
-                        "notices": [], "error": None, "at": row.created_at, "memory": {"used": [], "saved": []}})
+                        "notices": [], "error": None, "at": row.created_at, "memory": {"used": [], "saved": []}, "apps": []})
         turn = out[-1]
         if row.content:
             turn["text"] = f"{turn['text']}\n\n{row.content}".strip() if turn["text"] else row.content
@@ -141,6 +145,13 @@ def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
         turn["files"] += meta.get("files", [])
         turn["sources"] += [s for s in meta.get("sources", []) if s not in turn["sources"]]
         turn["notices"] += meta.get("notices", [])
+        for item in meta.get("apps") or []:
+            # One line per app and answer, with every kind of change it made.
+            same = next((a for a in turn["apps"] if a["app"] == item["app"] and a.get("key") == item.get("key")), None)
+            if same is None:
+                turn["apps"].append(dict(item))
+            else:
+                same["changes"] = sorted({*same.get("changes", []), *item.get("changes", [])})
         mem = meta.get("memory") or {}
         turn["memory"]["used"] += mem.get("used", [])
         turn["memory"]["saved"] += [{**s, "messageId": row.id} for s in mem.get("saved", [])]
@@ -361,8 +372,12 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
     target = args.get("path") or args.get("query") or args.get("url") or ""
     if name.startswith("calendar_") and name != "calendar_search":
         target = ""
-    if name in ("app_read", "app_write"):
+    if name in ("app_read", "app_write", "app_page_read", "app_page_write", "app_page_edit", "app_data_write"):
         target = args.get("app") or ""
+    if name == "app_create":
+        target = args.get("name") or ""
+    if name in ("note_read", "note_write"):
+        target = args.get("note") or args.get("title") or ""
     if name in ("skill_browse", "skill_install"):
         from src import skills
 
@@ -377,6 +392,9 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
              "mail_draft": "Writing a draft", "mail_send": "Sending an email", "calendar_agenda": "Reading the calendar",
              "calendar_search": "Searching the calendar for", "calendar_add": "Adding an event", "calendar_edit": "Changing an event",
              "app_list": "Looking at the apps", "app_read": "Reading", "app_write": "Saving in",
+             "app_guide": "Reading how apps are built", "app_create": "Making the app", "app_page_read": "Reading the page of",
+             "app_page_write": "Writing the page of", "app_page_edit": "Changing the page of", "app_data_write": "Saving data for",
+             "notes_search": "Searching notes for", "note_read": "Reading the note", "note_write": "Writing the note",
              "look_at": "Looking at",
              "memory_search": "Looking in memory", "memory_save": "Saving to memory", "memory_forget": "Taking a line out of memory"}
     verb = verbs.get(name, name)
@@ -425,6 +443,7 @@ async def run_turn(
         ctx.vision = _vision_key(target) not in (get_pref(db, "noVision", []) or [])
         if shape is not None:
             shape(ctx)
+        ctx.app_id = session.app_id or ""
         if retry:
             user = _last_user(db, session_id)
             saved = _loads(user.meta_json, {})
@@ -435,6 +454,8 @@ async def run_turn(
             # Mentions are read now: a chip for the page, and the text the model gets.
             resolved = chatrefs.resolve(db, references or [], session_id=session_id)
             user = _save(db, session_id, "user", text, meta={"attachments": attachments or [], "references": resolved})
+        # Every app page change this answer makes shares one version.
+        ctx.turn, ctx.turn_note = user.id, text
         first_title = ""
         if session.title in ("", "New chat"):
             first = (attachments or [{}])[0].get("name") or (resolved or [{}])[0].get("label")
@@ -447,6 +468,13 @@ async def run_turn(
                                "references": chatrefs.shown(resolved), "at": user.created_at}}
 
         system = system_prompt(ctx) + (f"\n\n{system_extra.strip()}" if system_extra.strip() else "")
+        if ctx.app_id and ctx.vault is not None:
+            from src import appchat
+
+            block = appchat.context(ctx.vault, ctx.app_id)
+            if block:
+                system += "\n\n" + block
+                ctx.app_guide_read = True
         history = _history(db, session_id)
         # What the person attached or mentioned came from outside: a memory line may not copy it.
         ctx.outside += _outside_of(attachments or [], resolved, ctx)
@@ -820,6 +848,12 @@ async def _run_step(name: str, args: dict[str, Any], ctx: chattools.ToolContext,
         mem = meta.setdefault("memory", {})
         mem["saved"] = [*(mem.get("saved") or []), *outcome.memory]
         yield {"type": "memory", "saved": outcome.memory}
+    if outcome.app:
+        changed = [a for a in meta.get("apps") or [] if not (a["app"] == outcome.app["app"] and a.get("key") == outcome.app.get("key"))]
+        prior = next((a for a in meta.get("apps") or [] if a["app"] == outcome.app["app"] and a.get("key") == outcome.app.get("key")), None)
+        item = {**outcome.app, "changes": sorted({*(prior or {}).get("changes", []), outcome.app["change"]})}
+        meta["apps"] = [*changed, item]
+        yield {"type": "app", "app": item}
     if outcome.sources:
         fresh = [s for s in outcome.sources if s not in meta["sources"]]
         meta["sources"] += fresh

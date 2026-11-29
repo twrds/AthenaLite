@@ -1,4 +1,9 @@
-"""Apps: the gallery, templates, the framed page, records, versions and the model jobs."""
+"""Apps: the gallery, templates, the framed page, records, data files, versions and page errors.
+
+Apps are made and changed by chat (src/apptools.py): the chat docked beside an
+app, or any chat. "Describe your own" makes an empty app here, and the page
+opens it with its chat and sends the description as the first message.
+"""
 
 from __future__ import annotations
 
@@ -11,14 +16,13 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db, get_pref
 from core.exceptions import BadRequest
-from src import appmake, apppage, apps
+from src import appchat, apppage, apps
 
 router = APIRouter(prefix="/apps", tags=["apps"])
 
 TEMPLATES = [
     {"kind": "dashboard", "label": "Dashboard", "line": "Tiles and charts over your rows or a Vault file"},
     {"kind": "tasks", "label": "Tasks", "line": "A to-do list with due dates"},
-    {"kind": "notes", "label": "Notes", "line": "Quick notes, saved as markdown"},
     {"kind": "tracker", "label": "Tracker", "line": "Rows with your own fields and a chart"},
     {"kind": "docs", "label": "Docs", "line": "Documents with markdown pages"},
 ]
@@ -40,8 +44,21 @@ def _touch(rel: str) -> None:
     vaultservice.touch(rel)
 
 
-def _with_job(app: dict[str, Any]) -> dict[str, Any]:
-    return {**app, "job": appmake.job_of(app["id"])}
+def _retie(old: str, new: str) -> None:
+    """A renamed app keeps its chats."""
+    from sqlalchemy import update as sql_update
+
+    from core import database as dbm
+    from core.database import ChatSession
+
+    dbm.engine()
+    db = dbm.SessionLocal()
+    try:
+        db.execute(sql_update(ChatSession).where(ChatSession.app_id == old).values(app_id=new[:80]))
+        db.commit()
+    finally:
+        db.close()
+    appchat.rename(old, new)
 
 
 @router.get("")
@@ -50,12 +67,14 @@ def list_apps(db: Session = Depends(get_db)) -> dict[str, Any]:
     if not raw or not Path(raw).is_dir():
         return {"apps": [], "templates": TEMPLATES, "vault": False}
     vault = _vault(db)
-    return {"apps": [{**a, "working": appmake.running(a["id"])} for a in apps.list_apps(vault)], "templates": TEMPLATES, "vault": True}
+    return {"apps": apps.list_apps(vault), "templates": TEMPLATES, "vault": True}
 
 
 @router.post("")
 def create(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """A new app from a template, or (kind "custom" with `describe`) one the model writes."""
+    """A new app from a template, or (kind "custom" with `describe`) an empty
+    one, which its chat writes: the page sends the description as the chat's
+    first message."""
     vault = _vault(db)
     kind = str(payload.get("kind") or "")
     name = str(payload.get("name") or "").strip() or next((t["label"] for t in TEMPLATES if t["kind"] == kind), "")
@@ -64,14 +83,9 @@ def create(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -
         if not describe:
             raise BadRequest("Say what the app should do.")
         app = apps.create_app(vault, name or "New app", "custom", apppage.empty_page("Writing this app..."), description=describe[:apps.MAX_DESCRIPTION])
-        try:
-            job = appmake.start(db, app["id"], describe, kind="make", model=payload.get("model"))
-        except Exception:
-            # Without a model the empty app would only be in the way.
-            apps.delete_app(vault, app["id"])
-            raise
+        _touch(f"{app['folder']}/{apps.PAGE}")
         _publish(app["id"], "created")
-        return {"app": {**app, "job": job}}
+        return {"app": app}
     if kind not in {t["kind"] for t in TEMPLATES}:
         raise BadRequest("Pick a template.")
     source = str(payload.get("source") or "").strip() if kind == "dashboard" else ""
@@ -83,26 +97,24 @@ def create(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -
 
 @router.get("/{app_id}")
 def get_app(app_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    return {"app": _with_job(apps.get_app(_vault(db), app_id))}
+    app = apps.get_app(_vault(db), app_id)
+    return {"app": {**app, "dataFiles": apps.data_files(_vault(db), app["id"]), "errors": appchat.errors(app["id"])}}
 
 
 @router.patch("/{app_id}")
 def update(app_id: str, payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
-    if "name" in payload and appmake.running(app_id):
-        raise BadRequest("Wait until the change is done to rename the app.")
     app = apps.update_app(_vault(db), app_id, {k: payload[k] for k in ("name", "description", "source") if k in payload})
     _publish(app["id"], "app")
     if app["id"] != app_id:
+        _retie(app_id, app["id"])
         _publish(app_id, "renamed")
     return {"app": app}
 
 
 @router.delete("/{app_id}")
 def delete(app_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    if appmake.running(app_id):
-        appmake.stop(app_id)
     result = apps.delete_app(_vault(db), app_id)
-    appmake.forget(app_id)
+    appchat.set_errors(app_id, [])
     _publish(app_id, "deleted")
     return {"ok": True, **result}
 
@@ -167,44 +179,31 @@ def versions(app_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.post("/{app_id}/undo")
 def undo(app_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    if appmake.running(app_id):
-        raise BadRequest("Wait until the change is done, or stop it.")
     app = apps.undo(_vault(db), app_id)
-    appmake.forget(app_id)
     _touch(f"{app['folder']}/{apps.PAGE}")
     _publish(app["id"], "page")
-    return {"app": _with_job(app)}
+    return {"app": app}
+
+
+@router.post("/{app_id}/undo-change")
+def undo_change(app_id: str, payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Take back what one chat answer changed on the page (its key is the answer's)."""
+    app = apps.undo_change(_vault(db), app_id, str(payload.get("key") or ""))
+    _touch(f"{app['folder']}/{apps.PAGE}")
+    _publish(app["id"], "page")
+    return {"app": app}
 
 
 @router.post("/{app_id}/versions/{version_id}/restore")
 def restore(app_id: str, version_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
-    if appmake.running(app_id):
-        raise BadRequest("Wait until the change is done, or stop it.")
     app = apps.restore(_vault(db), app_id, version_id)
-    appmake.forget(app_id)
     _touch(f"{app['folder']}/{apps.PAGE}")
     _publish(app["id"], "page")
-    return {"app": _with_job(app)}
+    return {"app": app}
 
 
-@router.post("/{app_id}/change")
-def change(app_id: str, payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Ask the model to change the page. The answer arrives on the live stream."""
-    job = appmake.start(db, app_id, str(payload.get("request") or ""), kind="change", model=payload.get("model"))
-    return {"job": job}
-
-
-@router.get("/{app_id}/job")
-def job(app_id: str) -> dict[str, Any]:
-    return {"job": appmake.job_of(app_id)}
-
-
-@router.post("/{app_id}/job/stop")
-def stop_job(app_id: str) -> dict[str, Any]:
-    return {"job": appmake.stop(app_id)}
-
-
-@router.delete("/{app_id}/job")
-def dismiss_job(app_id: str) -> dict[str, Any]:
-    appmake.forget(app_id)
-    return {"job": None}
+@router.post("/{app_id}/errors")
+def page_errors(app_id: str, payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What the open page reported since it loaded, for the app's chat. Kept in memory only."""
+    app = apps.get_app(_vault(db), app_id)
+    return {"errors": appchat.set_errors(app["id"], payload.get("errors"))}

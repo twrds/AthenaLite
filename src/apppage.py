@@ -208,7 +208,9 @@ def clean_page(html: str) -> tuple[str, list[str]]:
 
     text = _SCRIPT_TAG.sub(script, text)
     if re.search(r"<script\b", text, re.I):
-        raise BadRequest("The page's script was cut off. Try again, or ask for a smaller change.")
+        raise BadRequest(f"The page stops partway through its script ({len(text):,} characters): the model ran out of room "
+                         "before it finished writing. The page was not changed. Change it in smaller edits, and keep data "
+                         "in data files instead of in the page.")
     text = _STYLE_TAG.sub(style, text)
 
     # Whole tags that load, embed or send: gone.

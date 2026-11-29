@@ -270,6 +270,22 @@ def test_decide_rules(vault) -> None:
     assert chattools.decide("list_files", {}, ctx).action == "allow"
 
 
+def test_a_path_shown_as_vault_slash_means_the_vault_itself(vault) -> None:
+    (vault / "Apps" / "Sales").mkdir(parents=True)
+    page = vault / "Apps" / "Sales" / "app.html"
+    page.write_text("<main>old</main>", encoding="utf-8")
+    ctx = chattools.ToolContext(vault=vault)
+    assert chattools.resolve(ctx, "Vault/Apps/Sales/app.html") == page.resolve()
+    assert chattools.resolve(ctx, "Vault") == vault.resolve()
+    result = asyncio.run(chattools.run("edit_file", {"path": "Vault/Apps/Sales/app.html", "find": "old", "replace": "new"}, ctx))
+    assert result.ok, result.content
+    assert page.read_text(encoding="utf-8") == "<main>new</main>"
+    assert not (vault / "Vault").exists()
+    # A Vault that really has a folder named Vault keeps it.
+    (vault / "Vault").mkdir()
+    assert chattools.resolve(ctx, "Vault/notes.md") == (vault / "Vault" / "notes.md").resolve()
+
+
 def test_run_python_saves_its_files_into_the_vault(db, vault) -> None:
     session = chat.create_session(db)
     code = "import csv\nwith open('out.csv','w',newline='') as f: csv.writer(f).writerows([['a'],[1]])\nprint('made it')"
@@ -537,3 +553,13 @@ def test_files_keep_their_own_line_endings_when_edited_on_any_system(db, vault) 
     assert (vault / "Notes" / "windows.md").read_bytes() == b"# List\r\nmilk\r\nbread\r\neggs\r\n", "a Windows file stays Windows"
     assert (vault / "Notes" / "plain.md").read_bytes() == b"# List\nmilk\nbread\neggs\n", "and \\n stays \\n, on Windows too"
     assert (vault / "Notes" / "new.md").read_bytes() == b"# New\nline\n"
+
+
+def test_python_that_opens_an_input_by_its_vault_path_is_told_the_name(db, vault) -> None:
+    (vault / "Data").mkdir()
+    (vault / "Data" / "sales.csv").write_text("a\n1\n", encoding="utf-8")
+    ctx = chattools.ToolContext(vault=vault)
+    result = asyncio.run(chattools.run("run_python", {"code": "open('Data/sales.csv').read()", "input_files": ["Data/sales.csv"]}, ctx))
+    assert not result.ok and "in the working folder by name: sales.csv" in result.content
+    fixed = asyncio.run(chattools.run("run_python", {"code": "print(open('sales.csv').read().split()[1])", "input_files": ["Data/sales.csv"]}, ctx))
+    assert fixed.ok and "1" in fixed.content

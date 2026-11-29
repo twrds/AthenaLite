@@ -99,6 +99,14 @@ class ToolContext:
     outside: list[str] = field(default_factory=list)
     #: The model can see pictures, so look_at is offered (False once it refused one).
     vision: bool = True
+    #: This answer: its key (every app page change it makes shares one version)
+    #: and the person's message, for the version's note.
+    turn: str = ""
+    turn_note: str = ""
+    #: The app this chat is about (ChatSession.app_id), "" for none.
+    app_id: str = ""
+    #: The app guide is in the instructions, or was read in this chat.
+    app_guide_read: bool = False
 
     @property
     def roots(self) -> list[Path]:
@@ -132,6 +140,8 @@ class Outcome:
     memory: list[dict[str, Any]] = field(default_factory=list)
     #: Pictures for the model to look at: [{mime, data (base64), label}]. Never saved.
     images: list[dict[str, Any]] = field(default_factory=list)
+    #: An app this call made or changed: {app, name, change, key}, for the line under the answer.
+    app: dict[str, Any] | None = None
 
 
 class ToolError(AthenaError):
@@ -154,6 +164,10 @@ def resolve(ctx: ToolContext, raw: Any) -> Path:
     if not path.is_absolute():
         if ctx.vault is None:
             raise ToolError("There is no Vault yet. Choose one in Settings, General.")
+        # Tools show paths as "Vault/...", and a model copies them: that is the
+        # Vault itself, unless the Vault really has a folder named Vault.
+        if path.parts and path.parts[0] == "Vault" and not (ctx.vault / "Vault").exists():
+            path = Path(*path.parts[1:]) if len(path.parts) > 1 else Path(".")
         path = ctx.vault / path
     path = path.resolve()
     data = _data_dir()
@@ -312,6 +326,10 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
         return calendar_decision(name, args, ctx)
     if effect == "app":
         return apps_decision(name, args, ctx)
+    if effect == "note":
+        from src import notetools
+
+        return notetools.decision(name, args, ctx)
     try:
         paths = paths_of(name, args, ctx)
     except ToolError as exc:
@@ -679,7 +697,8 @@ async def move_to_trash(args: dict[str, Any], ctx: ToolContext) -> Outcome:
 
 @tool("run_python", "Run Python 3 code in a contained folder, for calculations, data work and making files. "
       "No web access. openpyxl, python-docx, python-pptx and pypdf are available. "
-      "Files listed in input_files are copied into the working folder by name; files the code saves are kept in save_to. "
+      "Files listed in input_files are copied into the working folder by name: open them by their file name, like "
+      "open(\"sales.csv\"), not by their Vault path. Files the code saves are kept in save_to. "
       "A skill's scripts are copied in the same way with skill_files; run one with runpy.run_path(\"name.py\").",
       _schema({"code": {"type": "string"},
                "input_files": {"type": "array", "items": {"type": "string"}, "description": "Vault paths the code needs."},
@@ -725,6 +744,10 @@ async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
         parts.append("Output:\n" + result["stdout"])
     if result["stderr"]:
         parts.append("Errors:\n" + result["stderr"])
+        names = [p.name for p in inputs]
+        if names and "FileNotFoundError" in result["stderr"]:
+            # The usual slip: the code opened an input by its Vault path.
+            parts.append("The input files are in the working folder by name: " + ", ".join(names) + ". Open them by that name.")
     if files:
         parts.append("Saved: " + ", ".join(f["display"] for f in files))
     ok = result["exit"] == 0
@@ -1316,6 +1339,10 @@ async def calendar_edit(args: dict[str, Any], ctx: ToolContext) -> Outcome:
 def apps_decision(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
     if name in ("app_list", "app_read"):
         return Decision("allow")
+    if name not in ("app_write",):
+        from src import apptools
+
+        return apptools.decision(name, args, ctx)
     app = str(args.get("app") or "").strip()
     if ctx.vault is not None and ctx.read_only and not ctx.may_change((ctx.vault / "Apps" / app).resolve()):
         return Decision("deny", detail="This agent may read the Vault but not change it.")
@@ -1344,7 +1371,8 @@ def _record_line(record: dict[str, Any], limit: int = 1500) -> str:
     return text if len(text) <= limit else text[:limit] + "...(cut)"
 
 
-@tool("app_list", "List the person's apps (Dashboard, Tasks, Notes, Tracker, Docs and their own) with the collections of records each keeps.",
+@tool("app_list", "List the apps that exist (made from a template or built in a chat), with the collections of records each keeps "
+      "and its data files. To make a new one, use app_create.",
       _schema({}, []), "app")
 async def app_list(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     import asyncio
@@ -1356,12 +1384,14 @@ async def app_list(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     def work() -> str:
         found = apps.list_apps(vault)
         if not found:
-            return "There are no apps yet. They are made in Apps."
+            return "There are no apps yet. Make one with app_create."
         lines = []
         for app in found:
             records = apps.all_records(vault, app["id"])
-            shelves = ", ".join(f"{k} ({len(v)})" for k, v in records.items()) or "no records yet"
-            lines.append(f"- {app['id']} ({app['kindLabel']}): {shelves}. Folder: Vault/{app['folder']}")
+            shelves = ", ".join(f"{k} ({len(v)})" for k, v in records.items()) or "no records"
+            data = ", ".join(d["name"] for d in apps.data_files(vault, app["id"]))
+            lines.append(f"- {app['id']} ({app['kindLabel']}): {shelves}" + (f"; data files: {data}" if data else "")
+                         + f". Folder: Vault/{app['folder']}")
         return "\n".join(lines)
 
     text = await asyncio.to_thread(work)
@@ -1537,6 +1567,11 @@ async def run(name: str, args: dict[str, Any], ctx: ToolContext) -> Outcome:
     if spec is None:
         return Outcome(f"There is no tool called {name}.", f"Unknown tool {name}", ok=False)
     if "_raw" in args:
+        if name in ("app_page_write", "app_create", "app_page_edit", "app_data_write"):
+            # Most often a page or rows so long that the answer ran out of room partway through them.
+            return Outcome("The arguments were cut off before they ended: the answer ran out of room. Nothing was changed. "
+                           "Write a shorter page and add the rest with app_page_edit, and keep data in data files "
+                           "(app_data_write, a few thousand rows at most).", f"Could not use {name}: it was cut off", ok=False)
         return Outcome("The arguments were not valid JSON. Send them as a JSON object.", f"Could not use {name}", ok=False)
     try:
         return await spec["run"](args, ctx)
@@ -1554,3 +1589,7 @@ def summarize_args(args: dict[str, Any]) -> str:
     """A short line of the arguments, for the guard card."""
     text = json.dumps({k: v for k, v in args.items() if k != "code"}, ensure_ascii=False)
     return text if len(text) < 200 else text[:200] + "..."
+
+
+# The tools that make and change apps, and the note tools, register themselves on import.
+from src import apptools, notetools  # noqa: E402,F401

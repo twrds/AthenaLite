@@ -296,10 +296,18 @@ await test("the editor has Identity and Abilities, and Save sends the whole agen
   assert.equal(text(document.querySelector(".bar h1")), "Report writer");
   assert.equal(text(save), "Save");
   assert.equal(save.disabled, false);
-  const model = document.querySelector("select[aria-label='Model']");
-  assert.deepEqual([...model.options].map((o) => o.textContent), ["The default model (qwen3:14b)", "llama3:8b"]);
-  model.value = "0";
-  model.dispatchEvent(new window.Event("change"));
+  const model = document.querySelector(".ag-model .model-btn");
+  assert.equal(text(model), "The default model (qwen3:14b)");
+  click(model);
+  await settle();
+  const first = [...document.querySelectorAll(".ag-model .mm-row")];
+  assert.equal(text(first[0].querySelector(".name")), "The default model (qwen3:14b)", "the default model comes first");
+  assert.equal(first[0].getAttribute("aria-selected"), "true");
+  click(document.querySelector(".ag-model .mm-provider"));
+  await settle();
+  click(byText(".ag-model [role='option']", "llama3:8b"));
+  await settle();
+  assert.equal(text(model), "llama3:8b");
 
   click(tabs[1]);
   const rows = Object.fromEntries([...document.querySelectorAll(".srow[data-ability]")].map((r) => [r.dataset.ability, r]));

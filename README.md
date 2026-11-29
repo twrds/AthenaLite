@@ -30,10 +30,12 @@ is listed in Settings, Privacy.
   Windows. Make a meeting note in one click.
 - **Agents.** Agents and workflows that run on a schedule or when you ask. You see what each one is
   doing and can stop it at any time.
-- **Apps.** Small apps of your own: start from Dashboard, Tasks, Notes, Tracker or Docs, or
-  describe one and a model writes it. Say "Change this app" to change it, and Undo to go back. Each
-  app is a folder in `Vault/Apps` with its records as markdown and JSON files, and it runs with no
-  network access at all.
+- **Notes.** Notes as markdown files in `Vault/Notes`, with folders, pinning, search and a rich
+  text editor. Obsidian sees the same files, and chat can write and find notes for you.
+- **Apps.** Small apps of your own: start from Dashboard, Tasks, Tracker or Docs, or ask any chat
+  to build one ("a dashboard of my sales file"). Each app has its chat beside it, which changes it
+  for you; every change can be undone. An app is a folder in `Vault/Apps` with its records and data
+  files, and it runs with no network access at all.
 - **Vault.** Your Obsidian folder. Athena maps it with [Graphify](https://github.com/Graphify-Labs/graphify)
   so the AI can find related files. Open any note in Obsidian with one click.
 - **Connections.** Paste an MCP link, an MCP command or an API address in Settings, Connections.

@@ -14,6 +14,7 @@ import { renderApps } from "./views/apps.js";
 import { renderCalendar } from "./views/calendar.js";
 import { loadSessions, renderChat } from "./views/chat.js";
 import { renderMail } from "./views/mail.js";
+import { renderNotes } from "./views/notes.js";
 import { renderPlaceholder } from "./views/placeholder.js";
 import { renderSettings } from "./views/settings.js";
 import { renderVault } from "./views/vault.js";
@@ -54,6 +55,7 @@ function showView() {
       : route.name === "vault" ? renderVault(route)
         : route.name === "mail" ? renderMail(route)
           : route.name === "calendar" ? renderCalendar(route)
+            : route.name === "notes" ? renderNotes(route)
             : route.name === "agents" ? renderAgents(route)
               : route.name === "apps" ? renderApps(route) : renderPlaceholder(route);
   mount(main, view.el);

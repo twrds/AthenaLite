@@ -1,6 +1,7 @@
-/** Apps: the gallery and the list beside it, the new-app flow (templates and Describe your own), the frame and its
- *  messages (sandbox, data in, save, list and delete out, checks on every message), page errors, Change this app with
- *  its progress, Stop and Undo, versions, and live updates from other windows. */
+/** Apps: the gallery, the new-app flow (templates, and Describe your own, which opens the app with its chat), the frame
+ *  and its messages (sandbox, data and data files in, save, list and delete out, checks on every message), the chat
+ *  docked beside the app (its latest chat, New chat, Open in Chat, Close), page errors and Fix with the chat, changes
+ *  the chat made, versions, and live updates from other windows. */
 
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
@@ -13,42 +14,52 @@ const NOW = Date.now();
 const TEMPLATES = [
   { kind: "dashboard", label: "Dashboard", line: "Tiles and charts over your rows or a Vault file" },
   { kind: "tasks", label: "Tasks", line: "A to-do list with due dates" },
-  { kind: "notes", label: "Notes", line: "Quick notes, saved as markdown" },
   { kind: "tracker", label: "Tracker", line: "Rows with your own fields and a chart" },
   { kind: "docs", label: "Docs", line: "Documents with markdown pages" },
 ];
 const summary = (id, kind, kindLabel, extra = {}) => ({ id, name: id, kind, kindLabel, description: "", createdAt: NOW, updatedAt: NOW - 60_000, source: "",
-  folder: `Apps/${id}`, display: `Vault/Apps/${id}`, working: false, ...extra });
+  folder: `Apps/${id}`, display: `Vault/Apps/${id}`, ...extra });
 let appList = [summary("Team tasks", "tasks", "Tasks"), summary("Reading list", "custom", "Made with AI", { updatedAt: NOW - 3 * 86_400_000 })];
 let versions = [];
+let appChats = [{ id: "c-app", title: "Weekly view", createdAt: NOW, updatedAt: NOW, model: null, folders: [], running: false, memory: true, app: "Team tasks" }];
+const dataFiles = { weekly: { name: "weekly", path: "Apps/Team tasks/_data/weekly.json", columns: ["week", "done"], rows: [{ week: "W48", done: 4 }], total: 1 } };
 const records = { tasks: [{ id: "Call Sam", data: { title: "Call Sam", done: false }, body: "", updatedAt: NOW }] };
 
 const routes = {
   "GET /api/state": () => baseState(),
   "GET /api/egress/summary": () => baseState().egress,
-  "GET /api/chat/sessions": () => ({ sessions: [] }),
+  "GET /api/chat/sessions": (_, url) => ({ sessions: url.searchParams.get("app") === "Team tasks" ? appChats : [] }),
+  "GET /api/chat/sessions/c-app": () => ({ session: appChats[0], messages: [
+    { id: "u1", role: "user", text: "Add a weekly chart", at: NOW },
+    { id: "a1", role: "assistant", text: "Added a weekly chart.", steps: [{ id: "s1", label: "Changed the page of Team tasks: 2 edits", status: "done", tool: "app_page_edit" }],
+      files: [], sources: [], notices: [], error: null, at: NOW, memory: { used: [], saved: [] },
+      apps: [{ app: "Team tasks", name: "Team tasks", change: "page", key: "u1", changes: ["page"] }] }] }),
+  "POST /api/chat/sessions": (body) => ({ session: { id: "c-new", title: "New chat", createdAt: NOW, updatedAt: NOW, model: body.model ?? null, folders: [], running: false,
+    memory: true, app: body.app ?? null } }),
+  "POST /api/chat/sessions/c-new/messages": () => ({ sse: [{ type: "start", sessionId: "c-new", messageId: "u9", title: "Books with a rating",
+    userMessage: { id: "u9", role: "user", text: "Books with a rating", attachments: [], references: [], at: NOW } }, { type: "text", text: "On it." }, { type: "done", messageId: "a9" }] }),
+  "POST /api/apps/Team%20tasks/errors": (body) => ({ errors: body.errors }),
+  "POST /api/apps/Reading%20list/errors": (body) => ({ errors: body.errors }),
+  "POST /api/apps/Team%20tasks/undo-change": () => ({ app: { ...appList.find((a) => a.id === "Team tasks"), html: "", versions: [] } }),
   "GET /api/chat/models": () => ({ groups: [{ label: "LM Studio", models: [{ model: "qwen3-14b", display: "qwen3-14b", provider: "lmstudio", baseUrl: "http://127.0.0.1:1234/v1", kind: "local" }] }] }),
   "GET /api/apps": () => ({ apps: appList, templates: TEMPLATES, vault: true }),
   "POST /api/apps": (body) => {
     if (body.kind === "custom" && !body.describe) throw { status: 400, kind: "bad-request", message: "Say what the app should do." };
-    const app = summary(body.name || "Tasks", body.kind, body.kind === "custom" ? "Made with AI" : "Tasks");
+    const app = summary(body.name || "Tasks", body.kind, body.kind === "custom" ? "Made with AI" : "Tasks", { description: body.describe ?? "" });
     appList = [app, ...appList];
     return { app };
   },
-  "GET /api/apps/Team%20tasks": () => ({ app: { ...appList.find((a) => a.id === "Team tasks"), html: "<main class='app'></main>", versions, job: null } }),
-  "GET /api/apps/Tasks": () => ({ app: { ...summary("Tasks", "tasks", "Tasks"), html: "", versions: [], job: null } }),
-  "GET /api/apps/Team%20tasks/data": () => ({ app: { id: "Team tasks", name: "Team tasks", kind: "tasks" }, records, source: null }),
+  "GET /api/apps/Team%20tasks": () => ({ app: { ...appList.find((a) => a.id === "Team tasks"), html: "<main class='app'></main>", versions,
+    dataFiles: [{ name: "weekly", file: "weekly.json", path: "Apps/Team tasks/_data/weekly.json", bytes: 40 }], errors: [] } }),
+  "GET /api/apps/Tasks": () => ({ app: { ...summary("Tasks", "tasks", "Tasks"), html: "", versions: [], dataFiles: [], errors: [] } }),
+  "GET /api/apps/Reading%20list": () => ({ app: { ...appList.find((a) => a.id === "Reading list"), html: "", versions: [], dataFiles: [], errors: [] } }),
+  "GET /api/apps/Team%20tasks/data": () => ({ app: { id: "Team tasks", name: "Team tasks", kind: "tasks" }, records, data: dataFiles, source: null }),
   "GET /api/apps/Team%20tasks/records/tasks": () => ({ records: records.tasks }),
   "POST /api/apps/Team%20tasks/records/tasks": (body) => ({ record: { id: body.record.id || "Buy flour", ...body.record, updatedAt: NOW, path: "Apps/Team tasks/tasks/Buy flour.md" } }),
   "POST /api/apps/Team%20tasks/records/tasks/Call%20Sam/rename": (body) => ({ record: { id: body.to || "Call Sam today", data: { title: "Call Sam today" }, updatedAt: NOW } }),
   "DELETE /api/apps/Team%20tasks/records/tasks/Call%20Sam": () => ({ id: "Call Sam", trashed: [".trash/Call Sam.md"], paths: [] }),
-  "POST /api/apps/Team%20tasks/change": (body) => ({ job: { id: "j1", app: "Team tasks", kind: "change", request: body.request, status: "working", phase: "waiting", chars: 0,
-    startedAt: Date.now(), endedAt: null, error: "", notes: [], model: "qwen3-14b" } }),
-  "POST /api/apps/Team%20tasks/job/stop": () => ({ job: { id: "j1", app: "Team tasks", kind: "change", request: "x", status: "stopped", phase: "writing", chars: 10,
-    startedAt: NOW, endedAt: NOW, error: "", notes: [], model: "qwen3-14b" } }),
-  "DELETE /api/apps/Team%20tasks/job": () => ({ job: null }),
-  "POST /api/apps/Team%20tasks/undo": () => { versions = []; return { app: { ...appList.find((a) => a.id === "Team tasks"), html: "", versions: [], job: null } }; },
-  "POST /api/apps/Team%20tasks/versions/v1/restore": () => ({ app: { ...appList.find((a) => a.id === "Team tasks"), html: "", versions: [], job: null } }),
+  "POST /api/apps/Team%20tasks/undo": () => { versions = []; return { app: { ...appList.find((a) => a.id === "Team tasks"), html: "", versions: [] } }; },
+  "POST /api/apps/Team%20tasks/versions/v1/restore": () => ({ app: { ...appList.find((a) => a.id === "Team tasks"), html: "", versions: [] } }),
   "PATCH /api/apps/Team%20tasks": (body) => ({ app: { ...summary("Team tasks", "tasks", "Tasks"), ...body } }),
   "DELETE /api/apps/Team%20tasks": () => ({ ok: true }),
 };
@@ -76,12 +87,12 @@ await test("#/apps: the home is a card for each app, with name, kind and last ch
   assert.equal(document.querySelector(".applist"), null, "no list of apps beside the cards");
 });
 
-await test("New app: the five templates and Describe your own, then a name, then the app opens", async () => {
+await test("New app: the four templates and Describe your own (Notes has its own area), then a name, then the app opens", async () => {
   await goTo("#/apps/new");
   assert.equal(document.querySelector(".apps-head a.icon-btn").getAttribute("href"), "#/apps", "New app has a back arrow to the home");
   assert.equal(document.querySelector(".view.apps-view > .bar").hidden, false);
   const choices = [...document.querySelectorAll(".app-template")];
-  assert.deepEqual(choices.map((c) => text(c.querySelector(".app-card-name"))), ["Dashboard", "Tasks", "Notes", "Tracker", "Docs", "Describe your own"]);
+  assert.deepEqual(choices.map((c) => text(c.querySelector(".app-card-name"))), ["Dashboard", "Tasks", "Tracker", "Docs", "Describe your own"]);
   assert.equal(document.querySelector(".app-new-form"), null, "no form before a template is picked");
   click(choices[1]);
   await settle();
@@ -100,28 +111,37 @@ await test("New app: a dashboard asks for an optional Vault file", async () => {
   assert.equal(document.querySelector(".app-new-form textarea"), null);
 });
 
-await test("Describe your own: what it should do and a model, and a clear error without words", async () => {
+await test("Describe your own: what it should do and a model, then the app opens with its chat and the description sent", async () => {
   await goTo("#/apps/new?custom");
   const form = document.querySelector(".app-new-form");
   assert.ok(form.querySelector("textarea[aria-label='What should it do?']"));
-  const select = form.querySelector("select[aria-label='Model']");
-  assert.ok(select, "a model choice");
-  await settle(40);
-  assert.deepEqual([...form.querySelectorAll("select[aria-label='Model'] option")].map(text), ["Default model", "qwen3-14b"]);
+  const pill = form.querySelector(".app-new-model .model-pill");
+  assert.match(text(pill), /^Default model/);
   click(byText(".app-new-form button", "Make it"));
   await settle(40);
   assert.equal(text(form.querySelector(".error")), "Say what the app should do.");
+  click(pill);
+  await settle(40);
+  const provider = byText(".app-new-model .mm-provider", "LM Studio");
+  assert.ok(provider, "the model menu lists providers");
+  click(provider);
+  await settle();
+  click(byText(".app-new-model .mm-row", "qwen3-14b"));
+  await settle();
+  assert.equal(text(pill), "qwen3-14b");
   form.querySelector("input[aria-label='Name']").value = "Reading list";
   form.querySelector("textarea").value = "Books with a rating";
-  const picked = form.querySelector("select[aria-label='Model']");
-  picked.value = "0";
-  picked.dispatchEvent(new window.Event("change"));
   click(byText(".app-new-form button", "Make it"));
-  await settle(40);
+  await settle(80);
   const body = lastCall("POST", "/api/apps").body;
-  assert.equal(body.kind, "custom");
-  assert.equal(body.describe, "Books with a rating");
-  assert.equal(body.model.model, "qwen3-14b");
+  assert.deepEqual(body, { kind: "custom", name: "Reading list", describe: "Books with a rating" });
+  assert.equal(window.location.hash, "#/apps/Reading%20list");
+  await settle(80);
+  const made = lastCall("POST", "/api/chat/sessions").body;
+  assert.equal(made.app, "Reading list", "the chat belongs to the new app");
+  assert.equal(made.model.model, "qwen3-14b", "on the model picked");
+  assert.equal(lastCall("POST", "/api/chat/sessions/c-new/messages").body.text, "Books with a rating", "the description is the first message");
+  assert.ok(document.querySelector(".app-body.with-chat .app-chat .chat.docked"));
 });
 
 let frame;
@@ -145,7 +165,7 @@ await test("An app opens full size in a sandboxed frame: scripts only, nothing e
   assert.equal(back.getAttribute("href"), "#/apps");
   assert.equal(back.getAttribute("aria-label"), "Back to Apps");
   assert.equal(byText(".app-top button", "Undo").disabled, true, "nothing to undo yet");
-  assert.ok(document.querySelector("form.askbar input[aria-label='Change this app']"));
+  assert.equal(document.querySelector("form.askbar"), null, "no one-line bar: the chat is beside the app");
   frame.contentWindow.postMessage = (message) => posted.push(message);
 });
 
@@ -155,6 +175,7 @@ await test("When the page is ready it gets the theme and its records", async () 
   assert.deepEqual(posted[0], { type: "athena:theme", theme: "light" });
   const data = posted.find((m) => m.type === "athena:data");
   assert.deepEqual(data.records, records);
+  assert.deepEqual(data.data, dataFiles, "data files go in too");
   assert.equal(data.app.name, "Team tasks");
 });
 
@@ -206,16 +227,6 @@ await test("checkMessage: the shapes a page may send", () => {
   assert.equal(A.checkMessage({ type: "athena:save", id: "a", collection: "tasks", record: { id: "Plan 2", data: { a: 1 }, body: "x" } }).ok, true);
 });
 
-await test("A page that reports an error shows it, with a way to ask for a fix", async () => {
-  fromFrame({ type: "athena:error", message: "page script: rows is not defined" });
-  await settle();
-  assert.equal(text(document.querySelector(".app-errors-text")), "The page reported: page script: rows is not defined");
-  click(byText(".app-errors button", "Ask to fix it"));
-  assert.equal(document.querySelector(".app-ask-input").value, "Fix this error: page script: rows is not defined");
-  document.querySelector(".app-errors button[aria-label='Hide']").click();
-  assert.equal(document.querySelector(".app-errors"), null);
-});
-
 await test("The theme follows Athena Lite into the frame", async () => {
   posted.length = 0;
   document.documentElement.dataset.theme = "dark";
@@ -240,66 +251,74 @@ await test("Records changed elsewhere are pushed in; this window's own saves are
   assert.equal(count(), before + 1);
 });
 
-await test("Change this app: the request goes to the model, progress shows, Stop works", async () => {
-  const input = document.querySelector(".app-ask-input");
-  input.value = "add a chart of tasks per week";
-  document.querySelector("form.askbar").dispatchEvent(new window.Event("submit", { cancelable: true }));
+await test("The app's latest chat is docked beside it, with what it knows and what it changed", async () => {
+  const panel = document.querySelector(".app-body.with-chat > .app-chat");
+  assert.ok(panel, "the chat is open beside the app");
+  assert.equal(calls.filter((c) => c.path === "/api/chat/sessions" && c.query === "?app=Team+tasks" || c.query === "?app=Team%20tasks").length > 0, true);
+  assert.equal(text(panel.querySelector(".app-chat-title")), "Weekly view");
+  assert.deepEqual([...panel.querySelectorAll(".app-chat-ctx .chip")].map(text), ["This app", "1 data file"]);
+  assert.equal(text(panel.querySelector(".msg-user .bubble")), "Add a weekly chart");
+  assert.equal(panel.querySelector(".bar"), null, "no top bar in the panel");
+  const line = panel.querySelector(".ai .change-line");
+  assert.equal(text(line.querySelector("span:not(.sp)")), "Changed the page of Team tasks");
+  assert.equal(line.querySelector("a.linkbtn"), null, "no Open app beside the app itself");
+  click(byText(".app-chat .change-line button", "Undo this change"));
   await settle(40);
-  const asked = lastCall("POST", "/api/apps/Team%20tasks/change").body;
-  assert.equal(asked.request, "add a chart of tasks per week");
-  assert.equal(asked.model.model, "qwen3-14b", "the model picked for the last app is remembered");
-  assert.equal(input.value, "");
-  assert.equal(input.disabled, true);
-  assert.match(text(document.querySelector(".app-status-line")), /^Waiting for qwen3-14b, 0:0\d$/);
-  live("apps", { app: "Team tasks", job: { id: "j1", app: "Team tasks", kind: "change", request: "add a chart", status: "working", phase: "thinking", chars: 0, thought: 5400,
-    startedAt: Date.now() - 5_000, endedAt: null, error: "", notes: [], model: "qwen3-14b" } });
-  await settle();
-  assert.match(text(document.querySelector(".app-status-line")), /^qwen3-14b is thinking \(5,400 characters\), 0:0\d$/);
-  live("apps", { app: "Team tasks", job: { id: "j1", app: "Team tasks", kind: "change", request: "add a chart", status: "working", phase: "writing", chars: 1200,
-    startedAt: Date.now() - 65_000, endedAt: null, error: "", notes: [], model: "qwen3-14b" } });
-  await settle();
-  assert.match(text(document.querySelector(".app-status-line")), /^Writing the page, 1,200 characters, 1:0\d$/);
-  click(byText(".app-status button", "Stop"));
-  await settle(40);
-  assert.ok(lastCall("POST", "/api/apps/Team%20tasks/job/stop"));
-  assert.equal(text(document.querySelector(".app-status-line")), "Stopped. The page is as it was.");
-  assert.equal(input.disabled, false);
-  click(document.querySelector(".app-status button[aria-label='Close']"));
-  await settle(40);
-  assert.equal(document.querySelector(".app-status").childElementCount, 0);
+  assert.deepEqual(lastCall("POST", "/api/apps/Team%20tasks/undo-change").body, { key: "u1" });
+  assert.equal(text(panel.querySelector(".change-line span:not(.sp)")), "Changed the page of Team tasks. Undone.");
+  assert.equal(byText(".app-top button", "Chat").getAttribute("aria-pressed"), "true");
 });
 
-await test("A finished change reloads the page and offers Undo, which puts the old page back", async () => {
-  const src = frame.getAttribute("src");
-  versions = [{ id: "v1", at: NOW, note: "Before: add a chart" }];
-  live("apps", { app: "Team tasks", job: { id: "j2", app: "Team tasks", kind: "change", request: "add a chart", status: "working", phase: "writing", chars: 90,
-    startedAt: NOW, endedAt: null, error: "", notes: [], model: "qwen3-14b" } });
-  await settle();
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  live("apps", { app: "Team tasks", job: { id: "j2", app: "Team tasks", kind: "change", request: "add a chart", status: "done", phase: "done", chars: 90,
-    startedAt: NOW, endedAt: NOW + 61_000, error: "", notes: ["Took out a network call."], model: "qwen3-14b" } });
+await test("A page error shows as a chip, and Fix with the chat sends it to the chat", async () => {
+  fromFrame({ type: "athena:error", message: "page script: rows is not defined" });
+  await settle(40);
+  assert.deepEqual(lastCall("POST", "/api/apps/Team%20tasks/errors").body.errors.map((e) => e.message), ["page script: rows is not defined"],
+    "the chat is told what the page reported");
+  const chip = document.querySelector(".app-chat-ctx .chip.warn");
+  assert.equal(text(chip.querySelector("span")), "1 page error");
+  const sent = calls.length;
+  routes["POST /api/chat/sessions/c-app/messages"] = () => ({ sse: [{ type: "text", text: "Fixed." }, { type: "done", messageId: "a2" }] });
+  click(byText(".app-chat-ctx button", "Fix with the chat"));
   await settle(60);
-  assert.notEqual(frame.getAttribute("src"), src, "the frame loaded the new page");
-  assert.equal(text(document.querySelector(".app-status-line")), "Changed in 1:01.");
-  assert.equal(text(document.querySelector(".app-status .faint")), "Took out a network call.");
-  const undoTop = byText(".app-top button", "Undo");
-  assert.equal(undoTop.disabled, false);
-  assert.equal(undoTop.getAttribute("title"), "Before: add a chart");
-  click(byText(".app-status button", "Undo"));
-  await settle(40);
-  assert.ok(lastCall("POST", "/api/apps/Team%20tasks/undo"));
-  assert.equal(byText(".app-top button", "Undo").disabled, true);
+  assert.ok(calls.length > sent);
+  assert.equal(lastCall("POST", "/api/chat/sessions/c-app/messages").body.text, "The page reported this error: page script: rows is not defined\nFind out why and fix it.");
 });
 
-await test("A failed change says why and offers Try again", async () => {
-  live("apps", { app: "Team tasks", job: { id: "j3", app: "Team tasks", kind: "change", request: "make it purple", status: "failed", phase: "writing", chars: 0,
-    startedAt: NOW, endedAt: NOW, error: "The page does not use the app kit, so it was not saved. Try again.", notes: [], model: "qwen3-14b" } });
-  await settle();
-  assert.equal(document.querySelector(".app-status").dataset.status, "failed");
-  assert.equal(text(document.querySelector(".app-status-line")), "The page does not use the app kit, so it was not saved. Try again.");
-  click(byText(".app-status button", "Try again"));
+await test("A change the chat made reloads the page, and a new data file is pushed in", async () => {
+  const src = frame.getAttribute("src");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  live("apps", { app: "Team tasks", change: "page", client: "" });
+  await settle(80);
+  assert.notEqual(frame.getAttribute("src"), src, "the frame loaded the new page");
+  assert.deepEqual(lastCall("POST", "/api/apps/Team%20tasks/errors").body.errors, [], "a new page starts without errors");
+  const pushes = () => calls.filter((c) => c.path === "/api/apps/Team%20tasks/data").length;
+  const before = pushes();
+  live("apps", { app: "Team tasks", change: "data", client: "" });
+  await settle(80);
+  assert.equal(pushes(), before + 1);
+});
+
+await test("New chat, Open in Chat and Close", async () => {
+  click(document.querySelector(".app-chat-head button[aria-label='New chat about this app']"));
+  await settle(60);
+  const panel = document.querySelector(".app-chat");
+  assert.equal(text(panel.querySelector(".app-chat-title")), "New chat");
+  assert.equal(text(panel.querySelector(".app-chat-empty h4")), "Team tasks");
+  assert.ok(byText(".app-chat-idea", "Add a chart from weekly"), "ideas that fit this app");
+  click(document.querySelector(".app-chat-head button[aria-label='Close the chat']"));
   await settle(40);
-  assert.equal(lastCall("POST", "/api/apps/Team%20tasks/change").body.request, "make it purple");
+  assert.equal(document.querySelector(".app-body.with-chat"), null);
+  assert.equal(byText(".app-top button", "Chat").getAttribute("aria-pressed"), "false");
+  assert.equal(window.localStorage.getItem("athena-lite-app-chat-closed"), JSON.stringify(["team tasks"]), "closed is remembered for this app");
+  click(byText(".app-top button", "Chat"));
+  await settle(60);
+  assert.ok(document.querySelector(".app-body.with-chat"));
+  assert.equal(text(document.querySelector(".app-chat-title")), "Weekly view", "it opens on the app's latest chat");
+  click(document.querySelector(".app-chat-head button[aria-label='Open in Chat']"));
+  await settle(60);
+  assert.equal(window.location.hash, "#/chat/c-app");
+  await goTo("#/apps/Team%20tasks");
+  await settle(60);
 });
 
 await test("Versions lists earlier pages and restores one; More has rename and a careful delete", async () => {
@@ -331,7 +350,7 @@ await test("With no apps the gallery offers the templates, and without a Vault i
   live("apps", { app: "x", change: "deleted" });
   await settle(400);
   assert.equal(text(document.querySelector(".apps-head .title")), "Make your first app");
-  assert.equal(document.querySelectorAll(".app-template").length, 6);
+  assert.equal(document.querySelectorAll(".app-template").length, 5);
   routes["GET /api/apps"] = () => ({ apps: [], templates: TEMPLATES, vault: false });
   await goTo("#/chat");
   await goTo("#/apps");

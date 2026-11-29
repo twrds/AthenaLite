@@ -30,8 +30,9 @@ _models_cache: dict[str, Any] = {"at": 0.0, "value": None}
 
 
 @router.get("/sessions")
-def sessions(db: Session = Depends(get_db)) -> dict[str, Any]:
-    return {"sessions": chat.list_sessions(db)}
+def sessions(app: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Recent chats; with `app`, the chats about that app, newest first."""
+    return {"sessions": chat.list_sessions(db, app_id=app or None)}
 
 
 @router.get("/search")
@@ -48,7 +49,20 @@ def mentions(q: str = "", session: str = "", db: Session = Depends(get_db)) -> d
 
 @router.post("/sessions")
 def create(payload: dict[str, Any] = Body(default={}), db: Session = Depends(get_db)) -> dict[str, Any]:
-    return {"session": chat.session_summary(chat.create_session(db, payload.get("title")))}
+    """A new chat. With `app`, it is about that app (the chat beside it), and
+    with `model`, it starts on that model."""
+    app_id = str(payload.get("app") or "").strip() or None
+    if app_id:
+        from core.database import get_pref
+        from src import apps
+
+        app_id = apps.get_app(apps.vault_root(get_pref(db, "vaultPath")), app_id)["id"]
+    session = chat.create_session(db, payload.get("title"), app_id=app_id)
+    model = payload.get("model")
+    if isinstance(model, dict) and model.get("provider") and model.get("model"):
+        session.model_json = json.dumps(model)
+        db.commit()
+    return {"session": chat.session_summary(session)}
 
 
 @router.get("/sessions/{session_id}")

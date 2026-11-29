@@ -4,6 +4,11 @@
  * Route: #/chat (a new chat, made on the first message) or #/chat/<id>.
  * An answer keeps streaming when you switch to another chat or area: running
  * turns live in `active` and the view re-attaches when it comes back.
+ *
+ * `renderChat(route, {docked: true, appId, ...})` is the same chat docked
+ * beside an app (views/apps.js): no top bar, the URL left alone, and a new
+ * chat made on the first message belongs to that app. An answer that made or
+ * changed an app says so under it, with Open app and Undo this change.
  */
 
 import { api, streamSSE } from "../api.js";
@@ -13,6 +18,7 @@ import { renderMarkdown } from "../markdown.js";
 import { mentionPalette } from "../mention.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
+import { modelMenu, modelName } from "../modelmenu.js";
 import { learnCard, skillLinks } from "./skills.js";
 import { memoryLines } from "./memory.js";
 
@@ -128,8 +134,42 @@ function renderUser(message, { skillsHandled = false } = {}) {
     stamp(message.at));
 }
 
+const APP_CHANGES = { created: "Made", page: "Changed the page of", data: "Saved data for" };
+
+/** "Made Books", "Changed the page of Sales": what one answer did to one app. */
+export function appChangeText(item) {
+  const changes = item.changes ?? [item.change];
+  const verb = changes.includes("created") ? APP_CHANGES.created : changes.includes("page") ? APP_CHANGES.page : APP_CHANGES.data;
+  return `${verb} ${item.name || item.app}`;
+}
+
+/** The line under an answer that made or changed an app. `here` is the app the chat is docked beside. */
+export function appLine(item, { here = "" } = {}) {
+  const line = h("div", { class: "change-line" }, icon(item.changes?.includes("created") ? "apps" : "pen", { size: 14 }),
+    h("span", { text: item.undone ? `${appChangeText(item)}. Undone.` : appChangeText(item) }), h("span", { class: "sp" }));
+  if (String(here).toLowerCase() !== String(item.app).toLowerCase()) {
+    line.append(h("a", { class: "linkbtn", href: `#/apps/${encodeURIComponent(item.app)}`, text: "Open app" }));
+  }
+  const undoable = !item.undone && item.key && (item.changes ?? [item.change]).includes("page") && !(item.changes ?? []).includes("created");
+  if (undoable) {
+    line.append(h("button", { class: "linkbtn", type: "button", text: "Undo this change", onclick: async (event) => {
+      event.currentTarget.disabled = true;
+      try {
+        await api.post(`/api/apps/${encodeURIComponent(item.app)}/undo-change`, { key: item.key });
+        item.undone = true;
+        line.replaceWith(appLine(item, { here }));
+        toast(`${item.name || item.app} is back to the page before this answer.`);
+      } catch (error) {
+        event.currentTarget.disabled = false;
+        toast(error.message);
+      }
+    } }));
+  }
+  return line;
+}
+
 /** One answer. Agent runs show theirs with this too, answering the OK card through `onConfirm`. */
-export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null } = {}) {
+export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null, appHere = "" } = {}) {
   const el = h("div", { class: "ai", dataset: message.id ? { id: message.id } : null });
   if (message.steps?.length) el.append(h("div", { class: "steps" }, message.steps.map(stepRow)));
   if (message.reasoning) {
@@ -141,6 +181,7 @@ export function renderAssistant(message, sessionId, { streaming = false, onRetry
   if (message.text) el.append(renderMarkdown(message.text, { streaming }));
   else if (streaming && !message.steps?.length && !message.reasoning && !message.confirm) el.append(h("div", { class: "typing", "aria-label": "Answering" }, h("span"), h("span"), h("span")));
   for (const file of message.files ?? []) el.append(fileCard(file, sessionId));
+  for (const item of message.apps ?? []) el.append(appLine(item, { here: appHere }));
   if (message.sources?.length) el.append(sourceChips(message.sources));
   if (message.confirm) {
     el.append(guardCard(message.confirm, (allow) => (onConfirm ? onConfirm(message, allow) : answerConfirm(sessionId, message, allow))));
@@ -229,6 +270,14 @@ function applyEvent(entry, event) {
     case "notice":
       turn.notices.push(event.text);
       break;
+    case "app": {
+      turn.apps ??= [];
+      const at = turn.apps.findIndex((a) => a.app === event.app.app && a.key === event.app.key);
+      if (at >= 0) turn.apps[at] = event.app;
+      else turn.apps.push(event.app);
+      store.emit("app-changed", event.app);
+      break;
+    }
     case "memory":
       turn.memory ??= { used: [], saved: [] };
       if (event.used) turn.memory.used = event.used;
@@ -293,7 +342,7 @@ function retry(entry, body) {
 
 function modelLabel(model) {
   if (!model) return "Choose a model";
-  return model.display || model.model || model.label || model.provider;
+  return modelName(model) || model.label || model.provider;
 }
 
 function whereItRuns(model) {
@@ -302,11 +351,15 @@ function whereItRuns(model) {
   return `${modelLabel(model)} runs on this computer.`;
 }
 
-export function renderChat(route) {
+export function renderChat(route, { docked = false, appId = "", empty = null, onSession = null, firstMessage = "", model = null } = {}) {
   const boot = store.state.boot ?? {};
   const prefs = boot.prefs ?? {};
+  // Docked beside an app, a model picked before the chat exists stays with this panel.
+  let ownPending = docked ? model : null;
+  const getPending = () => (docked ? ownPending : pendingModel);
+  const setPending = (m) => { if (docked) ownPending = m; else pendingModel = m; };
   const st = {
-    id: route.sub || null,
+    id: (docked ? route?.sessionId : route.sub) || null,
     session: null,
     entry: null,
     web: prefs.chatWeb !== false,
@@ -322,7 +375,8 @@ export function renderChat(route) {
   const thread = h("div", { class: "thread", role: "log", "aria-live": "polite" });
   const column = h("div", { class: "col" });
   thread.append(column);
-  const textarea = h("textarea", { rows: "1", placeholder: "Ask anything. Drop files here.", "aria-label": "Message" });
+  const textarea = h("textarea", { rows: docked ? "2" : "1", placeholder: docked ? "Ask about this app or say what to change" : "Ask anything. Drop files here.",
+    "aria-label": "Message" });
   const chipsRow = h("div", { class: "composer-chips" });
   const fileInput = h("input", { type: "file", multiple: true, hidden: true });
   const webPill = h("button", { class: "pill", type: "button", title: "Let Athena search and read the web" }, icon("globe", { size: 14 }), "Web");
@@ -356,17 +410,29 @@ export function renderChat(route) {
       h("div", { class: "menu-wrap" }, modelPill, h("div", { class: "menu right up model-menu", hidden: true, role: "listbox" })),
       sendBtn));
 
-  const el = h("section", { class: "view chat", "aria-labelledby": "view-title" },
-    h("header", { class: "bar" }, title, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu)),
-    thread,
-    h("div", { class: "composer-wrap" }, composer, hint));
+  // The app this chat is about, on the Chat page: a chip that opens it.
+  const appChip = h("a", { class: "chip app-chip", hidden: true });
+  const el = docked
+    ? h("section", { class: "view chat docked", "aria-label": "Chat about this app" }, thread, h("div", { class: "composer-wrap" }, composer))
+    : h("section", { class: "view chat", "aria-labelledby": "view-title" },
+      h("header", { class: "bar" }, title, appChip, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu)),
+      thread,
+      h("div", { class: "composer-wrap" }, composer, hint));
+  if (docked) {
+    // A narrow panel: the model and Send, with web and the permission mode as set in Chat.
+    for (const node of [atBtn, webPill, modePill]) node.hidden = true;
+  }
 
-  const modelMenu = composer.querySelector(".model-menu");
+  const models = modelMenu(composer.querySelector(".model-menu"), {
+    current: () => currentModel(),
+    onPick: (model) => chooseModel(model),
+    onClose: () => modelPill.setAttribute("aria-expanded", "false"),
+  });
 
   /* -- rendering -- */
 
   function currentModel() {
-    return st.session?.model ?? pendingModel ?? store.state.boot?.model ?? null;
+    return st.session?.model ?? getPending() ?? store.state.boot?.model ?? null;
   }
 
   function renderPills() {
@@ -416,6 +482,10 @@ export function renderChat(route) {
 
   function renderThread() {
     const messages = st.entry?.messages ?? [];
+    if (!messages.length && docked) {
+      mount(column, (empty && !st.loadError ? empty() : null) ?? h("div", { class: "empty-line faint small", text: st.loadError || "Ask about this app, or say what to change." }));
+      return;
+    }
     if (!messages.length) {
       mount(column, h("div", { class: "hello" },
         h("i", { class: "mark", "aria-hidden": "true" }),
@@ -434,6 +504,7 @@ export function renderChat(route) {
         nodes.push(dayDivider(m.at));
       }
       const node = m.role === "user" ? renderUser(m, { skillsHandled: handlesSkills(messages[i + 1]) }) : renderAssistant(m, st.id, {
+        appHere: appId || "",
         streaming: i === last && st.entry.running,
         onRetry: i === last && !st.entry.running && failed(m) ? () => retry(st.entry, { web: st.web, mode: st.mode }) : null,
       });
@@ -508,7 +579,7 @@ export function renderChat(route) {
   async function load() {
     if (!st.id) {
       // "Ask about this" in the Vault opens a new chat with the file attached.
-      if (store.state.pendingAttachments?.length) {
+      if (!docked && store.state.pendingAttachments?.length) {
         st.attachments = store.state.pendingAttachments.map(({ path, name, display, rel }) => ({ path: rel ?? path, name, display }));
         store.state.pendingAttachments = null;
       }
@@ -550,6 +621,14 @@ export function renderChat(route) {
   function renderAll() {
     title.textContent = st.session?.title ?? "New chat";
     more.hidden = !st.session;
+    const app = st.session?.app;
+    appChip.hidden = !app;
+    if (app) {
+      appChip.href = `#/apps/${encodeURIComponent(app)}`;
+      appChip.title = `Open the app ${app}`;
+      mount(appChip, icon("apps", { size: 12 }), h("span", { text: app }));
+    }
+    if (st.session) onSession?.(st.session);
     renderPills();
     renderChips();
     renderThread();
@@ -557,18 +636,19 @@ export function renderChat(route) {
 
   async function ensureSession() {
     if (st.id) return st.id;
-    const { session } = await api.post("/api/chat/sessions", {});
-    if (pendingModel) {
-      const patched = await api.patch(`/api/chat/sessions/${session.id}`, { model: pendingModel });
-      Object.assign(session, patched.session);
-      pendingModel = null;
-    }
+    const body = appId ? { app: appId } : {};
+    if (getPending()) body.model = getPending();
+    const { session } = await api.post("/api/chat/sessions", body);
+    setPending(null);
     st.id = session.id;
     st.session = session;
     const entry = entryFor(session.id, st.entry?.messages ?? []);
     attach(entry);
-    history.replaceState(null, "", `#/chat/${session.id}`);
-    store.state.route = { name: "chat", sub: session.id };
+    if (!docked) {
+      history.replaceState(null, "", `#/chat/${session.id}`);
+      store.state.route = { name: "chat", sub: session.id };
+    }
+    onSession?.(session);
     loadSessions();
     return session.id;
   }
@@ -625,6 +705,7 @@ export function renderChat(route) {
 
   function closeMenus() {
     for (const m of el.querySelectorAll(".menu")) m.hidden = true;
+    if (models?.isOpen()) models.close();
   }
 
   function openMenu(target, items) {
@@ -635,43 +716,27 @@ export function renderChat(route) {
     target.hidden = false;
   }
 
-  async function openModelMenu() {
-    if (!modelMenu.hidden) {
-      closeMenus();
-      return;
-    }
-    openMenu(modelMenu, h("div", { class: "menu-note", text: "Looking for models..." }));
-    let data;
-    try {
-      data = await api.get("/api/chat/models");
-    } catch (error) {
-      mount(modelMenu, h("div", { class: "menu-note", text: error.message }));
-      return;
-    }
-    const cur = currentModel();
-    const pick = async (model) => {
-      closeMenus();
-      if (st.id) {
-        try {
-          st.session = (await api.patch(`/api/chat/sessions/${st.id}`, { model })).session;
-        } catch (error) {
-          toast(error.message);
-        }
-      } else {
-        pendingModel = model;
+  async function chooseModel(model) {
+    if (st.id) {
+      try {
+        st.session = (await api.patch(`/api/chat/sessions/${st.id}`, { model })).session;
+      } catch (error) {
+        toast(error.message);
       }
-      renderPills();
-    };
-    mount(modelMenu,
-      data.groups.length ? data.groups.map((g) => h("div", { class: "menu-group" },
-        h("div", { class: "menu-label", text: g.label }),
-        g.models.map((m) => h("button", {
-          class: "menu-item", type: "button", role: "option",
-          "aria-selected": String(Boolean(cur && cur.model === m.model && (cur.endpointId ?? null) === (m.endpointId ?? null))),
-          text: m.display || m.model, title: m.model, onclick: () => pick(m),
-        }))))
-        : h("div", { class: "menu-note", text: "No models found. Add one in Settings, Models." }),
-      h("a", { class: "menu-item", href: "#/settings/models", text: "Model settings" }));
+    } else {
+      setPending(model);
+    }
+    renderPills();
+  }
+
+  function openModelMenu() {
+    if (models.isOpen()) {
+      models.close();
+      return;
+    }
+    closeMenus();
+    modelPill.setAttribute("aria-expanded", "true");
+    models.open();
   }
 
   /* -- wiring -- */
@@ -770,6 +835,8 @@ export function renderChat(route) {
     ]);
   });
   const onDocClick = (event) => {
+    // A click that redrew a menu (its target is gone now) is not a click outside it.
+    if (!event.target?.isConnected) return;
     if (!event.target.closest?.(".menu-wrap")) closeMenus();
     if (mention.isOpen() && !event.target.closest?.(".mention") && event.target !== atBtn) mention.close({ restore: false });
   };
@@ -809,9 +876,23 @@ export function renderChat(route) {
     }
   });
 
-  load();
+  load().then(() => {
+    // "Describe your own" in Apps: the description is this chat's first message.
+    if (firstMessage && !st.entry?.messages?.length) {
+      textarea.value = firstMessage;
+      submit();
+    }
+  });
   return {
     el,
+    focus: () => textarea.focus(),
+    /** Send this text as the next message (an idea or Fix with the chat, beside an app). */
+    send: (text) => {
+      if (st.entry?.running) return;
+      textarea.value = text;
+      autosize();
+      submit();
+    },
     dispose: () => {
       st.entry?.listeners.delete(onChange);
       document.removeEventListener("click", onDocClick);

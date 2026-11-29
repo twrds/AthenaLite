@@ -108,6 +108,22 @@ is under the GPL or AGPL.
 | Python | PSF-2.0 | the interpreter inside the packaged backend |
 | WebView2 (Windows), WebKit (macOS), WebKitGTK (Linux) | the system's own | the window's web view comes with the system and is not shipped |
 
+## Browser code (installed with the app)
+
+One bundled file, `static/vendor/prosemirror/prosemirror.js`, is the rich text editor of the Notes
+screen. Its licence texts are in `static/vendor/prosemirror/LICENSES.txt`.
+
+| Package | Licence | Notes |
+|---|---|---|
+| prosemirror-model, prosemirror-state, prosemirror-view, prosemirror-transform | MIT | the editor (ProseMirror) |
+| prosemirror-commands, prosemirror-history, prosemirror-keymap, prosemirror-inputrules, prosemirror-schema-list | MIT | editing commands, undo, keys, typed markdown shortcuts, lists |
+| prosemirror-dropcursor, prosemirror-gapcursor, prosemirror-tables, prosemirror-search | MIT | parts of the bundle; Notes uses the tables |
+| prosemirror-markdown | MIT | reading and writing notes as markdown |
+| orderedmap, rope-sequence, w3c-keyname | MIT | used by ProseMirror |
+| markdown-it | MIT | reads markdown for prosemirror-markdown |
+| mdurl, uc.micro, linkify-it, punycode.js | MIT | used by markdown-it |
+| entities | BSD-2-Clause | used by markdown-it |
+
 ## Development only (not shipped)
 
 | Package | Licence |

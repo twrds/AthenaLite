@@ -133,6 +133,9 @@ class ChatSession(Base):
     kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: True when this chat does not use memory ("Don't use memory in this chat").
     memory_off: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    #: The app this chat is about (its folder name in Vault/Apps): the chat
+    #: beside the app, or a chat that made or changed it.
+    app_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
 
 
 class ChatMessage(Base):

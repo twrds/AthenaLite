@@ -418,6 +418,24 @@ Each stage ends with its tests passing on all three platforms.
    verified here: a full update on a published release (it needs the secret and a tag), and the Windows and Linux
    installers taking an update.
 
+13. **Apps built from any chat, the app chat, Notes, and the model menu.** Built (plan and mockups in
+   [`PLAN-stage13.md`](PLAN-stage13.md)). **Apps from chat**: `src/apptools.py` gives every chat `app_guide`,
+   `app_create`, `app_page_read`, `app_page_write`, `app_page_edit` (find-and-replace edits, all or nothing) and
+   `app_data_write` (data files in `Vault/Apps/<app>/_data/`, read by the page with `athena.data(name)`, at most 5,000
+   rows and 2 MB each). A change sends only what changes, and data lives in data files, so a page no longer grows
+   until the model runs out of room; if it still does, the message says so and nothing is saved. Every page change
+   of one answer shares one version (its key is the answer's), so Undo this change takes the whole answer back.
+   The separate app maker (`src/appmake.py`) is gone. **The app chat**: the chat docked beside an app is the normal
+   chat (`renderChat(..., {docked: true})`), with `ChatSession.app_id`; it shows in Recent with the app's name and in
+   Chat with a chip. A chat with no app belongs to the first app it makes or changes. Before each turn the model is
+   told the app's name, data files, collections, page size and the errors the open page reported
+   (`src/appchat.py`). Describe your own makes an empty app and opens it with the description sent. **Notes**:
+   a Notes area for `.md` files in `Vault/Notes`, folders, pinning, search, a ProseMirror editor saved as
+   markdown, and chat tools `notes_search`, `note_read` and `note_write`; the Notes template leaves New app.
+   **Model menu** (`static/js/modelmenu.js`): Recent, then providers with their model counts, then one provider's
+   models with a filter past 12; the same menu in Chat, the app chat, New app and an agent's model. **Fixes**: a
+   path given as `Vault/...` means the Vault itself.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

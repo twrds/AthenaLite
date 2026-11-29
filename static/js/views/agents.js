@@ -18,6 +18,7 @@ import { api, streamSSE } from "../api.js";
 import { clockTime, dayLabel, fullDateTime, h, mount, tildePath } from "../dom.js";
 import { icon } from "../icons.js";
 import * as store from "../store.js";
+import { modelMenu, sameModel } from "../modelmenu.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { homeScreen } from "./agentshome.js";
 import { renderAssistant } from "./chat.js";
@@ -767,29 +768,42 @@ export function renderAgents(route) {
       return input;
     }
 
-    function modelSelect() {
-      const select = h("select", { class: "input", "aria-label": "Model" });
-      const choices = [];
+    /** The agent's model: the same menu as the chat composer, with the default model first. */
+    function modelField(hint) {
       const fallback = store.state.boot?.model;
-      select.append(h("option", { value: "", text: fallback ? `The default model (${modelWords(fallback)})` : "The default model" }));
-      for (const group of st.models?.groups ?? []) {
-        const optgroup = h("optgroup", { label: group.label });
-        for (const m of group.models) {
-          choices.push(m);
-          optgroup.append(h("option", { value: String(choices.length - 1), text: m.display || m.model }));
+      const label = h("span");
+      const pill = h("button", { class: "btn model-btn", type: "button", "aria-label": "Model", "aria-haspopup": "listbox", "aria-expanded": "false" }, label, icon("down", { size: 12 }));
+      const box = h("div", { class: "menu", hidden: true });
+      const groups = st.models?.groups ?? [];
+      const paint = () => {
+        const cur = st.draft.model;
+        const found = !cur || groups.some((g) => (g.models ?? []).some((m) => sameModel(m, cur)));
+        label.textContent = !cur ? (fallback ? `The default model (${modelWords(fallback)})` : "The default model")
+          : `${modelWords(cur)}${found || !st.models ? "" : " (not found right now)"}`;
+      };
+      const menu = modelMenu(box, {
+        groups,
+        current: () => st.draft.model,
+        allowDefault: fallback ? `The default model (${modelWords(fallback)})` : "The default model",
+        onPick: (model) => { st.draft.model = model; paint(); touch(); },
+        onClose: () => pill.setAttribute("aria-expanded", "false"),
+      });
+      pill.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (menu.isOpen()) menu.close();
+        else {
+          pill.setAttribute("aria-expanded", "true");
+          menu.open();
         }
-        select.append(optgroup);
-      }
-      const cur = st.draft.model;
-      let at = cur ? choices.findIndex((m) => m.model === cur.model && (m.endpointId ?? null) === (cur.endpointId ?? null)) : -1;
-      if (cur && at < 0) {
-        choices.push(cur);
-        at = choices.length - 1;
-        select.append(h("option", { value: String(at), text: `${modelWords(cur)} (not found right now)` }));
-      }
-      select.value = cur ? String(at) : "";
-      select.addEventListener("change", () => { st.draft.model = select.value === "" ? null : choices[Number(select.value)]; touch(); });
-      return select;
+      });
+      const wrap = h("div", { class: "menu-wrap ag-model" }, pill, box);
+      const away = (event) => {
+        if (!wrap.isConnected) document.removeEventListener("click", away);
+        else if (menu.isOpen() && event.target?.isConnected && !wrap.contains(event.target)) menu.close();
+      };
+      document.addEventListener("click", away);
+      paint();
+      return h("div", { class: "field" }, h("span", { text: "Model" }), wrap, hint ? h("span", { class: "ag-hint", text: hint }) : null);
     }
 
     function identityTab() {
@@ -799,7 +813,7 @@ export function renderAgents(route) {
           "One or two sentences. It shows in the library."),
         field("Instructions", textInput("instructions", { multiline: true, rows: 12, placeholder: "How it works, what it cares about, what it must never do..." }),
           "Plain markdown, any length."),
-        field("Model", modelSelect(), st.models ? "The same choices as the chat composer." : "Looking for models..."));
+        modelField(st.models ? "The same choices as the chat composer." : "Looking for models..."));
     }
 
     function abilityRow(ability) {
@@ -977,8 +991,8 @@ export function renderAgents(route) {
         st.models = { groups: [] };
       }
       if (st.tab === "identity" && st.draft) {
-        const holder = body.querySelector("select[aria-label='Model']")?.closest(".field");
-        holder?.replaceWith(field("Model", modelSelect(), "The same choices as the chat composer."));
+        const holder = body.querySelector(".ag-model")?.closest(".field");
+        holder?.replaceWith(modelField("The same choices as the chat composer."));
       }
     })();
     paintBar();

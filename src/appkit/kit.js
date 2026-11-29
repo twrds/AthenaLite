@@ -6,8 +6,10 @@
  * keeps anything, as files in Vault/Apps/<app name>/.
  *
  * Data
- *   athena.onData(fn)                 fn({records, source, app}) when data arrives, and again when it changes
+ *   athena.onData(fn)                 fn({records, data, source, app}) when data arrives, and again when it changes
  *   athena.records(collection)        the records of a collection: [{id, data, body, updatedAt}]
+ *   athena.data(name)                 one of the app's data files (_data/<name>.json or .csv): {name, columns, rows, total} or null
+ *   athena.dataNames()                the names of the app's data files
  *   athena.source()                   a dashboard's data file: {name, columns, rows, total} or null
  *   athena.save(collection, {id, data, body})   a promise of the saved record (no id: a new one)
  *   athena.delete(collection, id)     a promise; the record goes to the Vault's trash
@@ -35,6 +37,7 @@
   var SVG = "http://www.w3.org/2000/svg";
   var parentWindow = window.parent;
   var records = {};
+  var dataFiles = {};
   var source = null;
   var hasData = false;
   var dataListeners = [];
@@ -133,7 +136,7 @@
   function copy(value) { return value == null ? value : JSON.parse(JSON.stringify(value)); }
 
   function notifyData() {
-    var payload = { records: copy(records), source: copy(source), app: athena.app };
+    var payload = { records: copy(records), data: copy(dataFiles), source: copy(source), app: athena.app };
     dataListeners.forEach(function (fn) { try { fn(payload); } catch (error) { fail(error, "onData"); } });
   }
 
@@ -150,6 +153,7 @@
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
     if (m.type === "athena:data") {
       records = m.records && typeof m.records === "object" ? m.records : {};
+      dataFiles = m.data && typeof m.data === "object" ? m.data : {};
       source = m.source || null;
       if (m.app) athena.app = m.app;
       hasData = true;
@@ -759,10 +763,15 @@
     },
     onData: function (fn) {
       dataListeners.push(fn);
-      if (hasData) { try { fn({ records: copy(records), source: copy(source), app: athena.app }); } catch (error) { fail(error, "onData"); } }
+      if (hasData) { try { fn({ records: copy(records), data: copy(dataFiles), source: copy(source), app: athena.app }); } catch (error) { fail(error, "onData"); } }
     },
     onTheme: function (fn) { themeListeners.push(fn); },
     records: function (collection) { return copy(records[checkCollection(collection)] || []); },
+    data: function (name) {
+      var key = String(name || "").replace(/\.(json|csv)$/i, "");
+      return Object.prototype.hasOwnProperty.call(dataFiles, key) ? copy(dataFiles[key]) : null;
+    },
+    dataNames: function () { return Object.keys(dataFiles); },
     source: function () { return copy(source); },
     save: function (collection, record) {
       checkCollection(collection);

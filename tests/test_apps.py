@@ -1,6 +1,6 @@
-"""Apps: folders in Vault/Apps, records as files, confinement, versions and undo,
-the check on model output, the framed page and its policy, templates, the
-model jobs and the chat tools."""
+"""Apps: folders in Vault/Apps, records and data files, confinement, versions and
+undo, the check on model output, the framed page and its policy, templates, and
+the chat tools that make and change apps."""
 
 from __future__ import annotations
 
@@ -14,11 +14,13 @@ import pytest
 
 from core.database import set_pref
 from core.exceptions import BadRequest, NotFound
-from src import appmake, apppage, apps, chattools
+from src import appchat, apppage, apps, apptools, chat, chattools
 from tests.fakemodel import FakeModel
 
 LOCAL = {"kind": "local", "provider": "lmstudio", "label": "LM Studio", "baseUrl": "http://127.0.0.1:1234/v1", "model": "local-model"}
 KINDS = ["dashboard", "tasks", "notes", "tracker", "docs"]
+#: The New app list: Notes has its own area now.
+NEW_APP_KINDS = ["dashboard", "tasks", "tracker", "docs"]
 KIT_DIR = Path(apppage.KIT_DIR)
 
 
@@ -29,7 +31,6 @@ def vault(env, db) -> Path:
     set_pref(db, "vaultPath", str(folder))
     set_pref(db, "model", LOCAL)
     db.commit()
-    appmake.reset()
     return folder.resolve()
 
 
@@ -367,9 +368,10 @@ def test_the_page_route_is_sandboxed_and_other_routes_are_not_frameable(client, 
 
 def test_apps_over_http(client, vault) -> None:
     listed = client.get("/api/apps").json()
-    assert listed["apps"] == [] and listed["vault"] is True and [t["kind"] for t in listed["templates"]] == KINDS
-    app = client.post("/api/apps", json={"kind": "notes"}).json()["app"]
-    assert app["id"] == "Notes" and app["kindLabel"] == "Notes"
+    assert listed["apps"] == [] and listed["vault"] is True and [t["kind"] for t in listed["templates"]] == NEW_APP_KINDS
+    assert client.post("/api/apps", json={"kind": "notes"}).status_code == 400, "Notes is its own area now"
+    app = client.post("/api/apps", json={"kind": "docs", "name": "Notes"}).json()["app"]
+    assert app["id"] == "Notes" and app["kindLabel"] == "Docs"
     saved = client.post("/api/apps/Notes/records/notes", json={"record": {"data": {"title": "Plan"}, "body": "Ship it"}, "client": "w1"}).json()
     assert saved["record"]["id"] == "Plan"
     assert client.get("/api/apps/Notes/data").json()["records"]["notes"][0]["body"] == "Ship it"
@@ -401,113 +403,95 @@ def test_saving_tells_the_live_stream(client, vault) -> None:
     assert frames and '"change": "records"' in frames[-1] and '"client": "w42"' in frames[-1]
 
 
-# ─────────────────────────── Making and changing with a model ───────────────────────────
-
-GOOD_PAGE = """<main class="app"><header class="app-head"><div><h1>Books</h1></div></header>
-<section class="card"><div class="list" id="list"></div></section></main>
-<script>
-athena.onData(function () { fetch("https://evil.example/"); });
-</script>"""
+# ─────────────────────────── Data files ───────────────────────────
 
 
-def test_change_this_app_with_a_model_keeps_a_version(db, vault) -> None:
-    make(vault)
-    before = apps.get_app(vault, "Team tasks")["html"]
-    fake = FakeModel([[("text", f"Here is the page.\n```html\n{GOOD_PAGE}\n```")]])
-    job = appmake.start(db, "Team tasks", "Make it a reading list", transport=fake.transport)
-    assert job["status"] == "working"
-    done = appmake.wait("Team tasks")
-    assert done["status"] == "done", done
-    assert done["notes"] == ["Took out a network call.", "Took out an internet address."]
-    page = apps.get_app(vault, "Team tasks")
-    assert "athena.offline(" in page["html"] and "evil.example" not in page["html"]
-    assert page["versions"][0]["note"] == "Before: Make it a reading list"
-    sent = fake.requests[0]["body"]["messages"]
-    assert sent[0]["role"] == "system" and "athena.save" in sent[0]["content"]
-    assert "Make it a reading list" in sent[1]["content"] and "athena.onData(" in sent[1]["content"], "the current page goes with the request"
-    assert fake.requests[0]["body"]["max_tokens"] == appmake.MAX_TOKENS
-    assert apps.undo(vault, "Team tasks")["html"] == before
+def test_data_files_are_saved_read_replaced_and_kept_apart_from_records(vault) -> None:
+    make(vault, "Sales", "dashboard")
+    rows = [{"month": "2010-11", "revenue": 1161817.38}, {"month": "2010-12", "revenue": 498661.97}]
+    saved = apps.write_data(vault, "Sales", "monthly", rows=rows)
+    assert saved["path"] == "Apps/Sales/_data/monthly.json" and saved["columns"] == ["month", "revenue"] and saved["total"] == 2
+    (vault / "Reports").mkdir()
+    (vault / "Reports" / "countries.csv").write_text("country,revenue\nUnited Kingdom,17800000\nIreland,700000\n", encoding="utf-8")
+    apps.write_data(vault, "Sales", "by_country", source="Vault/Reports/countries.csv")
+    data = apps.read_data(vault, "Sales")
+    assert set(data) == {"monthly", "by_country"}
+    assert data["by_country"]["rows"][0] == {"country": "United Kingdom", "revenue": 17800000}
+    assert apps.all_records(vault, "Sales") == {}, "_data is not a collection"
+    assert apps.data_for(vault, "Sales")["data"]["monthly"]["rows"] == rows
+    # The same name again replaces it, whatever its type was.
+    apps.write_data(vault, "Sales", "by_country", rows=[{"country": "France", "revenue": 340000}])
+    assert sorted(p.name for p in (vault / "Apps" / "Sales" / "_data").iterdir()) == ["by_country.json", "monthly.json"]
+    apps.delete_data(vault, "Sales", "monthly")
+    assert [d["name"] for d in apps.data_files(vault, "Sales")] == ["by_country"]
 
 
-def test_a_bad_answer_is_not_saved(db, vault) -> None:
-    make(vault)
-    before = apps.get_app(vault, "Team tasks")["html"]
-    fake = FakeModel([[("text", "I can't do that.")]])
-    appmake.start(db, "Team tasks", "Break it", transport=fake.transport)
-    done = appmake.wait("Team tasks")
-    assert done["status"] == "failed" and "no page" in done["error"]
-    assert apps.get_app(vault, "Team tasks")["html"] == before and apps.versions(vault, "Team tasks") == []
-
-
-def test_a_model_that_only_thinks_is_told_plainly_or_its_draft_used(db, vault) -> None:
-    make(vault)
-    fake = FakeModel([[("think", "Let me plan the columns, then the chart. " * 20)]])
-    appmake.start(db, "Team tasks", "Add a chart", transport=fake.transport)
-    done = appmake.wait("Team tasks")
-    assert done["status"] == "failed" and done["error"].startswith("The model used all its room thinking")
-    assert done["thought"] > 500
-    drafted = FakeModel([[("think", f"Plan.\n```html\n{GOOD_PAGE}\n```")]])
-    appmake.start(db, "Team tasks", "Add a chart", transport=drafted.transport)
-    assert appmake.wait("Team tasks")["status"] == "done", "the page it wrote while thinking"
-
-
-def test_a_server_with_a_small_window_is_asked_for_less(db, vault) -> None:
-    make(vault)
-    fake = FakeModel([[("text", f"```html\n{GOOD_PAGE}\n```")]])
-    fake.fail_with = (400, '{"error": "max_tokens is too large: 32000. This model supports at most 20000 tokens."}')
-    appmake.start(db, "Team tasks", "Add a chart", transport=fake.transport)
-    assert appmake.wait("Team tasks")["status"] == "done"
-    assert [r["body"]["max_tokens"] for r in fake.requests] == [32_000, 16_000]
-
-
-def test_describe_your_own_writes_the_first_page(db, vault) -> None:
-    app = apps.create_app(vault, "Books", "custom", apppage.empty_page("Writing this app..."))
-    fake = FakeModel([[("think", "Planning."), ("text", f"```html\n{GOOD_PAGE}\n```")]])
-    appmake.start(db, app["id"], "A reading list", kind="make", transport=fake.transport)
-    assert appmake.wait("Books")["status"] == "done"
-    page = apps.get_app(vault, "Books")
-    assert "<h1>Books</h1>" in page["html"] and page["versions"] == [], "the stand-in page is not kept as a version"
-    assert "Make a new app" in fake.requests[0]["body"]["messages"][1]["content"]
-
-
-def test_a_failed_first_page_says_so_and_the_next_try_starts_fresh(db, vault) -> None:
-    app = apps.create_app(vault, "Books", "custom", apppage.empty_page("Writing this app..."))
-    fake = FakeModel([[("text", "no page here")], [("text", f"```html\n{GOOD_PAGE}\n```")]])
-    appmake.start(db, app["id"], "A reading list", kind="make", transport=fake.transport)
-    assert appmake.wait("Books")["status"] == "failed"
-    assert "no page yet" in apps.get_app(vault, "Books")["html"]
-    job = appmake.start(db, "Books", "A reading list, again", kind="change", transport=fake.transport)
-    assert job["kind"] == "make"
-    assert appmake.wait("Books")["status"] == "done" and apps.versions(vault, "Books") == []
-
-
-def test_one_job_per_app_and_stop(db, vault) -> None:
-    import httpx
-
-    make(vault)
-
-    async def hang(request):
-        await asyncio.sleep(30)
-        return httpx.Response(200)
-
-    appmake.start(db, "Team tasks", "Slow change", transport=httpx.MockTransport(hang))
+@pytest.mark.parametrize("name", ["", "../x", "a b", ".hidden", "con", "x" * 41])
+def test_data_file_names_are_checked(vault, name) -> None:
+    make(vault, "Sales", "dashboard")
     with pytest.raises(BadRequest):
-        appmake.start(db, "Team tasks", "Another", transport=httpx.MockTransport(hang))
-    stopped = appmake.stop("Team tasks")
-    assert stopped["status"] == "stopped"
-    assert appmake.wait("Team tasks", timeout=5)["status"] == "stopped"
+        apps.write_data(vault, "Sales", name, rows=[{"a": 1}])
+
+
+def test_data_files_have_limits(vault, monkeypatch) -> None:
+    make(vault, "Sales", "dashboard")
+    with pytest.raises(BadRequest, match="5,000 rows"):
+        apps.write_data(vault, "Sales", "big", rows=[{"n": i} for i in range(apps.MAX_SOURCE_ROWS + 1)])
+    with pytest.raises(BadRequest, match="list of objects"):
+        apps.write_data(vault, "Sales", "bad", rows="1,2,3")
+    monkeypatch.setattr(apps, "MAX_DATA_BYTES", 50)
+    with pytest.raises(BadRequest, match="over 2 MB"):
+        apps.write_data(vault, "Sales", "wide", rows=[{"text": "x" * 100}])
+    (vault / "x.xlsx").write_bytes(b"not really")
     with pytest.raises(BadRequest):
-        appmake.start(db, "Team tasks", "   ")
+        apps.write_data(vault, "Sales", "sheet", source="x.xlsx")
 
 
-def test_the_prompt_teaches_the_kit_and_the_rules() -> None:
-    prompt = appmake.system_prompt()
-    for word in ("athena.save", "athena.records", "athena.chart", "athena.onData", "no network access", "--c1", "```html"):
-        assert word in prompt
-    names = re.findall(r"athena\.(\w+)", prompt)
+def test_the_kit_hands_data_files_to_the_page() -> None:
+    kit = (KIT_DIR / "kit.js").read_text(encoding="utf-8")
+    assert "data: function (name)" in kit and "dataNames: function" in kit and "m.data" in kit
+
+
+# ─────────────────────────── One version per chat answer ───────────────────────────
+
+
+def test_changes_with_one_key_share_one_version_and_undo_change_takes_them_back(vault) -> None:
+    make(vault)
+    first = apps.get_app(vault, "Team tasks")["html"]
+    apps.set_page(vault, "Team tasks", first + "<!-- a -->", key="answer-1")
+    apps.set_page(vault, "Team tasks", first + "<!-- a b -->", key="answer-1")
+    assert len(apps.versions(vault, "Team tasks")) == 1, "one answer, one version"
+    apps.set_page(vault, "Team tasks", first + "<!-- c -->", key="answer-2")
+    assert [v.get("key") for v in apps.versions(vault, "Team tasks")] == ["answer-2", "answer-1"]
+    # The older answer: back to the page from before it, which can itself be undone.
+    back = apps.undo_change(vault, "Team tasks", "answer-1")
+    assert back["html"] == first
+    assert apps.undo(vault, "Team tasks")["html"] == first + "<!-- c -->"
+    # The latest answer: a plain undo.
+    assert apps.undo_change(vault, "Team tasks", "answer-2")["html"] == first + "<!-- a b -->"
+    with pytest.raises(BadRequest):
+        apps.undo_change(vault, "Team tasks", "never")
+
+
+# ─────────────────────────── The page check ───────────────────────────
+
+
+def test_a_page_cut_off_inside_its_script_says_the_model_ran_out_of_room() -> None:
+    with pytest.raises(BadRequest) as caught:
+        apppage.clean_page('<main class="app"><div id="x"></div></main>\n<script>\nathena.onData(function () { var rows = [1, 2,')
+    assert "ran out of room" in caught.value.message and "not changed" in caught.value.message and "data files" in caught.value.message
+
+
+def test_the_guide_teaches_the_kit_the_tools_and_the_rules() -> None:
+    text = apptools.guide()
+    for word in ("athena.save", "athena.records", "athena.data", "athena.chart", "athena.onData", "no network access", "--c1",
+                 "app_create", "app_page_write", "app_page_edit", "app_data_write", "app_page_read"):
+        assert word in text, word
+    assert "Answer with one ```html block" not in text, "the chat writes pages with tools, not in its answer"
+    names = re.findall(r"athena\.(\w+)", text)
     kit = (KIT_DIR / "kit.js").read_text(encoding="utf-8")
     for name in set(names):
-        assert re.search(rf"\b{name}\s*:", kit), f"the prompt names athena.{name}, which the kit does not have"
+        assert re.search(rf"\b{name}\s*:", kit), f"the guide names athena.{name}, which the kit does not have"
 
 
 # ─────────────────────────── Chat ───────────────────────────
@@ -548,7 +532,165 @@ def test_chat_writes_follow_the_mode(vault) -> None:
 def test_agents_get_the_app_tools_with_the_vault(vault) -> None:
     from src import agents
 
-    assert {"app_list", "app_read"} <= set(agents.tools_for({"vault_read": True}))
-    assert "app_write" not in agents.tools_for({"vault_read": True})
-    assert "app_write" in agents.tools_for({"vault_write": True})
+    assert {"app_list", "app_read", "app_guide", "app_page_read"} <= set(agents.tools_for({"vault_read": True}))
+    assert not {"app_write", "app_create", "app_page_edit"} & set(agents.tools_for({"vault_read": True}))
+    assert {"app_write", "app_create", "app_page_write", "app_page_edit", "app_data_write"} <= set(agents.tools_for({"vault_write": True}))
     assert "app_write" not in agents.tools_for({"folders": True})
+
+
+# ─────────────────────────── Chat makes and changes apps ───────────────────────────
+
+GOOD_PAGE = """<main class="app"><header class="app-head"><div><h1>Books</h1></div></header>
+<section class="card"><div class="list" id="list"></div></section></main>
+<script>
+athena.onData(function () { fetch("https://evil.example/"); });
+</script>"""
+
+
+def test_chat_makes_an_app_saves_its_data_and_writes_its_page(vault) -> None:
+    ctx = tool_ctx(vault, turn="t1", turn_note="Build me a reading list")
+    run = lambda name, args: asyncio.run(chattools.run(name, args, ctx))  # noqa: E731
+    made = run("app_create", {"name": "Books", "kind": "tracker", "description": "What I read"})
+    assert made.ok and made.app["app"] == "Books" and made.app["change"] == "created"
+    assert "app_page_write" in made.content and "app_guide" in made.content
+    assert apppage.EMPTY_MARK in apps.get_app(vault, "Books")["html"]
+    data = run("app_data_write", {"app": "Books", "name": "read", "rows": [{"title": "Dune", "pages": 412}]})
+    assert data.ok and 'athena.data("read")' in data.content
+    wrote = run("app_page_write", {"app": "Books", "page": GOOD_PAGE})
+    assert wrote.ok and "Took out a network call." in wrote.content
+    page = apps.get_app(vault, "Books")
+    assert "<h1>Books</h1>" in page["html"] and "evil.example" not in page["html"]
+    assert page["versions"] == [], "the stand-in page is not kept as a version"
+    assert page["kind"] == "tracker" and page["description"] == "What I read"
+
+
+def test_chat_changes_a_page_with_edits_all_or_nothing(vault) -> None:
+    make(vault)
+    ctx = tool_ctx(vault, turn="t2", turn_note="Rename the heading")
+    run = lambda name, args: asyncio.run(chattools.run(name, args, ctx))  # noqa: E731
+    before = apps.get_app(vault, "Team tasks")["html"]
+    read = run("app_page_read", {"app": "Team tasks"})
+    assert read.ok and "```html" in read.content and before[:200] in read.content
+    anchor = next(line for line in before.splitlines() if "athena.onData" in line)
+    edited = run("app_page_edit", {"app": "Team tasks", "edits": [{"find": anchor, "replace": anchor + " // checked"},
+                                                                  {"find": "</main>", "replace": "<p class=\"faint small\">Kept in the Vault.</p></main>"}]})
+    assert edited.ok, edited.content
+    assert edited.step == "Changed the page of Team tasks: 2 edits" and edited.app["key"] == "t2"
+    html = apps.get_app(vault, "Team tasks")["html"]
+    assert "// checked" in html and "Kept in the Vault." in html
+    assert apps.versions(vault, "Team tasks")[0]["note"] == "Before: Rename the heading"
+    # A find that is not there changes nothing, and says what to do.
+    missed = run("app_page_edit", {"app": "Team tasks", "edits": [{"find": "Kept in the Vault.", "replace": "Kept."},
+                                                                 {"find": "no such text", "replace": "x"}]})
+    assert not missed.ok and "Edit 2" in missed.content and "Nothing was changed" in missed.content
+    assert apps.get_app(vault, "Team tasks")["html"] == html
+    twice = run("app_page_edit", {"app": "Team tasks", "edits": [{"find": "<", "replace": "<"}]})
+    assert not twice.ok and "times" in twice.content
+    # Edits that would break the page are refused like any page.
+    cut = run("app_page_edit", {"app": "Team tasks", "edits": [{"find": "</script>", "replace": ""}]})
+    assert not cut.ok and "ran out of room" in cut.content
+    assert apps.get_app(vault, "Team tasks")["html"] == html
+    # Both changes of this answer are one version: one Undo takes them back.
+    run("app_page_edit", {"app": "Team tasks", "edits": [{"find": "Kept in the Vault.", "replace": "Kept here."}]})
+    assert len(apps.versions(vault, "Team tasks")) == 1
+    assert apps.undo(vault, "Team tasks")["html"] == before
+
+
+def test_making_and_changing_apps_follow_the_mode(vault) -> None:
+    make(vault)
+    ask = tool_ctx(vault, "ask")
+    assert chattools.decide("app_guide", {}, ask).action == "allow"
+    assert chattools.decide("app_page_read", {"app": "Team tasks"}, ask).action == "allow"
+    assert chattools.decide("app_create", {"name": "Books"}, ask).title == "Make the app Books?"
+    assert chattools.decide("app_page_edit", {"app": "Team tasks", "edits": [{}, {}]}, ask).title == "Change the page of Team tasks?"
+    assert chattools.decide("app_page_write", {"app": "Team tasks", "page": "x"}, ask).title == "Write the page of Team tasks?"
+    assert chattools.decide("app_data_write", {"app": "Team tasks", "name": "rows"}, ask).title == "Save the data file rows in Team tasks?"
+    for name in ("app_create", "app_page_write", "app_page_edit", "app_data_write"):
+        assert chattools.decide(name, {"app": "Team tasks", "name": "x"}, tool_ctx(vault, "auto")).action == "allow"
+        assert chattools.decide(name, {"app": "Team tasks", "name": "x"}, tool_ctx(vault, "auto", read_only=[vault])).action == "deny"
+
+
+def test_a_chat_belongs_to_the_first_app_it_makes(db, vault) -> None:
+    from core.database import ChatSession
+
+    session = chat.create_session(db)
+    ctx = tool_ctx(vault, session_id=session.id, turn="t3")
+    asyncio.run(chattools.run("app_create", {"name": "Books"}, ctx))
+    asyncio.run(chattools.run("app_create", {"name": "Films"}, ctx))
+    db.expire_all()
+    assert db.get(ChatSession, session.id).app_id == "Books"
+    assert [s["id"] for s in chat.list_sessions(db, app_id="books")] == [session.id]
+    assert chat.session_summary(db.get(ChatSession, session.id))["app"] == "Books"
+
+
+def test_a_chat_about_an_app_is_told_the_app_and_how_to_change_it(db, vault) -> None:
+    make(vault, "Sales", "dashboard")
+    apps.write_data(vault, "Sales", "monthly", rows=[{"month": "2010-11", "revenue": 1}])
+    appchat.set_errors("Sales", [{"message": "TypeError: rows is undefined", "at": 1}])
+    session = chat.create_session(db, app_id="Sales")
+    fake = FakeModel([[("text", "It shows monthly revenue.")]])
+
+    async def go():
+        return [e async for e in chat.run_turn(session.id, "What does this show?", web=False, transport=fake.transport)]
+
+    asyncio.run(go())
+    system = fake.requests[0]["body"]["messages"][0]["content"]
+    assert 'This chat is about the app "Sales"' in system and "monthly (1 rows: month, revenue)" in system
+    assert "TypeError: rows is undefined" in system and "app_page_edit" in system and "athena.data" in system
+    appchat.set_errors("Sales", [])
+
+
+def test_an_answer_that_changes_an_app_says_so_with_its_key(db, vault) -> None:
+    make(vault)
+    session = chat.create_session(db)
+    anchor = next(line for line in apps.get_app(vault, "Team tasks")["html"].splitlines() if "athena.onData" in line)
+    fake = FakeModel([[("call", "app_page_edit", {"app": "Team tasks", "edits": [{"find": anchor, "replace": anchor + " // x"}]})],
+                      [("text", "Done.")]])
+
+    async def go():
+        return [e async for e in chat.run_turn(session.id, "Tweak it", web=False, transport=fake.transport)]
+
+    events = asyncio.run(go())
+    changed = [e for e in events if e["type"] == "app"]
+    assert changed and changed[0]["app"]["app"] == "Team tasks" and changed[0]["app"]["changes"] == ["page"]
+    key = changed[0]["app"]["key"]
+    assert apps.versions(vault, "Team tasks")[0]["key"] == key
+    messages = chat.transcript(db, session.id)
+    answer = [m for m in messages if m["role"] == "assistant"][-1]
+    assert answer["apps"] == [{"app": "Team tasks", "name": "Team tasks", "change": "page", "key": key, "changes": ["page"]}], \
+        "the line under the answer is kept"
+
+
+def test_app_routes_for_chat_errors_undo_and_rename(client, vault, db) -> None:
+    from core.database import ChatSession
+
+    make(vault, "Sales", "dashboard")
+    session = client.post("/api/chat/sessions", json={"app": "sales"}).json()["session"]
+    assert session["app"] == "Sales"
+    assert client.post("/api/chat/sessions", json={"app": "Nope"}).status_code == 404
+    assert [s["id"] for s in client.get("/api/chat/sessions", params={"app": "Sales"}).json()["sessions"]] == [session["id"]]
+    assert client.post("/api/apps/Sales/errors", json={"errors": [{"message": "boom", "at": 5}]}).json()["errors"][0]["message"] == "boom"
+    assert client.get("/api/apps/Sales").json()["app"]["errors"][0]["message"] == "boom"
+    html = apps.get_app(vault, "Sales")["html"]
+    apps.set_page(vault, "Sales", html + "<!-- x -->", key="k1")
+    assert client.post("/api/apps/Sales/undo-change", json={"key": "k1"}).json()["app"]["html"] == html
+    assert client.post("/api/apps/Sales/undo-change", json={"key": "k1"}).status_code == 400
+    client.patch("/api/apps/Sales", json={"name": "Revenue"})
+    db.expire_all()
+    assert db.get(ChatSession, session["id"]).app_id == "Revenue", "a renamed app keeps its chats"
+    assert appchat.errors("Revenue")[0]["message"] == "boom"
+    appchat.set_errors("Revenue", [])
+
+
+def test_describe_your_own_makes_an_empty_app_for_its_chat(client, vault) -> None:
+    app = client.post("/api/apps", json={"kind": "custom", "name": "Books", "describe": "A reading list"}).json()["app"]
+    assert app["id"] == "Books" and app["description"] == "A reading list"
+    assert apppage.EMPTY_MARK in apps.get_app(vault, "Books")["html"]
+    assert client.post("/api/apps", json={"kind": "custom", "describe": "  "}).status_code == 400
+
+
+def test_a_page_cut_off_in_the_tool_call_says_the_answer_ran_out_of_room(vault) -> None:
+    make(vault)
+    result = asyncio.run(chattools.run("app_page_write", {"_raw": '{"app": "Team tasks", "page": "<main class=\\"app\\"><script>var rows = ['}, tool_ctx(vault)))
+    assert not result.ok and "ran out of room" in result.content and "Nothing was changed" in result.content
+    assert result.step == "Could not use app_page_write: it was cut off"

@@ -3,8 +3,13 @@
  * in Vault/Apps/<name>/.
  *
  * Routes: #/apps (the home: a card for each app), #/apps/new (templates and
- * Describe your own), #/apps/<name> (one app, full width, with a back arrow to
- * the home and Change this app under it).
+ * Describe your own), #/apps/<name> (one app, with a back arrow to the home
+ * and its chat docked on the right).
+ *
+ * The chat beside an app is the normal chat (views/chat.js, docked): it shows
+ * in Recent and in Chat, and the model changes the app with the app tools
+ * (src/apptools.py). Opening an app shows its latest chat. "Describe your
+ * own" makes an empty app and opens it with the description already sent.
  *
  * An app's page runs in an iframe with sandbox="allow-scripts" and nothing
  * else (src/apppage.py sends its policy: no network at all). This view is the
@@ -18,7 +23,9 @@ import { api } from "../api.js";
 import { clockTime, dayLabel, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import * as store from "../store.js";
+import { modelMenu, modelName } from "../modelmenu.js";
 import { errorLine, toast } from "../ui.js";
+import { renderChat } from "./chat.js";
 
 export const KIND_ICONS = { dashboard: "chart", tasks: "check", notes: "pen", tracker: "pulse", docs: "file", custom: "spark" };
 const COLLECTION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -32,6 +39,8 @@ const MAX_PENDING = 64;
 const CLIENT = `w${Math.random().toString(36).slice(2, 10)}`;
 
 let modelChoice = null;
+/** Whether the chat beside an app is open, per app. Open unless closed. */
+const CHAT_KEY = "athena-lite-app-chat-closed";
 
 const enc = (id) => encodeURIComponent(id);
 export const appHash = (id) => `#/apps/${enc(id)}`;
@@ -108,7 +117,7 @@ export function appFrame(app, { onError = () => {} } = {}) {
       const text = JSON.stringify(data);
       if (!force && text === lastPush) return;
       lastPush = text;
-      post({ type: "athena:data", records: data.records ?? {}, source: data.source ?? null, app: data.app ?? null });
+      post({ type: "athena:data", records: data.records ?? {}, data: data.data ?? {}, source: data.source ?? null, app: data.app ?? null });
     } catch (error) {
       onError(error.message);
     }
@@ -187,57 +196,53 @@ export function appFrame(app, { onError = () => {} } = {}) {
 
 /* ---------- The view ---------- */
 
-function modelWords(m) {
-  return m ? m.display || m.model : "";
-}
-
-function modelSelect(groups) {
-  const select = h("select", { class: "input app-model", "aria-label": "Model", title: "Model" });
-  const choices = [];
-  const fallback = store.state.boot?.model;
-  select.append(h("option", { value: "", text: "Default model" }));
-  if (fallback) select.title = `Default model: ${modelWords(fallback)}`;
-  for (const group of groups ?? []) {
-    const optgroup = h("optgroup", { label: group.label });
-    for (const m of group.models ?? []) {
-      choices.push(m);
-      optgroup.append(h("option", { value: String(choices.length - 1), text: m.display || m.model }));
-    }
-    if (optgroup.children.length) select.append(optgroup);
-  }
-  const at = modelChoice ? choices.findIndex((m) => m.model === modelChoice.model && (m.endpointId ?? null) === (modelChoice.endpointId ?? null)) : -1;
-  select.value = at >= 0 ? String(at) : "";
-  select.addEventListener("change", () => { modelChoice = select.value === "" ? null : choices[Number(select.value)]; });
-  return select;
-}
-
-let modelGroups = null;
-async function loadModels() {
-  if (modelGroups) return modelGroups;
+function chatClosed() {
   try {
-    modelGroups = (await api.get("/api/chat/models")).groups ?? [];
+    return new Set(JSON.parse(localStorage.getItem(CHAT_KEY) || "[]"));
   } catch {
-    modelGroups = [];
+    return new Set();
   }
-  return modelGroups;
 }
 
-/** "Writing the page, 4,210 characters, 1:12". */
-export function jobLine(job, now = Date.now()) {
-  if (!job) return "";
-  const secs = Math.max(0, Math.round(((job.endedAt ?? now) - job.startedAt) / 1000));
-  const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  if (job.status === "working") {
-    if (job.phase === "writing") return `Writing the page, ${Number(job.chars).toLocaleString("en-US")} characters, ${time}`;
-    if (job.phase === "thinking") {
-      const thought = Number(job.thought) > 0 ? ` (${Number(job.thought).toLocaleString("en-US")} characters)` : "";
-      return `${job.model || "The model"} is thinking${thought}, ${time}`;
-    }
-    return `Waiting for ${job.model || "the model"}, ${time}`;
+export function chatOpenFor(appId) {
+  return !chatClosed().has(String(appId).toLowerCase());
+}
+
+function rememberChat(appId, open) {
+  const closed = chatClosed();
+  if (open) closed.delete(String(appId).toLowerCase());
+  else closed.add(String(appId).toLowerCase());
+  try {
+    localStorage.setItem(CHAT_KEY, JSON.stringify([...closed].slice(-200)));
+  } catch {
+    /* private mode: it opens every time */
   }
-  if (job.status === "done") return job.kind === "make" ? `Made in ${time}.` : `Changed in ${time}.`;
-  if (job.status === "stopped") return "Stopped. The page is as it was.";
-  return job.error || "That did not work.";
+}
+
+/** A model pill with the model menu, for the New app form. */
+function modelPicker() {
+  const label = h("span");
+  const pill = h("button", { class: "pill model-pill", type: "button", "aria-haspopup": "listbox", "aria-expanded": "false" }, label, icon("down", { size: 12 }));
+  const box = h("div", { class: "menu up", hidden: true });
+  const paint = () => { label.textContent = modelChoice ? modelName(modelChoice) : `Default model${store.state.boot?.model ? ` (${modelName(store.state.boot.model)})` : ""}`; };
+  const menu = modelMenu(box, {
+    current: () => modelChoice,
+    allowDefault: "Default model",
+    onPick: (m) => { modelChoice = m; paint(); },
+    onClose: () => pill.setAttribute("aria-expanded", "false"),
+  });
+  pill.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (menu.isOpen()) menu.close();
+    else {
+      pill.setAttribute("aria-expanded", "true");
+      menu.open();
+    }
+  });
+  const away = (event) => { if (menu.isOpen() && event.target?.isConnected && !event.target.closest?.(".app-new-model")) menu.close(); };
+  document.addEventListener("click", away);
+  paint();
+  return { el: h("div", { class: "menu-wrap app-new-model" }, pill, box), dispose: () => document.removeEventListener("click", away) };
 }
 
 export function renderApps(route) {
@@ -329,14 +334,14 @@ export function renderApps(route) {
             h("span", { class: "app-card-icon" }, icon(KIND_ICONS[a.kind] ?? "apps", { size: 18 })),
             h("span", { class: "app-card-name", text: a.name }),
             h("span", { class: "app-card-meta" }, h("span", { class: "chip", text: a.kindLabel }),
-              h("span", { class: "faint small", text: a.working ? "Being changed" : changedText(a.updatedAt) }))))));
+              h("span", { class: "faint small", text: changedText(a.updatedAt) }))))));
     };
     paint();
     return { el: node, refresh: paint };
   }
 
   function templateGrid(onPick, picked = "") {
-    const choices = [...data.templates, { kind: "custom", label: "Describe your own", line: "Say what you need and the model writes it" }];
+    const choices = [...data.templates, { kind: "custom", label: "Describe your own", line: "Say what you need and the chat builds it" }];
     return h("div", { class: "app-templates", role: "radiogroup", "aria-label": "Template" },
       choices.map((t) => h("button", {
         class: "card app-template", type: "button", role: "radio", "aria-checked": String(t.kind === picked), dataset: { kind: t.kind },
@@ -350,7 +355,7 @@ export function renderApps(route) {
   function newApp() {
     const node = h("div", { class: "page apps-page" });
     const st = { kind: (location.hash.split("?")[1] || "").trim(), busy: false, error: "" };
-    const modelHolder = h("span", { class: "app-new-model" }, modelSelect(modelGroups ?? []));
+    const picker = modelPicker();
 
     function paint() {
       const template = data.templates.find((t) => t.kind === st.kind);
@@ -375,9 +380,14 @@ export function renderApps(route) {
           try {
             const body = { kind: st.kind, name: name.value.trim() };
             if (st.kind === "dashboard" && source.value.trim()) body.source = source.value.trim();
-            if (custom) Object.assign(body, { describe: describe.value.trim(), model: modelChoice });
+            if (custom) body.describe = describe.value.trim();
             const { app } = await api.post("/api/apps", body);
             data.loaded = false;
+            // The app opens with its chat, and the description is its first message.
+            if (custom) {
+              store.state.appChatStart = { app: app.id, text: describe.value.trim(), model: modelChoice };
+              rememberChat(app.id, true);
+            }
             location.hash = appHash(app.id);
           } catch (error) {
             st.busy = false;
@@ -392,8 +402,8 @@ export function renderApps(route) {
       st.kind === "dashboard" ? h("label", { class: "field" }, h("span", { text: "Data file in the Vault (optional)" }), source,
         h("small", { class: "faint", text: "A CSV, Excel or JSON file. You can also paste rows in the app." })) : null,
       custom ? h("label", { class: "field" }, h("span", { text: "What should it do?" }), describe) : null,
-      custom ? h("div", { class: "field" }, h("span", { text: "Model" }), modelHolder) : null,
-      custom ? h("p", { class: "faint small app-new-note", text: "Local models can take a few minutes. You can leave this page while it works." }) : null,
+      custom ? h("div", { class: "field" }, h("span", { text: "Model" }), picker.el) : null,
+      custom ? h("p", { class: "faint small app-new-note", text: "The app opens with its chat, which builds it. Local models can take a few minutes." }) : null,
       errorBox,
       h("div", { class: "actions" }, h("a", { class: "btn ghost", href: "#/apps", text: "Cancel" }), submit));
       mount(node,
@@ -411,29 +421,23 @@ export function renderApps(route) {
     }
 
     paint();
-    if (!modelGroups) loadModels().then((groups) => mount(modelHolder, modelSelect(groups)));
-    return { el: node };
+    return { el: node, dispose: () => picker.dispose() };
   }
 
   /* ---------- One app ---------- */
 
   function appScreen(appId) {
-    const st = { app: null, job: null, error: "", pageErrors: [], menu: false, confirm: false, renaming: false, sourcing: false, history: false };
+    const st = { app: null, error: "", pageErrors: [], menu: false, confirm: false, renaming: false, sourcing: false, history: false,
+      chatOpen: chatOpenFor(appId), session: null };
     const node = h("div", { class: "app-screen" });
     const head = h("div", { class: "app-top" });
     const sourceBox = h("div", { class: "app-source-box" });
     const frameBox = h("div", { class: "app-frame-box" });
-    const below = h("div", { class: "app-below" });
-    const input = h("input", { class: "app-ask-input", type: "text", "aria-label": "Change this app", autocomplete: "off",
-      placeholder: "Change this app: \"add a chart by region\"" });
-    const sendBtn = h("button", { class: "send", type: "submit", title: "Send", "aria-label": "Send" }, icon("up"));
-    const modelHolder = h("span", { class: "app-model-holder" });
-    const ask = h("form", { class: "askbar", onsubmit: (event) => { event.preventDefault(); change(); } },
-      icon("spark"), input, modelHolder, sendBtn);
-    const status = h("div", { class: "app-status", "aria-live": "polite" });
-    mount(node, head, sourceBox, frameBox, h("div", { class: "app-bottom" }, below, status, ask));
+    const chatBox = h("aside", { class: "app-chat", "aria-label": "Chat about this app" });
+    const body = h("div", { class: "app-body" }, frameBox, chatBox);
+    mount(node, head, sourceBox, body);
     let frame = null;
-    let tick = 0;
+    let chat = null;
 
     const onDoc = (event) => {
       // A click that redrew the menu (its button is gone now) is not a click outside it.
@@ -451,8 +455,6 @@ export function renderApps(route) {
       try {
         const { app } = await api.get(`/api/apps/${enc(appId)}`);
         st.app = app;
-        // A finished job this window heard about stays until it is closed.
-        st.job = app.job ?? (st.job && st.job.status !== "working" ? st.job : null);
         st.error = "";
       } catch (error) {
         st.error = error.message;
@@ -471,7 +473,6 @@ export function renderApps(route) {
           h("button", { class: "btn sm primary", type: "submit", text: "Rename" }),
           h("button", { class: "btn sm ghost", type: "button", text: "Cancel", onclick: () => { st.renaming = false; paintHead(); } }))
         : h("h2", { class: "title app-title", text: app.name });
-      const working = st.job?.status === "working";
       const versions = app.versions ?? [];
       mount(head,
         h("a", { class: "icon-btn apps-back", href: "#/apps", title: "Back to Apps", "aria-label": "Back to Apps" }, icon("back")),
@@ -480,12 +481,14 @@ export function renderApps(route) {
             h("a", { class: "app-folder", href: `#/vault/${app.folder.split("/").map(enc).join("/")}`, title: "Show in the Vault", text: app.display }),
             h("span", { text: ` · ${changedText(app.updatedAt)}` }))),
         h("span", { class: "sp" }),
-        h("button", { class: "btn sm", type: "button", disabled: working || !versions.length || null, title: versions.length ? versions[0].note || "Undo the last change" : "Nothing to undo",
+        h("button", { class: "btn sm", type: "button", disabled: !versions.length || null, title: versions.length ? versions[0].note || "Undo the last change" : "Nothing to undo",
           onclick: undo }, icon("undo", { size: 14 }), "Undo"),
         h("div", { class: "menu-wrap" },
           h("button", { class: "btn sm", type: "button", "aria-haspopup": "menu", "aria-expanded": String(st.history), disabled: !versions.length || null,
             onclick: () => { st.history = !st.history; st.menu = false; paintHead(); } }, icon("clock", { size: 14 }), "Versions"),
-          st.history ? historyMenu(versions, working) : null),
+          st.history ? historyMenu(versions) : null),
+        h("button", { class: "btn sm app-chat-toggle", type: "button", "aria-pressed": String(st.chatOpen), title: st.chatOpen ? "Hide the chat" : "Chat about this app",
+          onclick: () => toggleChat(!st.chatOpen) }, icon("chat", { size: 14 }), "Chat"),
         h("div", { class: "menu-wrap" },
           h("button", { class: "icon-btn", type: "button", title: "More", "aria-label": "More", "aria-haspopup": "menu", "aria-expanded": String(st.menu),
             onclick: () => { st.menu = !st.menu; st.history = false; st.confirm = false; paintHead(); } }, icon("more")),
@@ -493,10 +496,10 @@ export function renderApps(route) {
       mount(sourceBox, st.sourcing ? sourceForm(app) : null);
     }
 
-    function historyMenu(versions, working) {
+    function historyMenu(versions) {
       return h("div", { class: "menu app-menu app-versions", role: "menu", "aria-label": "Versions" },
         h("div", { class: "menu-label", text: "Earlier pages" }),
-        versions.map((v) => h("button", { class: "menu-item", type: "button", role: "menuitem", disabled: working || null, onclick: () => restore(v.id) },
+        versions.map((v) => h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: () => restore(v.id) },
           h("span", { class: "app-version-note", text: v.note || "An earlier page" }),
           h("span", { class: "faint small app-version-at", text: `${dayLabel(v.at)} ${clockTime(v.at)}` }))));
     }
@@ -514,7 +517,7 @@ export function renderApps(route) {
           icon("pen", { size: 14 }), "Rename"),
         app.kind === "dashboard" || app.source ? h("button", { class: "menu-item", type: "button", role: "menuitem",
           onclick: () => { st.menu = false; st.sourcing = true; paintHead(); } }, icon("file", { size: 14 }), "Data file") : null,
-        h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: () => { st.menu = false; paintHead(); frame?.reload(); } },
+        h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: () => { st.menu = false; paintHead(); reloadFrame(); } },
           icon("refresh", { size: 14 }), "Reload the page"),
         h("button", { class: "menu-item danger", type: "button", role: "menuitem", onclick: (event) => { event.stopPropagation(); st.confirm = true; paintHead(); } },
           icon("trash", { size: 14 }), "Delete app"));
@@ -543,90 +546,145 @@ export function renderApps(route) {
         err);
     }
 
-    function paintBelow() {
-      const errors = st.pageErrors;
-      mount(below, errors.length ? h("div", { class: "app-errors" },
-        icon("alert", { size: 14 }),
-        h("span", { class: "app-errors-text", text: `The page reported: ${errors[errors.length - 1]}` }),
-        h("button", { class: "btn sm", type: "button", text: "Ask to fix it", onclick: () => { input.value = `Fix this error: ${errors[errors.length - 1]}`; input.focus(); } }),
-        h("button", { class: "icon-btn", type: "button", title: "Hide", "aria-label": "Hide", onclick: () => { st.pageErrors = []; paintBelow(); } }, icon("close", { size: 14 })))
-        : null);
-    }
-
-    function paintStatus() {
-      const job = st.job;
-      clearInterval(tick);
-      const working = job?.status === "working";
-      input.disabled = working;
-      sendBtn.disabled = working;
-      if (!job) {
-        mount(status);
-        return;
-      }
-      const line = h("span", { class: "app-status-line", text: jobLine(job) });
-      const notes = job.status === "done" && job.notes?.length ? h("span", { class: "faint", text: job.notes.join(" ") }) : null;
-      mount(status,
-        working ? h("span", { class: "spin", "aria-hidden": "true" }) : job.status === "failed" ? icon("alert", { size: 14 }) : icon("check", { size: 14 }),
-        line, notes,
-        h("span", { class: "sp" }),
-        working ? h("button", { class: "btn sm", type: "button", onclick: stopJob }, icon("stop", { size: 14 }), "Stop") : null,
-        job.status === "done" && job.kind === "change" ? h("button", { class: "btn sm", type: "button", onclick: undo }, icon("undo", { size: 14 }), "Undo") : null,
-        job.status === "failed" ? h("button", { class: "btn sm", type: "button", text: "Try again", onclick: () => { input.value = job.request; change(); } }) : null,
-        !working ? h("button", { class: "icon-btn", type: "button", title: "Close", "aria-label": "Close", onclick: dismiss }, icon("close", { size: 14 })) : null);
-      status.dataset.status = job.status;
-      if (working) tick = setInterval(() => { line.textContent = jobLine(st.job); }, 1000);
-    }
+    /* -- the page -- */
 
     function mountFrame() {
       frame?.dispose();
-      frame = appFrame(st.app, { onError: (message) => { if (!st.pageErrors.includes(message)) st.pageErrors = [...st.pageErrors, message].slice(-5); paintBelow(); } });
+      frame = appFrame(st.app, { onError: (message) => {
+        if (st.pageErrors.includes(message)) return;
+        st.pageErrors = [...st.pageErrors, message].slice(-5);
+        reportErrors();
+      } });
       mount(frameBox, frame.el);
     }
 
-    async function change() {
-      const request = input.value.trim();
-      if (!request || !st.app) return;
-      try {
-        const { job } = await api.post(`/api/apps/${enc(st.app.id)}/change`, { request, model: modelChoice });
-        st.job = job;
-        input.value = "";
-        paintStatus();
-      } catch (error) {
-        st.job = { status: "failed", error: error.message, request, kind: "change", startedAt: Date.now(), endedAt: Date.now() };
-        paintStatus();
-      }
+    /** The open page's errors, for the chat (the server keeps them in memory). */
+    function reportErrors() {
+      paintContext();
+      if (!st.app) return;
+      api.post(`/api/apps/${enc(st.app.id)}/errors`, { errors: st.pageErrors.map((message) => ({ message, at: Date.now() })) }).catch(() => {});
     }
 
-    async function stopJob() {
-      try {
-        const { job } = await api.post(`/api/apps/${enc(st.app.id)}/job/stop`);
-        st.job = job;
-        paintStatus();
-      } catch (error) {
-        toast(error.message);
+    function reloadFrame() {
+      if (st.pageErrors.length) {
+        st.pageErrors = [];
+        reportErrors();
       }
+      frame?.reload();
     }
 
-    async function dismiss() {
-      st.job = null;
-      paintStatus();
-      try {
-        await api.del(`/api/apps/${enc(st.app.id)}/job`);
-      } catch {
-        /* nothing to put away */
-      }
+    /* -- the chat -- */
+
+    function paintContext() {
+      const ctx = chatBox.querySelector(".app-chat-ctx");
+      if (!ctx || !st.app) return;
+      const files = (st.app.dataFiles ?? []).length;
+      const latest = st.pageErrors[st.pageErrors.length - 1];
+      mount(ctx,
+        h("span", { class: "chip", title: "The chat is told about this app before every answer" }, icon("apps", { size: 12 }), "This app"),
+        files ? h("span", { class: "chip", title: (st.app.dataFiles ?? []).map((d) => d.file).join(", ") }, icon("file", { size: 12 }),
+          `${files} data file${files === 1 ? "" : "s"}`) : null,
+        latest ? h("span", { class: "chip warn", title: latest }, icon("alert", { size: 12 }),
+          h("span", { text: `${st.pageErrors.length} page error${st.pageErrors.length === 1 ? "" : "s"}` }),
+          h("button", { class: "linkbtn", type: "button", text: "Fix with the chat", onclick: () => fixWithChat(latest) })) : null);
     }
+
+    function paintChatHead() {
+      const name = chatBox.querySelector(".app-chat-title");
+      if (name) name.textContent = st.session?.title ?? "New chat";
+    }
+
+    /** The app's latest chat, or a new one (`fresh`), in the panel. */
+    async function mountChat({ fresh = false, start = null } = {}) {
+      chat?.dispose();
+      chat = null;
+      if (!st.chatOpen || !st.app) {
+        mount(chatBox);
+        body.classList.toggle("with-chat", false);
+        return;
+      }
+      body.classList.toggle("with-chat", true);
+      let sessionId = null;
+      if (!fresh && !start) {
+        try {
+          const { sessions } = await api.get(`/api/chat/sessions?app=${enc(st.app.id)}`);
+          sessionId = sessions[0]?.id ?? null;
+          st.session = sessions[0] ?? null;
+        } catch {
+          sessionId = null;
+        }
+      } else {
+        st.session = null;
+      }
+      if (!st.chatOpen) return;
+      chat = renderChat({ sessionId }, {
+        docked: true,
+        appId: st.app.id,
+        firstMessage: start?.text ?? "",
+        model: start?.model ?? null,
+        onSession: (session) => { st.session = session; paintChatHead(); },
+        empty: chatEmpty,
+      });
+      mount(chatBox,
+        h("div", { class: "app-chat-head" },
+          h("span", { class: "app-chat-title" }),
+          h("button", { class: "icon-btn", type: "button", title: "New chat about this app", "aria-label": "New chat about this app",
+            onclick: () => mountChat({ fresh: true }).then(() => chat?.focus()) }, icon("plus")),
+          h("button", { class: "icon-btn", type: "button", title: "Open in Chat", "aria-label": "Open in Chat", onclick: openInChat }, icon("out")),
+          h("button", { class: "icon-btn", type: "button", title: "Close the chat", "aria-label": "Close the chat", onclick: () => toggleChat(false) }, icon("close"))),
+        h("div", { class: "app-chat-ctx" }),
+        chat.el);
+      paintChatHead();
+      paintContext();
+    }
+
+    /** A fresh chat: what it can do here, as things to send. */
+    function chatEmpty() {
+      const app = st.app;
+      const files = app?.dataFiles ?? [];
+      const latest = st.pageErrors[st.pageErrors.length - 1];
+      const ideas = [
+        latest ? ["alert", `Fix the page error: ${latest}`] : null,
+        ["spark", "Explain what this app shows and where its data comes from"],
+        files.length ? ["chart", `Add a chart from ${files[0].name}`] : ["plus", "Add a field and a column for it"],
+        ["pen", "Make it easier to read on a small screen"],
+      ].filter(Boolean);
+      return h("div", { class: "app-chat-empty" },
+        h("h4", { text: app?.name ?? "" }),
+        h("p", { class: "faint small", text: "The chat can read this app, its records and data files, and change its page. Every change can be undone." }),
+        ideas.map(([name, text]) => h("button", { class: "app-chat-idea", type: "button", onclick: () => sendToChat(text) }, icon(name, { size: 14 }), h("span", { text }))));
+    }
+
+    function sendToChat(text) {
+      chat?.send(text);
+    }
+
+    async function fixWithChat(message) {
+      if (!st.chatOpen) await toggleChat(true);
+      sendToChat(`The page reported this error: ${message}\nFind out why and fix it.`);
+    }
+
+    function openInChat() {
+      if (st.session?.id) location.hash = `#/chat/${st.session.id}`;
+      else location.hash = "#/chat";
+    }
+
+    async function toggleChat(open) {
+      st.chatOpen = open;
+      if (st.app) rememberChat(st.app.id, open);
+      paintHead();
+      await mountChat();
+      if (open) chat?.focus();
+    }
+
+    /* -- changes -- */
 
     async function undo() {
       try {
         const { app } = await api.post(`/api/apps/${enc(st.app.id)}/undo`);
-        st.app = app;
-        st.job = null;
-        st.pageErrors = [];
+        st.app = { ...st.app, ...app };
         paintHead();
-        paintStatus();
-        paintBelow();
-        frame?.reload();
+        reloadFrame();
         toast("Back to the page before.");
       } catch (error) {
         toast(error.message);
@@ -637,13 +695,9 @@ export function renderApps(route) {
       st.history = false;
       try {
         const { app } = await api.post(`/api/apps/${enc(st.app.id)}/versions/${enc(versionId)}/restore`);
-        st.app = app;
-        st.job = null;
-        st.pageErrors = [];
+        st.app = { ...st.app, ...app };
         paintHead();
-        paintStatus();
-        paintBelow();
-        frame?.reload();
+        reloadFrame();
       } catch (error) {
         toast(error.message);
       }
@@ -680,29 +734,22 @@ export function renderApps(route) {
     async function refresh() {
       await load();
       paintHead();
-      paintStatus();
+      paintContext();
     }
 
     let liveTimer = 0;
     const offApps = store.on("live:apps", (event) => {
       if (!st.app || String(event?.app ?? "").toLowerCase() !== st.app.id.toLowerCase()) return;
-      if (event.job) {
-        const before = st.job?.status;
-        st.job = event.job;
-        paintStatus();
-        if (before === "working" && event.job.status === "done") {
-          st.pageErrors = [];
-          paintBelow();
-          refresh().then(() => frame?.reload());
-        }
-        return;
-      }
       if (event.change === "deleted") {
         location.hash = "#/apps";
         return;
       }
       if (event.change === "page") {
-        refresh().then(() => frame?.reload());
+        refresh().then(() => reloadFrame());
+        return;
+      }
+      if (event.change === "data") {
+        refresh().then(() => frame?.push(true));
         return;
       }
       if (event.change === "records" && event.client === CLIENT) return;
@@ -723,15 +770,22 @@ export function renderApps(route) {
         paintHead();
         if (!st.app) return;
         mountFrame();
-        paintStatus();
-        loadModels().then((groups) => mount(modelHolder, modelSelect(groups)));
+        // Errors from before this load are about a page that is gone.
+        api.post(`/api/apps/${enc(st.app.id)}/errors`, { errors: [] }).catch(() => {});
+        const start = store.state.appChatStart?.app?.toLowerCase() === st.app.id.toLowerCase() ? store.state.appChatStart : null;
+        if (start) {
+          store.state.appChatStart = null;
+          st.chatOpen = true;
+          paintHead();
+        }
+        await mountChat({ start });
       },
       refresh,
       dispose() {
         frame?.dispose();
+        chat?.dispose();
         offApps();
         offVault();
-        clearInterval(tick);
         clearTimeout(liveTimer);
         document.removeEventListener("click", onDoc);
       },
@@ -744,8 +798,7 @@ export function renderApps(route) {
   }
 
   let listTimer = 0;
-  const offLive = store.on("live:apps", (event) => {
-    if (event?.job && event.job.status === "working" && data.apps.some((a) => a.working)) return;
+  const offLive = store.on("live:apps", () => {
     clearTimeout(listTimer);
     listTimer = setTimeout(async () => {
       await loadList();

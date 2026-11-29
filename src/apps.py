@@ -7,6 +7,9 @@ Each app is a folder `Vault/Apps/<name>/`:
     <collection>/       the app's records, one file each:
         <id>.md         markdown with front matter (a record with text)
         <id>.json       the record's fields as JSON
+    _data/              data files the page reads with athena.data(name):
+        <name>.json     rows a model worked out (totals, a summary of a big file)
+        <name>.csv
     .versions/          earlier pages, for Undo (hidden, so the Vault skips it)
 
 Everything here takes the Vault root and an app id (the folder name). Every
@@ -39,6 +42,8 @@ APPS = "Apps"
 PAGE = "app.html"
 MANIFEST = "app.json"
 VERSIONS = ".versions"
+#: Data files: not a collection, since a collection name starts with a letter or digit.
+DATA = "_data"
 
 KINDS = ("dashboard", "tasks", "notes", "tracker", "docs", "custom")
 KIND_LABELS = {"dashboard": "Dashboard", "tasks": "Tasks", "notes": "Notes", "tracker": "Tracker", "docs": "Docs", "custom": "Made with AI"}
@@ -58,6 +63,10 @@ MAX_COLLECTIONS = 30
 #: Rows read from a data source file.
 MAX_SOURCE_ROWS = 5000
 MAX_SOURCE_BYTES = 20 * 1024 * 1024
+#: Data files per app, and the size of each.
+MAX_DATA_FILES = 20
+MAX_DATA_BYTES = 2_000_000
+DATA_SUFFIXES = (".json", ".csv")
 
 _COLLECTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
 _RECORD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$")
@@ -120,6 +129,9 @@ def _app_dir(vault: Path, app_id: Any) -> Path:
         raise NotFound("That app does not exist.")
     if not (real / PAGE).is_file() and not (real / MANIFEST).is_file():
         raise NotFound("That app does not exist.")
+    if real.name not in os.listdir(real.parent):
+        # A case-insensitive disk found "sales" for "Sales": use the folder's own name.
+        real = real.parent / next((n for n in os.listdir(real.parent) if n.lower() == real.name.lower()), real.name)
     return real
 
 
@@ -308,7 +320,8 @@ def _version_index(folder: Path) -> list[dict[str, Any]]:
     out = []
     for item in items if isinstance(items, list) else []:
         if isinstance(item, dict) and re.fullmatch(r"\d{10,16}(-\d+)?", str(item.get("id") or "")):
-            out.append({"id": str(item["id"]), "at": int(item.get("at") or 0), "note": str(item.get("note") or "")[:200]})
+            out.append({"id": str(item["id"]), "at": int(item.get("at") or 0), "note": str(item.get("note") or "")[:200],
+                        **({"key": str(item["key"])[:80]} if item.get("key") else {})})
     return [v for v in out if (_versions_dir(folder) / f"{v['id']}.html").is_file()]
 
 
@@ -319,15 +332,19 @@ def _save_index(folder: Path, items: list[dict[str, Any]]) -> None:
 
 
 def versions(vault: Path, app_id: str) -> list[dict[str, Any]]:
-    """Earlier pages, newest first: `{id, at, note}`."""
+    """Earlier pages, newest first: `{id, at, note, key?}`."""
     return list(reversed(_version_index(_app_dir(vault, app_id))))
 
 
-def _keep_version(folder: Path, note: str) -> dict[str, Any] | None:
+def _keep_version(folder: Path, note: str, key: str = "") -> dict[str, Any] | None:
     page = folder / PAGE
     if not page.is_file():
         return None
     items = _version_index(folder)
+    if key and items and items[-1].get("key") == key:
+        # The same change goes on (one chat answer, several edits): its version
+        # already holds the page from before it, so one Undo takes it all back.
+        return items[-1]
     stamp = now_ms()
     vid = str(stamp)
     taken = {v["id"] for v in items}
@@ -338,7 +355,7 @@ def _keep_version(folder: Path, note: str) -> dict[str, Any] | None:
     directory = _versions_dir(folder)
     directory.mkdir(exist_ok=True)
     shutil.copyfile(page, directory / f"{vid}.html")
-    entry = {"id": vid, "at": stamp, "note": str(note or "")[:200]}
+    entry = {"id": vid, "at": stamp, "note": str(note or "")[:200], **({"key": key[:80]} if key else {})}
     items.append(entry)
     for old in items[:-KEEP_VERSIONS]:
         (directory / f"{old['id']}.html").unlink(missing_ok=True)
@@ -346,11 +363,12 @@ def _keep_version(folder: Path, note: str) -> dict[str, Any] | None:
     return entry
 
 
-def set_page(vault: Path, app_id: str, html: str, *, note: str = "", keep: bool = True) -> dict[str, Any]:
-    """Write a new page. With `keep`, the page it replaces becomes a version first."""
+def set_page(vault: Path, app_id: str, html: str, *, note: str = "", keep: bool = True, key: str = "") -> dict[str, Any]:
+    """Write a new page. With `keep`, the page it replaces becomes a version
+    first; changes with the same `key` (one chat answer) share one version."""
     folder = _app_dir(vault, app_id)
     if keep:
-        _keep_version(folder, note)
+        _keep_version(folder, note, key)
     _write_page_file(folder, html)
     manifest = _read_manifest(folder)
     manifest["updatedAt"] = now_ms()
@@ -382,6 +400,19 @@ def undo(vault: Path, app_id: str) -> dict[str, Any]:
     manifest["updatedAt"] = now_ms()
     _write_manifest(folder, manifest)
     return get_app(vault, app_id)
+
+
+def undo_change(vault: Path, app_id: str, key: str) -> dict[str, Any]:
+    """Take back the change with this key (one chat answer): Undo when it is the
+    latest, else go back to the page from before it (which can be undone)."""
+    folder = _app_dir(vault, app_id)
+    items = _version_index(folder)
+    found = next((v for v in reversed(items) if key and v.get("key") == key), None)
+    if found is None:
+        raise BadRequest("That change can't be undone any more.")
+    if found is items[-1]:
+        return undo(vault, app_id)
+    return restore(vault, app_id, found["id"])
 
 
 def restore(vault: Path, app_id: str, version_id: str) -> dict[str, Any]:
@@ -761,8 +792,114 @@ def read_source(vault: Path, rel: str) -> dict[str, Any]:
     return {"name": path.name, "path": rel, "columns": columns, "rows": rows, "total": total}
 
 
+# ─────────────────────────────── Data files ───────────────────────────────
+
+_DATA_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+
+
+def check_data_name(name: Any) -> str:
+    text = str(name or "").strip()
+    stem = text[: -len(Path(text).suffix)] if Path(text).suffix.lower() in DATA_SUFFIXES else text
+    if not _DATA_NAME.match(stem) or stem.lower() in _WINDOWS_NAMES:
+        raise BadRequest("A data file's name is 1 to 40 letters, digits, - or _, like monthly or by_country.")
+    return stem
+
+
+def _data_dir(folder: Path, *, create: bool = False) -> Path:
+    path = folder / DATA
+    if path.is_symlink() or (path.exists() and not path.is_dir()):
+        raise BadRequest("The app's _data folder is not a plain folder.")
+    if create:
+        path.mkdir(exist_ok=True)
+    return path
+
+
+def _data_files(folder: Path) -> list[Path]:
+    directory = folder / DATA
+    if not directory.is_dir() or directory.is_symlink():
+        return []
+    out = [p for p in sorted(directory.iterdir(), key=lambda p: p.name.lower())
+           if p.is_file() and not p.is_symlink() and p.suffix.lower() in DATA_SUFFIXES and _DATA_NAME.match(p.stem)]
+    return out[:MAX_DATA_FILES]
+
+
+def data_files(vault: Path, app_id: str) -> list[dict[str, Any]]:
+    """`[{name, file, path, bytes}]`: the app's data files."""
+    folder = _app_dir(vault, app_id)
+    return [{"name": p.stem, "file": p.name, "path": rel_of(vault, p), "bytes": p.stat().st_size} for p in _data_files(folder)]
+
+
+def read_data(vault: Path, app_id: str) -> dict[str, dict[str, Any]]:
+    """Every data file's rows, by name: `{name: {name, path, columns, rows, total}}`."""
+    folder = _app_dir(vault, app_id)
+    out: dict[str, dict[str, Any]] = {}
+    for path in _data_files(folder):
+        if path.stem in out:
+            continue
+        found = read_source(vault, rel_of(vault, path))
+        out[path.stem] = {**found, "name": path.stem}
+    return out
+
+
+def _rows(rows: Any) -> list[dict[str, Any]]:
+    if not isinstance(rows, list) or not rows:
+        raise BadRequest("Give the rows as a list of objects, like [{\"month\": \"2010-11\", \"revenue\": 1161817}].")
+    clean = []
+    for row in rows[:MAX_SOURCE_ROWS]:
+        if not isinstance(row, dict):
+            raise BadRequest("Each row is an object of column names and values.")
+        clean.append({str(k)[:80]: (v if _plain(v) else json.dumps(v, ensure_ascii=False)) for k, v in row.items()})
+    if len(rows) > MAX_SOURCE_ROWS:
+        raise BadRequest(f"A data file holds at most {MAX_SOURCE_ROWS:,} rows. Work out totals first.")
+    return clean
+
+
+def write_data(vault: Path, app_id: str, name: Any, *, rows: Any = None, source: str = "") -> dict[str, Any]:
+    """Save a data file: `rows` as JSON, or a copy of a CSV or JSON file from the
+    Vault. It replaces a data file of the same name."""
+    folder = _app_dir(vault, app_id)
+    stem = check_data_name(name)
+    directory = _data_dir(folder, create=True)
+    if source:
+        rel = check_source(vault, source)
+        origin = vaultfs.safe_path(vault, rel)
+        suffix = origin.suffix.lower()
+        if suffix not in DATA_SUFFIXES:
+            raise BadRequest("Copy a CSV or JSON file, or give the rows. An Excel file is read with run_python first.")
+        data = origin.read_bytes()
+    else:
+        suffix = ".json"
+        data = (json.dumps(_rows(rows), ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    if len(data) > MAX_DATA_BYTES:
+        raise BadRequest("That data file is over 2 MB. Work out totals first, so the page stays quick.")
+    existing = [p for p in _data_files(folder) if p.stem == stem]
+    if not existing and len(_data_files(folder)) >= MAX_DATA_FILES:
+        raise BadRequest(f"An app holds at most {MAX_DATA_FILES} data files.")
+    target = directory / f"{stem}{suffix}"
+    vaultfs._atomic_write(target, data)
+    for other in existing:
+        if other != target:
+            other.unlink()
+    found = read_source(vault, rel_of(vault, target))
+    if found.get("error"):
+        target.unlink(missing_ok=True)
+        raise BadRequest(found["error"])
+    return {"name": stem, "file": target.name, "path": rel_of(vault, target), "columns": found["columns"], "total": found["total"]}
+
+
+def delete_data(vault: Path, app_id: str, name: Any) -> dict[str, Any]:
+    folder = _app_dir(vault, app_id)
+    stem = check_data_name(name)
+    found = [p for p in _data_files(folder) if p.stem == stem]
+    if not found:
+        raise NotFound(f"This app has no data file named {stem}.")
+    return vaultfs.trash(vault, rel_of(vault, found[0]))
+
+
 def data_for(vault: Path, app_id: str) -> dict[str, Any]:
-    """What the page is given: its records by collection, and its data file's rows."""
+    """What the page is given: its records by collection, its data files, and
+    its data source's rows."""
     app = get_app(vault, app_id)
     source = read_source(vault, app["source"]) if app["source"] else None
-    return {"app": {"id": app["id"], "name": app["name"], "kind": app["kind"]}, "records": all_records(vault, app_id), "source": source}
+    return {"app": {"id": app["id"], "name": app["name"], "kind": app["kind"]}, "records": all_records(vault, app_id),
+            "data": read_data(vault, app_id), "source": source}

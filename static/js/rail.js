@@ -9,6 +9,7 @@ export const AREAS = [
   { name: "chat", label: "Chat", icon: "chat" },
   { name: "mail", label: "Mail", icon: "mail" },
   { name: "calendar", label: "Calendar", icon: "calendar" },
+  { name: "notes", label: "Notes", icon: "pen" },
   { name: "agents", label: "Agents", icon: "agents" },
   { name: "apps", label: "Apps", icon: "apps" },
   { name: "vault", label: "Vault", icon: "folder" },
@@ -93,9 +94,13 @@ export function renderRail(root) {
     mount(recent,
       chats.length ? h("h6", { text: "Recent" }) : null,
       chats.slice(0, 30).map((c) => h("a", {
-        class: `recent${c.id === current ? " on" : ""}`, href: `#/chat/${c.id}`, title: c.title,
+        class: `recent${c.id === current ? " on" : ""}${c.app ? " two" : ""}`, href: `#/chat/${c.id}`, title: c.app ? `${c.title}, about the app ${c.app}` : c.title,
         "aria-current": c.id === current ? "page" : null,
-      }, c.running ? h("span", { class: "dot", "aria-label": "Answering" }) : null, h("span", { class: "recent-title", text: c.title }))));
+      }, c.app
+        // A chat about an app: its name under the title.
+        ? [h("span", { class: "recent-top" }, c.running ? h("span", { class: "dot", "aria-label": "Answering" }) : null, h("span", { class: "recent-title", text: c.title })),
+          h("span", { class: "recent-app" }, icon("apps", { size: 12 }), h("span", { text: c.app }))]
+        : [c.running ? h("span", { class: "dot", "aria-label": "Answering" }) : null, h("span", { class: "recent-title", text: c.title })])));
   };
 
   const runSearch = async (q) => {

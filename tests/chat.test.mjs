@@ -214,15 +214,68 @@ await test("attaching a folder", async () => {
   assert.match(text(composer().querySelector(".composer-chips")), /Project/);
 });
 
-await test("picking another model for this chat", async () => {
+await test("the model menu shows providers first, then one provider's models, with Recent on top", async () => {
+  routes["GET /api/chat/models"] = () => ({ groups: [
+    { label: "Ollama", kind: "local", models: [{ kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "qwen3:14b" },
+      { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "llama3:8b" }] },
+    { label: "OpenRouter", kind: "cloud", endpointId: "e1", reachable: true, models: Array.from({ length: 14 }, (_, i) => (
+      { kind: "cloud", endpointId: "e1", provider: "openai", label: "OpenRouter", model: `vendor/model-${i + 1}`, display: `model-${i + 1}` })) },
+    { label: "LM Studio", kind: "server", endpointId: "e2", reachable: false, models: [] },
+  ], default: baseState().model });
   click(composer().querySelector(".model-pill"));
   await settle(40);
-  const options = [...composer().querySelectorAll('.model-menu [role="option"]')].map(text);
-  assert.deepEqual(options, ["qwen3:14b", "llama3:8b"]);
+  const menu = composer().querySelector(".model-menu");
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.querySelector(".menu-label")?.textContent, "Providers", "nothing picked yet: no Recent");
+  const providers = [...menu.querySelectorAll(".mm-provider")];
+  assert.deepEqual(providers.map((p) => text(p.querySelector(".name"))), ["Ollama", "OpenRouter", "LM Studio"]);
+  assert.deepEqual(providers.map((p) => text(p.querySelector(".meta"))), ["2 models", "14 models", "Not reachable"]);
+  assert.equal(providers[2].disabled, true, "a server that did not answer can't be opened");
+  assert.equal(menu.querySelectorAll('[role="option"]').length, 0, "no models on the first level");
+  // A long list gets a filter.
+  click(providers[1]);
+  await settle();
+  assert.equal(text(menu.querySelector(".mm-back .name")), "OpenRouter");
+  const filter = menu.querySelector(".mm-filter");
+  assert.ok(filter, "more than 12 models: a filter");
+  filter.value = "model-1";
+  filter.dispatchEvent(new window.Event("input"));
+  await settle();
+  assert.deepEqual([...menu.querySelectorAll('[role="option"] .name')].map(text), ["model-1", "model-10", "model-11", "model-12", "model-13", "model-14"]);
+  // In the filter, Left moves the caret; Escape goes back a level.
+  menu.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  await settle();
+  assert.ok(menu.querySelector(".mm-filter"), "Left in the filter stays");
+  menu.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle();
+  assert.equal(menu.querySelectorAll(".mm-provider").length, 3);
+  click(byText(".model-menu .mm-provider", "Ollama"));
+  await settle();
+  assert.equal(menu.querySelector(".mm-filter"), null, "a short list has no filter");
+  assert.deepEqual([...menu.querySelectorAll('[role="option"] .name')].map(text), ["qwen3:14b", "llama3:8b"]);
   click(byText('.model-menu [role="option"]', "llama3:8b"));
   await settle(40);
+  assert.equal(menu.hidden, true);
   assert.equal(calls.filter((c) => c.method === "PATCH" && c.path === "/api/chat/sessions/s-new").at(-1).body.model.model, "llama3:8b");
   assert.equal(text(composer().querySelector(".model-pill")), "llama3:8b");
+  // The model just picked is under Recent next time, and its provider is checked.
+  click(composer().querySelector(".model-pill"));
+  await settle(40);
+  assert.equal(menu.querySelector(".menu-label")?.textContent, "Recent");
+  const recent = menu.querySelector('[role="option"]');
+  assert.equal(text(recent.querySelector(".name")), "llama3:8b");
+  assert.equal(text(recent.querySelector(".meta")), "Ollama");
+  assert.equal(recent.getAttribute("aria-selected"), "true");
+  assert.ok(byText(".model-menu .mm-provider", "Ollama").querySelector("svg.i"), "the current model's provider has a check");
+  menu.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle();
+  assert.equal(menu.hidden, true);
+  // Escape closes it from anywhere, too.
+  click(composer().querySelector(".model-pill"));
+  await settle(40);
+  textarea().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await settle();
+  assert.equal(menu.hidden, true);
 });
 
 await test("opening a saved chat shows its messages", async () => {
@@ -535,6 +588,35 @@ await test("when the model names the chat, the title above it changes", async ()
   sources[0].emit("chats", { id, title: "VM670 release date" });
   await settle(40);
   assert.equal(text(document.querySelector("#view-title")), "VM670 release date");
+});
+
+await test("an answer that built an app says so, with Open app, and the chat shows the app it belongs to", async () => {
+  const BUILT = { id: "s-app", title: "Online Retail sales dashboard", createdAt: 5, updatedAt: 5, model: null, folders: [], running: false, memory: true, app: "Online Retail sales" };
+  sessions = [BUILT, ...sessions];
+  routes["GET /api/chat/sessions/s-app"] = () => ({ session: BUILT, messages: [
+    { id: "u1", role: "user", text: "Build me a dashboard of the Online Retail file", at: Date.now() },
+    { id: "a1", role: "assistant", text: "I made it as an app.", steps: [{ id: "x", label: "Made the app Online Retail sales", status: "done", tool: "app_create" }],
+      files: [], sources: [], notices: [], error: null, at: Date.now(), memory: { used: [], saved: [] },
+      apps: [{ app: "Online Retail sales", name: "Online Retail sales", change: "created", key: "u1", changes: ["created", "data", "page"] }] },
+  ] });
+  await goTo("#/chat/s-app");
+  sources[0].emit("chats", { id: "s-app", app: "Online Retail sales" });
+  await settle(260);
+  const chip = document.querySelector(".bar .app-chip");
+  assert.equal(chip.hidden, false);
+  assert.equal(text(chip), "Online Retail sales");
+  assert.equal(chip.getAttribute("href"), "#/apps/Online%20Retail%20sales");
+  const line = lastAnswer().querySelector(".change-line");
+  assert.equal(text(line.querySelector("span:not(.sp)")), "Made Online Retail sales");
+  assert.equal(byText(".change-line a", "Open app").getAttribute("href"), "#/apps/Online%20Retail%20sales");
+  assert.equal(byText(".change-line button", "Undo this change"), null, "a new app has no change to undo");
+  const recent = document.querySelector(".recent-list a[href='#/chat/s-app']");
+  assert.ok(recent.classList.contains("two"));
+  assert.equal(text(recent.querySelector(".recent-app")), "Online Retail sales", "Recent shows the app under the title");
+  // A chat with no app has no chip.
+  await goTo("#/chat/s-old");
+  await settle(40);
+  assert.equal(document.querySelector(".bar .app-chip").hidden, true);
 });
 
 done();
