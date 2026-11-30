@@ -329,7 +329,7 @@ def test_chat_offers_and_calls_a_connection_tool(db, vault, link) -> None:
     connections.add(db, {"text": url, "name": "Tracker"})
     session = chat.create_session(db)
     fake = FakeModel([[("call", "tracker__echo", {"text": "from chat"})], [("text", "It said it back.")]])
-    events = run_turn(session.id, "Echo something", fake)
+    events = run_turn(session.id, "Echo something with Tracker", fake)
     assert {"tracker__echo", "tracker__add_note"} <= tool_names(fake.requests[0])
     system = fake.requests[0]["body"]["messages"][0]["content"]
     assert "Connections the person added, with tools named after them: Tracker." in system

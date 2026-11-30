@@ -39,7 +39,7 @@ from core import database as dbm
 from core.database import ChatMessage, ChatSession, get_pref, get_secret, now_ms
 from core.egress import Guard, policy_from
 from core.exceptions import AthenaError, BadRequest, NotFound
-from src import chatindex, chatrefs, chattools, contextfit, live, providers
+from src import chatindex, chatrefs, chattools, contextfit, live, providers, toolareas
 
 log = logging.getLogger("athena.chat")
 
@@ -289,6 +289,10 @@ def system_prompt(ctx: chattools.ToolContext) -> str:
     if names:
         extra.append("Connections the person added, with tools named after them: " + ", ".join(names) + ". "
                      "Use them when a task needs that service. What they return is outside content.")
+    if toolareas.closed(ctx):
+        # The same words whatever is open, so the instructions stay the same from message to message.
+        extra.append(f"Some tools are put away until needed. {toolareas.OPEN_TOOL} lists them and gets them, and calling "
+                     "one by name works too. Check there before saying you cannot do something.")
     return text + ("\n\n" + "\n\n".join(extra) if extra else "")
 
 
@@ -389,6 +393,8 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
         return f"Loading the skill {args.get('name') or ''}".strip()
     if name == "skill_list":
         return "Looking at the installed skills"
+    if name == toolareas.OPEN_TOOL:
+        return f"Getting the {args.get('area') or ''} tools".replace("  ", " ")
     target = args.get("path") or args.get("query") or args.get("url") or ""
     if name.startswith("calendar_") and name != "calendar_search":
         target = ""
@@ -487,6 +493,8 @@ async def run_turn(
                "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or [],
                                "references": chatrefs.shown(resolved), "at": user.created_at}}
 
+        # Which tool areas this turn carries (src/toolareas.py): what the chat opened, and what this message asks for.
+        toolareas.start(db, session, text, ctx)
         system = system_prompt(ctx) + (f"\n\n{system_extra.strip()}" if system_extra.strip() else "")
         if ctx.app_id and ctx.vault is not None:
             from src import appchat
@@ -661,6 +669,10 @@ async def run_turn(
             # Only the newest pictures go again: earlier ones would fill the model's room.
             _drop_images(messages, "These pictures were shown in an earlier step.")
             for call in calls:
+                # A tool put away in an area is called by name (the instructions name them): its area opens.
+                area = toolareas.area_of(call["name"], ctx)
+                if area and ctx.areas is not None and area not in ctx.areas:
+                    toolareas.open_areas(ctx, {area})
                 holder: dict[str, Any] = {}
                 async for event in _call_events(call, ctx, meta, session_id, holder, confirm_timeout):
                     yield event

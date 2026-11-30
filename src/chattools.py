@@ -109,6 +109,9 @@ class ToolContext:
     app_id: str = ""
     #: The app guide is in the instructions, or was read in this chat.
     app_guide_read: bool = False
+    #: The tool areas open in this chat (src/toolareas.py). None: every tool is offered (agents, and any
+    #: caller that names its tools another way).
+    areas: set[str] | None = None
 
     @property
     def roots(self) -> list[Path]:
@@ -255,9 +258,13 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
              and (ctx.calendar or not n.startswith("calendar_")) and (ctx.skills or t["effect"] != "skill")
              and _memory_offered(n, ctx) and (ctx.vision or n != "look_at")
              and (ctx.allowed is None or n in ctx.allowed or n.startswith("memory_"))]
+    names = [n for n in names if toolareas.offered(n, ctx)]
     out = [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
     out += [{"name": n, "description": t["description"], "parameters": t["parameters"]} for n, t in ctx.extra.items()
-            if ctx.allowed is None or n in ctx.allowed]
+            if (ctx.allowed is None or n in ctx.allowed) and toolareas.offered(n, ctx)]
+    door = toolareas.door(ctx)
+    if door is not None:
+        out.append(door)
     return out
 
 
@@ -1633,5 +1640,5 @@ def summarize_args(args: dict[str, Any]) -> str:
     return text if len(text) < 200 else text[:200] + "..."
 
 
-# The tools that make and change apps, and the note tools, register themselves on import.
-from src import apptools, notetools  # noqa: E402,F401
+# The tools that make and change apps, the note tools and open_tools register themselves on import.
+from src import apptools, notetools, toolareas  # noqa: E402,F401

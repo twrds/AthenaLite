@@ -141,6 +141,8 @@ class ChatSession(Base):
     #: Messages up to there are sent as this summary.
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_upto: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: The tool areas this chat has opened (src/toolareas.py), a JSON list; they stay open.
+    open_areas_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ChatMessage(Base):

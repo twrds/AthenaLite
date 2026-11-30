@@ -226,7 +226,7 @@ def test_a_short_chat_asks_the_server_nothing_more(db, vault) -> None:
 
 
 def test_a_long_chat_is_summarized_saved_and_the_summary_used_next_time(db, vault) -> None:
-    server = Server(size=40_000)
+    server = Server(size=32_000)
     session = long_chat(db)
     events = run(session.id, "What now?", server)
     assert server.gets == ["/api/v0/models/local-model"]
@@ -251,7 +251,7 @@ def test_a_long_chat_is_summarized_saved_and_the_summary_used_next_time(db, vaul
 
 
 def test_when_the_summary_cannot_be_written_the_old_turns_are_left_out_this_time(db, vault) -> None:
-    server = Server(size=40_000)
+    server = Server(size=32_000)
     server.summary_fails = True
     session = long_chat(db)
     events = run(session.id, "What now?", server)
@@ -295,7 +295,7 @@ def test_an_answer_cut_off_by_the_most_a_model_writes_is_not_asked_again(db, vau
 
 
 def test_an_answer_that_ran_out_of_room_is_asked_again_with_one_summary_line(db, vault) -> None:
-    server = Server(size=40_000)
+    server = Server(size=32_000)
     server.chat_answers = [sse("x" * 30_000, finish="length")]
     session = long_chat(db)
     events = run(session.id, "What now?", server)
