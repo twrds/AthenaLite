@@ -352,11 +352,11 @@ def test_a_cut_off_step_counts_what_was_written_into_it(db, vault) -> None:
 
 def test_an_answer_that_ran_out_of_room_is_asked_again_with_one_summary_line(db, vault) -> None:
     server = Server(size=32_000)
-    server.chat_answers = [sse("x" * 30_000, finish="length")]
+    server.chat_answers = [sse("x" * 45_000, finish="length")]
     session = long_chat(db)
     events = run(session.id, "What now?", server)
-    assert len(server.chats) == 2 and [e["text"] for e in events if e["type"] == "rewind"] == [30_000]
-    assert contextfit.tokens(server.chats[1]) < contextfit.tokens(server.chats[0]), "less sent the second time"
+    assert len(server.chats) == 2 and [e["text"] for e in events if e["type"] == "rewind"] == [45_000]
+    assert contextfit.tokens(server.chats[1]) <= contextfit.tokens(server.chats[0]), "no more sent the second time"
     answer = chat.transcript(db, session.id)[-1]
     assert answer["text"] == "Done." and answer["notices"] == []
     assert [s["label"] for s in answer["steps"]] == [chat.SUMMARIZED], "one line for both summaries"
@@ -409,7 +409,7 @@ def test_a_long_answer_writes_notes_on_its_earlier_steps_and_goes_on(db, vault) 
 
     for n in range(1, 26):
         (vault / f"part{n}.md").write_text(f"Part {n}. " + "fact " * 4_000, encoding="utf-8")
-    server = Server(size=24_000)
+    server = Server(size=16_000)
     server.chat_answers = [httpx.Response(200, content=openai_body([("call", "read_file", {"path": f"part{n}.md"})]),
                                           headers={"content-type": "text/event-stream"}) for n in range(1, 26)]
     session = chat.create_session(db)
@@ -421,3 +421,42 @@ def test_a_long_answer_writes_notes_on_its_earlier_steps_and_goes_on(db, vault) 
     last = server.chats[-1]
     assert last[1]["role"] == "user" and contextfit.WORK_HEAD in last[1]["content"] and "NOTES" in last[1]["content"]
     assert "".join(e["text"] for e in events if e["type"] == "text").endswith("Done.")
+
+
+# Keeping a local model's chat small.
+
+
+def test_the_estimate_is_corrected_by_what_the_server_counted() -> None:
+    target = Target(provider="llamacpp", base_url="http://127.0.0.1:8080/v1", model="qwen")
+    assert contextfit.ratio(target) == 1.0
+    contextfit.calibrate(target, 10_000, 15_000)
+    assert contextfit.ratio(target) == 1.5
+    contextfit.calibrate(target, 10_000, 12_000)
+    assert contextfit.ratio(target) == 1.35, "the two counts are averaged"
+    contextfit.calibrate(target, 10_000, 10, )
+    assert contextfit.ratio(target) == 1.35, "a count far off is of something else"
+    contextfit.calibrate(target, 500, 5_000)
+    assert contextfit.ratio(target) == 1.35, "a small request says little"
+
+
+def test_a_local_model_is_made_smaller_early_and_down_to_a_lower_mark() -> None:
+    assert contextfit.marks(100_000) == (75_000, 75_000)
+    assert contextfit.marks(100_000, local=True) == (60_000, 35_000)
+    assert contextfit.marks(100_000, local=True, tight=True) == (50_000, 24_500)
+    old = []
+    for n in range(1, 13):
+        old += [msg("user", f"Turn {n}. " + "word " * 300, _seq=2 * n - 1), msg("assistant", "Done. " + "word " * 150, _seq=2 * n)]
+    messages = [msg("system", "Be brief."), *old, msg("user", "Next")]
+    # About 9,000 tokens: under 60% of 20,000 for a local model, so sent as it is.
+    assert not contextfit.fit(messages, [], 20_000, local=True).shrunk
+    # Past 60% of 14,000: older turns are summarized until the rest is under 35%.
+    fitted = contextfit.fit(messages, [], 14_000, local=True)
+    assert fitted.summarize and contextfit.tokens(fitted.messages) <= 4_900
+    # The same chat on a cloud model of that size is sent whole (it fits under the answer's share).
+    assert not contextfit.fit(messages, [], 14_000).shrunk
+
+
+def test_the_estimate_scale_counts_when_fitting() -> None:
+    messages = [msg("system", "Be brief."), msg("user", "word " * 4_000)]
+    assert not contextfit.fit(messages, [], 12_000, local=True).shrunk
+    assert contextfit.fit(messages, [], 12_000, local=True, scale=1.6).over, "counted as the server counts it, it is too big"

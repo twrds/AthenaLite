@@ -51,6 +51,16 @@ CACHE_SECONDS = 300
 KEEP_SHARE = 0.6
 #: Room set aside for the summary itself.
 SUMMARY_TOKENS = 1_500
+#: A model on the person's own server re-reads the whole request whenever its
+#: start changes, at a few hundred tokens a second, so a long chat there is
+#: kept small: past COMPACT_AT of the room it is made smaller, down to
+#: COMPACT_TO, and then grows again untouched (the server's cache stays good
+#: between the two). Cloud models use the room up to the answer's share.
+COMPACT_AT = 0.6
+COMPACT_TO = 0.35
+#: What the server counted against the estimate, per model: the estimate is
+#: corrected by it (`calibrate`), within these bounds.
+RATIO_LOW, RATIO_HIGH = 0.7, 3.0
 
 #: Shrinking: what is kept of an older message.
 OLD_USER_KEEP = 2_000
@@ -82,6 +92,7 @@ SUMMARY_HEAD = "Earlier in this chat, summarized to make room (the messages them
 
 _told: dict[str, tuple[float, int | None]] = {}
 _learned: dict[str, int] = {}
+_ratios: dict[str, float] = {}
 
 
 def _key(target: providers.Target) -> str:
@@ -114,6 +125,26 @@ def text_cost(text: str) -> int:
     numbers costs about a token a character), the rest CHARS_PER_TOKEN a token."""
     digits = len(_DIGIT.findall(text))
     return digits + (len(text) - digits) // CHARS_PER_TOKEN
+
+
+def calibrate(target: providers.Target, estimate: int, counted: int) -> None:
+    """The server said how many tokens a request took (`counted`): keep how
+    far the estimate was off for this model, so the next estimates are right."""
+    if estimate < 2_000 or counted <= 0:
+        return
+    seen = counted / estimate
+    if not RATIO_LOW / 1.4 <= seen <= RATIO_HIGH * 1.4:
+        # Far off either way is a count of something else (a cache, a summary of the prompt): not used.
+        return
+    seen = min(RATIO_HIGH, max(RATIO_LOW, seen))
+    key = _key(target)
+    held = _ratios.get(key)
+    _ratios[key] = seen if held is None else round((held + seen) / 2, 4)
+
+
+def ratio(target: providers.Target) -> float:
+    """How much to scale an estimate for this model (1.0 until its server has counted one)."""
+    return _ratios.get(_key(target), 1.0)
 
 
 def text_tokens(chars: int) -> int:
@@ -156,6 +187,7 @@ def reset() -> None:
     """For tests."""
     _told.clear()
     _learned.clear()
+    _ratios.clear()
 
 
 def budget(size: int, *, tight: bool = False) -> int:
@@ -247,16 +279,36 @@ class Fitted:
     fold: tuple[int, int] = (0, 0)
 
 
-def fit(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, size: int, *, tight: bool = False) -> Fitted:
+def marks(size: int, *, tight: bool = False, local: bool = False) -> tuple[int, int]:
+    """(past this a request is made smaller, down to this). For a model on
+    the person's own server the two are apart (COMPACT_AT, COMPACT_TO); for
+    a cloud model both are the room less the answer's share."""
+    limit = budget(size, tight=tight)
+    if not local:
+        return limit, limit
+    trigger, goal = min(limit, int(size * COMPACT_AT)), min(limit, int(size * COMPACT_TO))
+    # Asked again after an answer ran out of room: smaller than the first time.
+    return (trigger, int(goal * 0.7)) if tight else (trigger, goal)
+
+
+def fit(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, size: int, *, tight: bool = False,
+        local: bool = False, scale: float = 1.0) -> Fitted:
     """`messages` starts with the system message; the last user message is
     the turn being answered, and what follows it are that turn's rounds.
 
     In order: older turns and earlier rounds shrink; an answer that took
-    many steps keeps less of its older steps; older turns are summarized
-    (`summarize`); and when the answer in progress alone is too much, its
-    oldest steps are summarized into one note (`fold`)."""
-    limit = budget(size, tight=tight)
-    if tokens(messages, tools) <= limit:
+    many steps keeps less of its older steps (both the same every time, so a
+    server's cache keeps working); then, aiming lower, older turns are
+    summarized (`summarize`), and when the answer in progress alone is too
+    much its oldest steps are summarized into one note (`fold`). `local`
+    sets the two marks apart (`marks`); `scale` corrects the estimate by what
+    the server counted (`ratio`)."""
+    trigger, goal = marks(size, tight=tight, local=local)
+
+    def cost(msgs: list[dict[str, Any]], with_tools: bool = True) -> int:
+        return int(tokens(msgs, tools if with_tools else None) * scale)
+
+    if cost(messages) <= trigger:
         return Fitted(clean(messages))
     # A note from the app inside the answer (`_note`, after a cut-off) belongs to the turn, not a new one.
     last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user" and not m.get("_note")), default=len(messages))
@@ -264,35 +316,37 @@ def fit(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, size
     older = [shrink(m, old=True) for m in messages[1:last_user]]
     current = messages[last_user:last_user + 1] + [shrink(m, old=False) for m in messages[last_user + 1:latest]] + messages[latest:]
     shrunk = [messages[0], *older, *current]
-    if tokens(shrunk, tools) <= limit:
+    if cost(shrunk) <= trigger:
         return Fitted(clean(shrunk), shrunk=True)
     # The answer in progress is most of it: its older steps keep a little of each result.
-    if tokens([messages[0], *current], tools) + SUMMARY_TOKENS > limit * KEEP_SHARE:
+    if cost([messages[0], *current]) + SUMMARY_TOKENS > trigger * KEEP_SHARE:
         current = _steps_cut(current)
         shrunk = [messages[0], *older, *current]
-        if tokens(shrunk, tools) <= limit:
+        if cost(shrunk) <= trigger:
             return Fitted(clean(shrunk), shrunk=True)
-    # Keep the newest earlier turns that fit; the rest are summarized.
+    # From here on the request is made smaller for good, down to the goal.
     starts = [i for i, m in enumerate(older) if m.get("role") == "user"]
-    # Of what the instructions, tools and the turn being answered leave, a share, so the next turns fit too.
-    room_left = int((limit - tokens([messages[0], *current], tools) - SUMMARY_TOKENS) * KEEP_SHARE)
+    # Of what the instructions, tools and the turn being answered leave, a share, so the next turns fit too
+    # (the goal already leaves that room when it is set apart).
+    share = KEEP_SHARE if goal == trigger else 1.0
+    room_left = int((goal - cost([messages[0], *current]) - SUMMARY_TOKENS) * share)
     if starts:
         keep = len(older)
         for start in reversed(starts):
-            if tokens(older[start:]) > room_left:
+            if cost(older[start:], with_tools=False) > room_left:
                 break
             keep = start
         if keep:
             return Fitted(clean([messages[0], *older[keep:], *current]), summarize=older[:keep], keep_from=1 + keep, shrunk=True)
     if room_left > 0:
-        return Fitted(clean(shrunk), shrunk=True, over=True)
+        return Fitted(clean(shrunk), shrunk=True, over=cost(shrunk) > budget(size, tight=tight))
     # The answer in progress does not fit on its own: its oldest steps go into one note.
     rounds = [j for j, m in enumerate(current) if j > 0 and m.get("role") == "assistant"]
     bounds = rounds[1:len(rounds) - TURN_KEEP_ROUNDS + 1] if len(rounds) > TURN_KEEP_ROUNDS else []
     if not bounds:
         return Fitted(clean(shrunk), shrunk=True, over=True)
-    cut = next((b for b in bounds if tokens([messages[0], current[0], *current[b:]], tools) + SUMMARY_TOKENS <= limit), bounds[-1])
-    over = tokens([messages[0], current[0], *current[cut:]], tools) + SUMMARY_TOKENS > limit
+    cut = next((b for b in bounds if cost([messages[0], current[0], *current[b:]]) + SUMMARY_TOKENS <= goal), bounds[-1])
+    over = cost([messages[0], current[0], *current[cut:]]) + SUMMARY_TOKENS > budget(size, tight=tight)
     # Older turns were summarized on an earlier pass (above), so `current[j]` is `messages[last_user + j]`.
     return Fitted(clean([messages[0], current[0], *current[cut:]]), shrunk=True, over=over, fold=(last_user + 1, last_user + cut))
 

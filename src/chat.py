@@ -196,6 +196,52 @@ def default_model(db: Session) -> dict[str, Any] | None:
     return value if isinstance(value, dict) and value.get("provider") else None
 
 
+def reasoning_key(choice: dict[str, Any] | None) -> str:
+    """One model, as the page names it: its endpoint (or provider) and its name."""
+    choice = choice or {}
+    return f"{choice.get('endpointId') or choice.get('provider') or ''}|{choice.get('model') or ''}"
+
+
+def reasoning_choice(db: Session, choice: dict[str, Any] | None) -> str | None:
+    """How much this model thinks, as the person set it (src/reasoning.py), or
+    None for its own default and for a model whose server refused the setting."""
+    from src import reasoning
+
+    key = reasoning_key(choice)
+    if key in (get_pref(db, "noReasoning", []) or []):
+        return None
+    level = reasoning.level_of((get_pref(db, "reasoningChoice", {}) or {}).get(key))
+    return None if level == "auto" else level
+
+
+def set_reasoning(db: Session, choice: dict[str, Any] | None, level: Any) -> dict[str, str]:
+    from core.database import set_pref
+    from src import reasoning
+
+    if not (choice or {}).get("model"):
+        raise BadRequest("Choose a model first.")
+    if level not in reasoning.LEVELS:
+        raise BadRequest("Reasoning is auto, off, low, medium, high or on.")
+    choices = dict(get_pref(db, "reasoningChoice", {}) or {})
+    key = reasoning_key(choice)
+    if level == "auto":
+        choices.pop(key, None)
+    else:
+        choices[key] = level
+    set_pref(db, "reasoningChoice", dict(list(choices.items())[-200:]))
+    db.commit()
+    return choices
+
+
+def _remember_no_reasoning(db: Session, choice: dict[str, Any] | None) -> None:
+    from core.database import set_pref
+
+    known = list(get_pref(db, "noReasoning", []) or [])
+    if reasoning_key(choice) not in known:
+        set_pref(db, "noReasoning", [*known, reasoning_key(choice)][-100:])
+        db.commit()
+
+
 def target_for(db: Session, choice: dict[str, Any] | None) -> providers.Target:
     """The model a chat uses: its own choice, or the default."""
     from src import endpoints
@@ -401,6 +447,8 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
         return f"Loading the skill {args.get('name') or ''}".strip()
     if name == "skill_list":
         return "Looking at the installed skills"
+    if name == "result_read":
+        return "Reading more of a step result"
     if name == toolareas.OPEN_TOOL:
         return f"Getting the {args.get('area') or ''} tools".replace("  ", " ")
     target = args.get("path") or args.get("query") or args.get("url") or ""
@@ -471,7 +519,10 @@ async def run_turn(
     _STOP.discard(session_id)
     try:
         session = get_session(db, session_id)
-        target = target_for(db, _loads(session.model_json, None))
+        chosen = _loads(session.model_json, None) or default_model(db)
+        target = target_for(db, chosen)
+        # How much the model thinks, as the person set it for this model (src/reasoning.py).
+        think = reasoning_choice(db, chosen)
         ctx = tool_context(db, session, web=web, mode=mode)
         # A model that once refused a picture is not offered look_at again.
         ctx.vision = _vision_key(target) not in (get_pref(db, "noVision", []) or [])
@@ -524,7 +575,7 @@ async def run_turn(
         model_guard = guard_for(db, endpoint=True)
         # A model with a small room is told how much fits in one step, so it plans parts from the start.
         step_room = await contextfit.room(target, guard=model_guard, transport=transport)
-        line = step_line(step_room, contextfit.tokens(messages, tools))
+        line = step_line(step_room, int(contextfit.tokens(messages, tools) * contextfit.ratio(target)))
         if line and messages[-1].get("role") == "user":
             messages[-1] = {**messages[-1], "content": f"{messages[-1].get('content') or ''}\n\n{line}"}
         stuck = Stuck()
@@ -568,13 +619,23 @@ async def run_turn(
                 thought = 0
                 calls: list[dict[str, Any]] = []
                 stop_reason = ""
-                #: Tokens the model wrote, as the server counts them (0 when it does not say).
+                #: Tokens the model wrote and the request took, as the server counts them (0 when it does not say).
                 written = 0
+                counted = 0
                 refused: providers.ContextFull | None = None
                 try:
-                    async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport):
+                    async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport,
+                                                             reasoning=think):
                         if session_id in _STOP:
                             break
+                        if event["type"] == "reasoning_refused":
+                            # The server does not take the setting: it is asked without it, now and from now on.
+                            think = None
+                            _remember_no_reasoning(db, chosen)
+                            note = f"{target.model} does not take a reasoning setting, so it thinks as it does by default."
+                            meta["notices"].append(note)
+                            yield {"type": "notice", "text": note}
+                            continue
                         if event["type"] == "text":
                             answer += event["text"]
                             yield event
@@ -586,6 +647,7 @@ async def run_turn(
                         elif event["type"] == "done":
                             stop_reason = str(event.get("stop") or "")
                             written = int((event.get("usage") or {}).get("output") or 0)
+                            counted = int((event.get("usage") or {}).get("input") or 0)
                 except providers.ContextFull as exc:
                     refused = exc
                 except providers.ImagesUnsupported:
@@ -598,9 +660,18 @@ async def run_turn(
                     note = f"{target.model} can't see images. Pick a model that can for drawings and charts."
                     meta["notices"].append(note)
                     yield {"type": "notice", "text": note}
-                    async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport):
+                    async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport,
+                                                             reasoning=think):
                         if session_id in _STOP:
                             break
+                        if event["type"] == "reasoning_refused":
+                            # The server does not take the setting: it is asked without it, now and from now on.
+                            think = None
+                            _remember_no_reasoning(db, chosen)
+                            note = f"{target.model} does not take a reasoning setting, so it thinks as it does by default."
+                            meta["notices"].append(note)
+                            yield {"type": "notice", "text": note}
+                            continue
                         if event["type"] == "text":
                             answer += event["text"]
                             yield event
@@ -612,6 +683,7 @@ async def run_turn(
                         elif event["type"] == "done":
                             stop_reason = str(event.get("stop") or "")
                             written = int((event.get("usage") or {}).get("output") or 0)
+                            counted = int((event.get("usage") or {}).get("input") or 0)
                 except providers.ToolsUnsupported:
                     if not tools:
                         raise
@@ -619,9 +691,18 @@ async def run_turn(
                     note = f"{target.model} cannot use tools, so it answers without files or the web."
                     meta["notices"].append(note)
                     yield {"type": "notice", "text": note}
-                    async for event in providers.stream_chat(target, sent, [], guard=model_guard, transport=transport):
+                    async for event in providers.stream_chat(target, sent, [], guard=model_guard, transport=transport,
+                                                             reasoning=think):
                         if session_id in _STOP:
                             break
+                        if event["type"] == "reasoning_refused":
+                            # The server does not take the setting: it is asked without it, now and from now on.
+                            think = None
+                            _remember_no_reasoning(db, chosen)
+                            note = f"{target.model} does not take a reasoning setting, so it thinks as it does by default."
+                            meta["notices"].append(note)
+                            yield {"type": "notice", "text": note}
+                            continue
                         if event["type"] in ("text", "reasoning"):
                             if event["type"] == "text":
                                 answer += event["text"]
@@ -631,6 +712,7 @@ async def run_turn(
                         elif event["type"] == "done":
                             stop_reason = str(event.get("stop") or "")
                             written = int((event.get("usage") or {}).get("output") or 0)
+                            counted = int((event.get("usage") or {}).get("input") or 0)
                 except (asyncio.CancelledError, GeneratorExit):
                     # The page closed the stream (Stop, or the tab went away).
                     meta["stopped"] = True
@@ -641,11 +723,14 @@ async def run_turn(
                     row.meta_json = json.dumps(meta, ensure_ascii=False)
                     db.commit()
 
+                if counted:
+                    # The server's count of this request corrects the next estimates for this model.
+                    contextfit.calibrate(target, contextfit.tokens(sent, tools), counted)
                 if session_id in _STOP or (refused is None and stop_reason not in providers.CUT_OFF):
                     break
                 # The server refused the request as too long, or cut the answer off at a length limit.
                 room = room or await contextfit.room(target, guard=model_guard, transport=transport)
-                request = contextfit.tokens(sent, tools)
+                request = int(contextfit.tokens(sent, tools) * contextfit.ratio(target))
                 # What the model wrote: its text, its thinking and the step it was writing (the page, the file).
                 step_chars = sum(len(json.dumps(c.get("arguments") or {}, ensure_ascii=False)) for c in calls)
                 wrote = written or contextfit.text_tokens(len(answer) + thought + step_chars)
@@ -720,8 +805,11 @@ async def run_turn(
                     yield event
                 result: chattools.Outcome = holder["result"]
                 saved_lines += [m for m in result.memory if m.get("action") == "saved"]
-                _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
-                message = {"role": "tool", "content": result.content, "tool_call_id": call["id"], "name": call["name"]}
+                saved = _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
+                # On a model's own server a big result goes as its start and where the rest is (result_read):
+                # the whole of it is kept with the chat, and the conversation stays small.
+                shown = chattools.by_reference(result.content, saved.id) if target.kind != "cloud" else result.content
+                message = {"role": "tool", "content": shown, "tool_call_id": call["id"], "name": call["name"]}
                 if result.images and ctx.vision:
                     message["images"] = result.images
                 messages.append(message)
@@ -998,11 +1086,14 @@ async def _fit_events(db: Session, session: ChatSession, target: providers.Targe
     (`messages`), what to send (`sent`) and the room (`room`, None when not
     looked up) in `out`. A summary is shown as a step and saved with the chat."""
     out.update(messages=messages, sent=contextfit.clean(messages), room=None)
-    if contextfit.tokens(messages, tools) <= contextfit.FLOOR and not tight:
+    scale = contextfit.ratio(target)
+    if contextfit.tokens(messages, tools) * scale <= contextfit.FLOOR and not tight:
         return
     room = await contextfit.room(target, guard=guard, transport=transport)
     out["room"] = room
-    fitted = contextfit.fit(messages, tools, room.size, tight=tight)
+    # A model on the person's own server is kept small (contextfit.COMPACT_AT, COMPACT_TO).
+    local = target.kind != "cloud"
+    fitted = contextfit.fit(messages, tools, room.size, tight=tight, local=local, scale=scale)
 
     async def ask(prompt: list[dict[str, Any]]) -> str:
         text = ""
@@ -1062,7 +1153,7 @@ async def _fit_events(db: Session, session: ChatSession, target: providers.Targe
             messages = [*messages[:start - 1], contextfit.with_work(user, note), *messages[end:]]
         else:
             break
-        fitted = contextfit.fit(messages, tools, room.size, tight=tight)
+        fitted = contextfit.fit(messages, tools, room.size, tight=tight, local=local, scale=scale)
     out.update(messages=messages, sent=fitted.messages)
 
 

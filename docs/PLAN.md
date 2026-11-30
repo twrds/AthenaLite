@@ -508,6 +508,24 @@ Each stage ends with its tests passing on all three platforms.
    (`-c safe.directory`), so Git no longer refuses a copy Windows lists as another account's; when Git still
    refuses, Settings says what Git said and the one command that fixes it, instead of "not installed with Git".
 
+   **0.3.8**: a local model's chat stays small, and the person sets how much a model thinks.
+   - Context: a model on the person's own server re-reads the whole request whenever its start changes, at a few
+     hundred tokens a second. Past 60% of its room the request is made smaller, down to 35%
+     (`contextfit.COMPACT_AT`, `COMPACT_TO`, `marks`), and then grows again untouched, so the server's cache works
+     between the two; cloud models keep the room up to the answer's share. The estimate is corrected by what the
+     server counted (`contextfit.calibrate`, `ratio`). On a local model a step result over 12,000 characters goes as
+     its first 6,000 and where the rest is; `result_read` reads more, and the whole result stays with the chat.
+   - Reasoning (`src/reasoning.py`, `static/js/reasoning.js`, mockup `docs/mockups/reasoning.html`, option A): a pill
+     beside the model shows only what the model takes: Auto, Off, Low, Medium, High for models with levels (Claude,
+     GPT-5, Gemini, gpt-oss), Auto, Off, On for models that switch (Qwen3, DeepSeek R1 and others), nothing for the
+     rest. Auto sends nothing. The choice is kept per model (`reasoningChoice`). Claude gets `output_config.effort`
+     (Off: Sonnet 5.5 thinks only between steps, Opus 5.5 gets its least); llama.cpp, vLLM and LM Studio get
+     `chat_template_kwargs.enable_thinking` (and `reasoning_effort` for levels); Ollama gets `think`. A server that
+     refuses the setting is asked again without it, the chat says so once, and the pill hides for that model
+     (`noReasoning`).
+   - The chat box: a new chat starts on the model used last (the Settings default until one was used), and a new
+     chat's text, attachments, mentions, model, web and permission setting stay as they were left until it is sent.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

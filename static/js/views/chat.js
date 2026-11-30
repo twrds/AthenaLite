@@ -19,13 +19,16 @@ import { renderMarkdown } from "../markdown.js";
 import { mentionPalette } from "../mention.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
-import { modelMenu, modelName } from "../modelmenu.js";
+import { modelMenu, modelName, recentModels, rememberModel } from "../modelmenu.js";
+import * as reasoning from "../reasoning.js";
 import { memoryLines } from "./memory.js";
 
 /** sessionId -> {messages, running, stream, listeners:Set} */
 const active = new Map();
 /** Model chosen before the chat exists. */
 let pendingModel = null;
+/** Where a new chat's draft is kept until it is sent (`draft` in renderChat). */
+export const DRAFT_KEY = "athena-lite-new-chat-draft";
 
 /* ---------- Session list (for the rail) ---------- */
 
@@ -395,11 +398,55 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     // A long paste goes as a file in Vault/Attachments, like an upload.
     onLongPaste: (item) => uploadFiles([new File([item.text], item.name, { type: "text/plain" })]),
   });
+  // A new chat keeps what was written and picked until it is sent: leaving and coming back finds it as it was.
+  const draft = {
+    on: !docked && !route?.sub,
+    // Nothing is saved until the draft was read back: an early render must not write an empty box over it.
+    ready: false,
+    save() {
+      if (!this.on || !this.ready || st.id) return;
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({
+          text: box.value, attachments: st.attachments, references: st.references, model: getPending(), web: st.web, mode: st.mode,
+        }));
+      } catch {
+        /* private mode: no draft */
+      }
+    },
+    restore() {
+      if (!this.on) return;
+      this.ready = true;
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      } catch {
+        saved = null;
+      }
+      if (!saved || typeof saved !== "object") return;
+      if (typeof saved.text === "string" && saved.text) box.value = saved.text;
+      if (Array.isArray(saved.attachments)) st.attachments = saved.attachments.filter((a) => a?.path);
+      if (Array.isArray(saved.references)) st.references = saved.references.filter((r) => r?.kind && r?.id);
+      if (saved.model?.model && !getPending()) setPending(saved.model);
+      if (typeof saved.web === "boolean") st.web = saved.web;
+      if (saved.mode === "ask" || saved.mode === "auto") st.mode = saved.mode;
+    },
+    clear() {
+      try {
+        localStorage.removeItem(DRAFT_KEY);
+      } catch {
+        /* nothing kept */
+      }
+    },
+  };
   const chipsRow = h("div", { class: "composer-chips" });
   const fileInput = h("input", { type: "file", multiple: true, hidden: true });
   const webPill = h("button", { class: "pill", type: "button", title: "Let Athena search and read the web" }, icon("globe", { size: 14 }), "Web");
   const modePill = h("button", { class: "pill", type: "button" }, icon("shield", { size: 14 }), h("span"));
   const modelPill = h("button", { class: "pill model-pill", type: "button", "aria-haspopup": "listbox" }, h("span"), icon("down", { size: 12 }));
+  // How much the model thinks (static/js/reasoning.js): shown only for a model that can be steered.
+  const reasonPill = h("button", { class: "pill reason-pill", type: "button", "aria-haspopup": "listbox", "aria-expanded": "false",
+    title: "How much the model thinks before answering" }, icon("spark", { size: 14 }), h("span", { class: "rp-level" }), icon("down", { size: 12 }));
+  const reasonMenu = h("div", { class: "menu right up reason-menu", hidden: true, role: "listbox" });
   const sendBtn = h("button", { class: "send", type: "button", "aria-label": "Send" }, icon("up"));
   const hint = h("div", { class: "hint" });
   const menu = h("div", { class: "menu", hidden: true, role: "menu" });
@@ -425,6 +472,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     h("div", { class: "crow" },
       h("div", { class: "menu-wrap" }, plusBtn, menu), atBtn, fileInput, webPill, modePill,
       h("span", { class: "sp" }),
+      h("div", { class: "menu-wrap" }, reasonPill, reasonMenu),
       h("div", { class: "menu-wrap" }, modelPill, h("div", { class: "menu right up model-menu", hidden: true, role: "listbox" })),
       sendBtn));
 
@@ -450,7 +498,8 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   /* -- rendering -- */
 
   function currentModel() {
-    return st.session?.model ?? getPending() ?? store.state.boot?.model ?? null;
+    // A new chat starts on the model used last; the Settings default until one was used.
+    return st.session?.model ?? getPending() ?? (st.id ? null : recentModels()[0]) ?? store.state.boot?.model ?? null;
   }
 
   function renderPills() {
@@ -460,12 +509,17 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     modePill.title = st.mode === "ask" ? "Asks before changing anything" : "Works without asking, except for important steps";
     const model = currentModel();
     modelPill.querySelector("span").textContent = modelLabel(model);
+    const kind = reasoning.controlOf(model);
+    reasonPill.hidden = docked || !kind;
+    reasonPill.dataset.level = reasoning.chosen(model);
+    reasonPill.querySelector("span").textContent = reasoning.chosen(model) === "auto" ? "Reasoning" : reasoning.labelOf(model);
     hint.textContent = !model ? "Choose a model in Settings, Models."
       : `${whereItRuns(model)}${st.session?.memory === false ? " Memory is off in this chat." : ""}`;
     const running = Boolean(st.entry?.running);
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
     sendBtn.disabled = !running && box.isEmpty() && !st.attachments.length && !st.references.length;
+    draft.save();
   }
 
   function renderChips() {
@@ -596,9 +650,11 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
 
   async function load() {
     if (!st.id) {
+      if (!firstMessage) draft.restore();
       // "Ask about this" in the Vault opens a new chat with the file attached.
       if (!docked && store.state.pendingAttachments?.length) {
-        st.attachments = store.state.pendingAttachments.map(({ path, name, display, rel }) => ({ path: rel ?? path, name, display }));
+        const added = store.state.pendingAttachments.map(({ path, name, display, rel }) => ({ path: rel ?? path, name, display }));
+        st.attachments = [...st.attachments.filter((a) => !added.some((b) => b.path === a.path)), ...added];
         store.state.pendingAttachments = null;
       }
       attach(entryFor("__new__", []));
@@ -655,7 +711,8 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   async function ensureSession() {
     if (st.id) return st.id;
     const body = appId ? { app: appId } : {};
-    if (getPending()) body.model = getPending();
+    const start = getPending() ?? (docked ? null : recentModels()[0]);
+    if (start) body.model = start;
     const { session } = await api.post("/api/chat/sessions", body);
     setPending(null);
     st.id = session.id;
@@ -681,16 +738,20 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     }
     const text = box.value.trim();
     if (!text && !st.attachments.length && !st.references.length) return;
+    const wasNew = !st.id;
     try {
       await ensureSession();
     } catch (error) {
       toast(error.message);
       return;
     }
+    // The model a message goes to is the one used last, for the next new chat.
+    if (currentModel()?.model) rememberModel(currentModel());
     const attachments = st.attachments.splice(0);
     const references = st.references.splice(0);
     mention.close({ restore: false });
     box.value = "";
+    if (wasNew) draft.clear();
     renderChips();
     send(st.entry, { text, attachments, references: references.map(({ kind, id }) => ({ kind, id })), web: st.web, mode: st.mode }, references);
     renderPills();
@@ -746,6 +807,33 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     renderPills();
   }
 
+  function openReasonMenu() {
+    const model = currentModel();
+    const kind = reasoning.controlOf(model);
+    if (!kind) return;
+    const now = reasoning.chosen(model);
+    openMenu(reasonMenu, [
+      h("div", { class: "menu-label", text: `Reasoning for ${modelName(model)}` }),
+      ...reasoning.ROWS[kind].map(([key, name, note]) => h("button", {
+        class: "rm-row", type: "button", role: "option", "aria-selected": String(now === key),
+        onclick: async (event) => {
+          event.stopPropagation();
+          closeMenus();
+          try {
+            await reasoning.choose(model, key);
+          } catch (error) {
+            toast(error.message);
+          }
+          renderPills();
+        },
+      }, h("span", { class: "rm-top" }, h("span", { class: "rm-name", text: name }), now === key ? icon("check", { size: 14 }) : null),
+      h("span", { class: "rm-note", text: note }))),
+      /opus-5|fable|mythos/.test((model?.model ?? "").toLowerCase())
+        ? h("div", { class: "menu-note", text: "This model cannot turn thinking off; Off gives it the least." }) : null,
+    ]);
+    reasonPill.setAttribute("aria-expanded", String(!reasonMenu.hidden));
+  }
+
   function openModelMenu() {
     if (models.isOpen()) {
       models.close();
@@ -772,6 +860,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   webPill.addEventListener("click", () => { st.web = !st.web; renderPills(); });
   modePill.addEventListener("click", () => { st.mode = st.mode === "ask" ? "auto" : "ask"; renderPills(); });
   modelPill.addEventListener("click", (event) => { event.stopPropagation(); openModelMenu(); });
+  reasonPill.addEventListener("click", (event) => { event.stopPropagation(); openReasonMenu(); });
   plusBtn.addEventListener("click", (event) => {
     event.stopPropagation();
     openMenu(menu, [

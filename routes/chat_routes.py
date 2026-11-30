@@ -65,6 +65,13 @@ def create(payload: dict[str, Any] = Body(default={}), db: Session = Depends(get
     return {"session": chat.session_summary(session)}
 
 
+@router.post("/reasoning")
+def reasoning(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """How much a model thinks: `{model, level}`, kept per model."""
+    model = payload.get("model")
+    return {"choices": chat.set_reasoning(db, model if isinstance(model, dict) else None, payload.get("level"))}
+
+
 @router.get("/sessions/{session_id}")
 def read(session_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     session = chat.get_session(db, session_id)

@@ -1720,6 +1720,20 @@ textarea.input.wf-area { height: auto; padding: 8px 10px; resize: vertical; line
 
 /* The model menu, one level at a time (modelmenu.js). */
 .menu.mm { width: 300px; max-height: 420px; }
+/* How much the model thinks: a pill beside the model, a row per level with a line on what it does. */
+.reason-pill .rp-level { overflow: hidden; text-overflow: ellipsis; }
+.reason-pill[data-level="auto"] .rp-level { color: var(--ink-3); }
+.reason-menu { min-width: 260px; }
+.rm-row { display: block; width: 100%; padding: 7px 10px; border-radius: var(--r-sm); text-align: left; color: var(--ink); }
+.rm-row:hover { background: var(--hover); }
+.rm-row:active { background: var(--press); }
+.rm-row:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -2px; }
+.rm-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rm-name { font-size: 13px; }
+.rm-row[aria-selected="true"] .rm-name { font-weight: 600; }
+.rm-row svg.i { flex: none; color: var(--ink); }
+.rm-note { display: block; margin-top: 1px; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+.reason-menu .menu-note { max-width: 260px; line-height: 1.45; }
 .mm-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: var(--r-sm); font-size: 13px; text-align: left; text-decoration: none; color: var(--ink); }
 .mm-row:hover { background: var(--hover); }
 .mm-row:active { background: var(--press); }

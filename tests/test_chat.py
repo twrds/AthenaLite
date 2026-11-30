@@ -688,3 +688,26 @@ def test_a_long_file_is_written_in_parts(db, vault) -> None:
     assert (vault / "Notes" / "crlf.md").read_bytes() == b"one\r\ntwo\r\n", "what was written before stays as it was"
     told = fake.requests[2]["body"]["messages"][-1]["content"]
     assert told == f"Updated {Path('Vault') / 'Notes' / 'long.md'}. Added 9 characters; it has 18 now."
+
+
+def test_a_big_result_goes_as_its_start_and_the_rest_is_read_on_request(db, vault) -> None:
+    from core.database import ChatMessage
+    from src import chattools as tools
+
+    (vault / "Notes" / "long.md").write_text("".join(f"Line {n} of the report.\n" for n in range(1, 2_001)), encoding="utf-8")
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "read_file", {"path": "Notes/long.md"})], [("text", "Read.")]])
+    run(session.id, "Read the report", fake)
+    shown = fake.requests[1]["body"]["messages"][-1]["content"]
+    row = db.query(ChatMessage).filter_by(session_id=session.id, role="tool").one()
+    assert len(row.content) > tools.BIG_RESULT, "the whole result is kept with the chat"
+    assert len(shown) < tools.BIG_RESULT_HEAD + 300 and "Line 1 of the report." in shown and "Line 2000 " not in shown
+    assert shown.endswith(f"The rest is kept: read it with result_read, step {row.id}, from {shown.index(chr(10) + chr(10) + '[This')}.]")
+    ctx = tools.ToolContext(vault=vault, session_id=session.id)
+    more = asyncio.run(tools.result_read({"step": row.id, "start": len(row.content) - 30, "length": 100}, ctx))
+    assert more.content.startswith(f"Characters {len(row.content) - 30:,} to {len(row.content):,} of {len(row.content):,} "
+                                   "of the result of read_file: That is the end.")
+    assert "Line 2000 of the report." in more.content
+    other = tools.ToolContext(vault=vault, session_id="another-chat")
+    with pytest.raises(tools.ToolError, match="There is no step result"):
+        asyncio.run(tools.result_read({"step": row.id}, other))

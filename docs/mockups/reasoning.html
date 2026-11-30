@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reasoning control mockup · Athena Lite</title>
+<!-- Uses the app's own stylesheet and icons. Serve the repo root:
+     python3 -m http.server 8766 --bind 127.0.0.1
+     then open http://127.0.0.1:8766/docs/mockups/reasoning.html -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- New (would go in athena.css) ---------- */
+
+/* The reasoning pill sits between the permission pill and the model pill. */
+.reason-pill .rp-word { color: var(--ink-3); }
+.reason-pill[data-level="off"] .rp-level { color: var(--ink-3); }
+
+/* Its menu: a row per level, with one line on what it does. */
+.reason-menu { min-width: 260px; }
+.rm-row { display: block; width: 100%; padding: 7px 10px; border-radius: var(--r-sm); text-align: left; color: var(--ink); }
+.rm-row:hover { background: var(--hover); }
+.rm-row:active { background: var(--press); }
+.rm-row:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -2px; }
+.rm-row .rm-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rm-row .rm-name { font-size: 13px; }
+.rm-row .rm-note { display: block; margin-top: 1px; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+.rm-row svg.i { flex: none; color: var(--ink); }
+.rm-row[aria-selected="true"] .name { font-weight: 600; }
+.reason-menu .menu-note { max-width: 260px; line-height: 1.45; }
+
+/* Option B: a segmented row at the foot of the model menu. */
+.mm-reason { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; border-top: 1px solid var(--line); margin-top: 4px; }
+.mm-reason .lbl { font-size: 12px; color: var(--ink-3); }
+.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--sunken); }
+.seg button { height: 24px; padding: 0 9px; border-radius: 5px; font-size: 12px; color: var(--ink-2); }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line-2); }
+.seg button:focus-visible { outline: 2px solid var(--ink-3); outline-offset: 1px; }
+
+/* ---------- Mockup chrome only ---------- */
+body { overflow: auto; }
+.mock { max-width: 1180px; margin: 0 auto; padding: 36px 32px 80px; }
+.mock h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.mock .lede { max-width: 760px; margin: 0; color: var(--ink-2); line-height: 1.6; }
+.mock-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.mock h2 { margin: 36px 0 4px; font-size: 16px; font-weight: 600; }
+.mock h2 + p { margin: 0 0 16px; max-width: 760px; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; }
+.mock-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.mock-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.mock-card header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.mock-card h3 { margin: 0 0 3px; font-size: 14px; font-weight: 600; }
+.mock-card header p { margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; }
+.mock-card .space { height: 110px; }
+.mock-card .model-pill { max-width: 118px; }
+.mock-card .crow { min-width: 0; }
+.mock-card .composer-wrap { padding: 10px 12px 14px; }
+.mock-card .composer { max-width: none; }
+.mock-card .fake-box { min-height: 26px; padding: 2px 0; font-size: 14px; color: var(--ink-3); }
+.mock-card .sent { margin: 0 16px 12px; font-size: 12px; color: var(--ink-3); font-family: var(--mono); line-height: 1.5; white-space: pre-wrap; }
+.mock-notes { margin-top: 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.mock-notes section { padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; }
+.mock-notes h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+.mock-notes ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.mock-notes li { margin: 0 0 4px; }
+.mock table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mock th, .mock td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; color: var(--ink-2); }
+.mock th { font-weight: 600; color: var(--ink); }
+.mock code { font: 11.5px var(--mono); }
+</style>
+</head>
+<body>
+<main class="mock">
+  <div class="mock-top">
+    <div>
+      <h1>Reasoning: how much the model thinks</h1>
+      <p class="lede">A control next to the model in the chat box. It shows only the choices the chosen model supports: levels for
+        models that take them, Off and On for models that only switch, and nothing for models that cannot be steered. Each model
+        keeps its own choice. Click the pills to try them; the line under each box shows what would be sent.</p>
+    </div>
+    <button class="btn" id="theme" type="button">Dark</button>
+  </div>
+
+  <h2>Option A: its own pill, beside the model</h2>
+  <p>One click to change it while writing. The pill names the level; the menu says what each level does for this model.</p>
+  <div class="mock-grid" id="option-a"></div>
+
+  <h2>Option B: inside the model menu</h2>
+  <p>Fewer pills in the box. The level is set where the model is picked, as a row at the foot of that menu; the model pill shows it
+    after the name ("Sonnet 5.5 · Low").</p>
+  <div class="mock-grid" id="option-b"></div>
+
+  <div class="mock-notes">
+    <section>
+      <h3>What it does</h3>
+      <ul>
+        <li><b>Auto</b> sends nothing: the model's own default, as today.</li>
+        <li><b>Off</b> asks for no thinking. A model that cannot stop thinking (Claude Opus) gets its least instead, and the menu says so.</li>
+        <li><b>Low, Medium, High</b> for models that take levels. A model that only switches gets On for any of them.</li>
+        <li>Remembered per model, so picking Qwen brings back Qwen's choice and Claude keeps its own.</li>
+        <li>A server that refuses the setting gets the request again without it, and the pill hides for that model from then on.</li>
+        <li>Agents get the same choice in their settings (not shown here).</li>
+      </ul>
+    </section>
+    <section>
+      <h3>How each server is asked</h3>
+      <table>
+        <tr><th>Server</th><th>Off</th><th>Low / Medium / High</th></tr>
+        <tr><td>Anthropic (Claude 4.6 and later)</td><td><code>effort: low</code>, Sonnet 5.5 also <code>thinking: between_tools</code></td><td><code>output_config.effort</code></td></tr>
+        <tr><td>llama.cpp, vLLM, LM Studio</td><td><code>chat_template_kwargs.enable_thinking: false</code></td><td>the same <code>true</code>, plus <code>reasoning_effort</code></td></tr>
+        <tr><td>Ollama</td><td><code>think: false</code></td><td><code>think: true</code>, or the level for gpt-oss</td></tr>
+        <tr><td>OpenAI, OpenRouter, Gemini</td><td>their lowest</td><td><code>reasoning_effort</code> / <code>reasoning.effort</code> / thinking budget</td></tr>
+      </table>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { h } from "../../static/js/dom.js";
+import { icon } from "../../static/js/icons.js";
+
+const MODELS = [
+  { id: "claude", name: "Claude Sonnet 5.5", where: "Anthropic", kind: "levels", level: "auto",
+    about: "Takes levels. Off is its least: it thinks only between steps." },
+  { id: "qwen", name: "qwen3.8-flash-next", where: "llama.cpp on a home server", kind: "switch", level: "off",
+    about: "Only switches thinking on or off." },
+  { id: "plain", name: "llama-3.3-8b-instruct", where: "LM Studio", kind: "none", level: "auto",
+    about: "Cannot be steered: no reasoning control is shown." },
+];
+
+const LEVELS = {
+  levels: [
+    ["auto", "Auto", "The model decides, as it does today."],
+    ["off", "Off", "Answers straight away. Fastest, least careful."],
+    ["low", "Low", "A little thinking. Good for most chat."],
+    ["medium", "Medium", "More care for plans, numbers and code."],
+    ["high", "High", "The most care. Slow, and fills the context faster."],
+  ],
+  switch: [
+    ["auto", "Auto", "The model decides, as it does today."],
+    ["off", "Off", "No thinking. Much faster, and the chat stays small."],
+    ["on", "On", "Thinks before answering. Slower, and uses room."],
+  ],
+};
+
+function sent(model) {
+  const level = model.level;
+  if (model.kind === "none" || level === "auto") return "(nothing extra is sent)";
+  if (model.id === "claude") {
+    return level === "off" ? '"thinking": {"type": "between_tools"},\n"output_config": {"effort": "low"}' : `"output_config": {"effort": "${level}"}`;
+  }
+  return `"chat_template_kwargs": {"enable_thinking": ${level === "on"}}`;
+}
+
+function label(model) {
+  return (LEVELS[model.kind] ?? []).find(([key]) => key === model.level)?.[1] ?? "";
+}
+
+let openMenu = null;
+document.addEventListener("click", () => { if (openMenu) { openMenu.hidden = true; openMenu = null; } });
+
+function levelMenu(model, repaint) {
+  const menu = h("div", { class: "menu right up reason-menu", role: "listbox", hidden: true });
+  menu.append(h("div", { class: "menu-label", text: `Reasoning for ${model.name}` }));
+  for (const [key, name, note] of LEVELS[model.kind]) {
+    const on = model.level === key;
+    menu.append(h("button", { class: "rm-row", type: "button", role: "option", "aria-selected": String(on),
+      onclick: (event) => { event.stopPropagation(); model.level = key; repaint(); } },
+    h("span", { class: "rm-top" }, h("span", { class: "rm-name", text: name }), on ? icon("check", { size: 14 }) : null), h("span", { class: "rm-note", text: note })));
+  }
+  if (model.id === "claude") menu.append(h("div", { class: "menu-note", text: "Claude Opus cannot turn thinking off; Off gives it the least." }));
+  return menu;
+}
+
+function card(model, option) {
+  const root = h("div", { class: "mock-card" });
+  function paint() {
+    root.replaceChildren();
+    root.append(h("header", {}, h("h3", { text: model.name }), h("p", { text: `${model.where}. ${model.about}` })));
+    root.append(h("div", { class: "space" }));
+    const crow = h("div", { class: "crow" },
+      h("button", { class: "icon-btn", type: "button", "aria-label": "Add files" }, icon("plus")),
+      h("button", { class: "pill on", type: "button", title: "Web" }, icon("globe", { size: 14 })),
+      h("span", { class: "sp" }));
+    if (option === "a") {
+      if (model.kind !== "none") {
+        const menu = levelMenu(model, paint);
+        const pill = h("button", { class: "pill reason-pill", type: "button", "data-level": model.level, "aria-haspopup": "listbox",
+          title: "How much the model thinks before answering",
+          onclick: (event) => { event.stopPropagation(); if (openMenu && openMenu !== menu) openMenu.hidden = true; menu.hidden = !menu.hidden; openMenu = menu.hidden ? null : menu; } },
+        icon("spark", { size: 14 }), h("span", { class: "rp-level", text: model.level === "auto" ? "Reasoning" : label(model) }), icon("down", { size: 12 }));
+        crow.append(h("div", { class: "menu-wrap" }, pill, menu));
+      }
+      crow.append(h("button", { class: "pill model-pill", type: "button" }, h("span", { text: model.name }), icon("down", { size: 12 })));
+    } else {
+      const menu = h("div", { class: "menu right up model-menu", role: "listbox", hidden: true });
+      menu.append(h("div", { class: "menu-label", text: "Recent" }));
+      for (const other of MODELS) {
+        const on = other.id === model.id;
+        menu.append(h("button", { class: "mm-row", type: "button", role: "option", "aria-selected": String(on) },
+          h("span", { class: "name", text: other.name }), h("span", { class: "meta", text: other.where }), on ? icon("check", { size: 14 }) : null));
+      }
+      if (model.kind !== "none") {
+        const seg = h("div", { class: "seg", role: "group", "aria-label": "Reasoning" });
+        for (const [key, name] of LEVELS[model.kind]) {
+          seg.append(h("button", { type: "button", "aria-pressed": String(model.level === key), text: name,
+            onclick: (event) => { event.stopPropagation(); model.level = key; paint(); root.querySelector(".model-menu").hidden = false; openMenu = root.querySelector(".model-menu"); } }));
+        }
+        menu.append(h("div", { class: "mm-reason" }, h("span", { class: "lbl", text: "Reasoning" }), seg));
+      } else {
+        menu.append(h("div", { class: "menu-note", text: "This model has no reasoning setting." }));
+      }
+      const name = model.kind !== "none" && model.level !== "auto" ? `${model.name} · ${label(model)}` : model.name;
+      crow.append(h("div", { class: "menu-wrap" },
+        h("button", { class: "pill model-pill", type: "button", "aria-haspopup": "listbox",
+          onclick: (event) => { event.stopPropagation(); if (openMenu && openMenu !== menu) openMenu.hidden = true; menu.hidden = !menu.hidden; openMenu = menu.hidden ? null : menu; } },
+        h("span", { text: name }), icon("down", { size: 12 })), menu));
+    }
+    crow.append(h("button", { class: "send", type: "button", "aria-label": "Send" }, icon("up")));
+    root.append(h("div", { class: "composer-wrap" }, h("div", { class: "composer" },
+      h("div", { class: "fake-box", text: "Plan the Q2 forecast for the two new models" }), crow)));
+    root.append(h("p", { class: "sent", text: sent(model) }));
+  }
+  paint();
+  return root;
+}
+
+const a = document.getElementById("option-a");
+const b = document.getElementById("option-b");
+MODELS.forEach((m) => a.append(card({ ...m }, "a")));
+MODELS.forEach((m) => b.append(card({ ...m }, "b")));
+
+const theme = document.getElementById("theme");
+theme.addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme !== "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  theme.textContent = dark ? "Light" : "Dark";
+});
+</script>
+</body>
+</html>

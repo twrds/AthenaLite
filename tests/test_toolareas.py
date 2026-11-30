@@ -150,4 +150,4 @@ def test_an_agent_run_names_its_own_tools_and_gets_no_areas(db, vault) -> None:
     ctx = chattools.ToolContext(vault=vault, allowed=frozenset({"read_file", "create_word"}))
     toolareas.start(db, session, "Hi", ctx)
     assert ctx.areas is None
-    assert {t["name"] for t in chattools.definitions(ctx)} == {"read_file", "create_word"}
+    assert {t["name"] for t in chattools.definitions(ctx)} == {"read_file", "create_word", "result_read"}

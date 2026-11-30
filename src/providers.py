@@ -503,8 +503,18 @@ async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, An
 
 
 def _request(target: Target, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
-             max_tokens: int | None, temperature: float | None) -> tuple[str, dict[str, str], dict[str, Any]]:
+             max_tokens: int | None, temperature: float | None, reasoning: str | None = None) -> tuple[str, dict[str, str], dict[str, Any]]:
     """(path, headers, body) for one streamed chat request."""
+    path, headers, body = _request_body(target, messages, tools, max_tokens=max_tokens, temperature=temperature)
+    # How much the model thinks (src/reasoning.py): nothing for auto.
+    from src import reasoning as thinking
+
+    body.update(thinking.fields(target.dialect, target.base_url, target.model, reasoning, provider=target.provider))
+    return path, headers, body
+
+
+def _request_body(target: Target, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
+                  max_tokens: int | None, temperature: float | None) -> tuple[str, dict[str, str], dict[str, Any]]:
     headers = {"Content-Type": "application/json", **target.extra_headers}
     if target.dialect == "anthropic":
         system, wire = anthropic_messages(messages)
@@ -550,8 +560,11 @@ async def stream_chat(
     max_tokens: int | None = None,
     temperature: float | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    reasoning: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """`max_tokens` None lets the answer be as long as the model's room allows."""
+    """`max_tokens` None lets the answer be as long as the model's room allows.
+    `reasoning` is the person's choice (src/reasoning.py); a server that
+    refuses it is asked again without it, and a `reasoning_refused` event says so."""
     if not target.model:
         raise BadRequest("Choose a model first, in the composer or in Settings, Models.")
     if target.dialect == "anthropic" and max_tokens is None:
@@ -559,7 +572,9 @@ async def stream_chat(
         for cap in (ANTHROPIC_MAX_TOKENS, *ANTHROPIC_FALLBACKS):
             try:
                 async for event in stream_chat(target, messages, tools, guard=guard, max_tokens=cap,
-                                               temperature=temperature, transport=transport):
+                                               temperature=temperature, transport=transport, reasoning=reasoning):
+                    if event.get("type") == "reasoning_refused":
+                        reasoning = None
                     yield event
                 return
             except ModelError as exc:
@@ -567,7 +582,11 @@ async def stream_chat(
                     raise
                 log.info("%s refused max_tokens %d, trying less", target.model, cap)
         return
-    path, headers, body = _request(target, messages, tools or [], max_tokens=max_tokens, temperature=temperature)
+    path, headers, body = _request(target, messages, tools or [], max_tokens=max_tokens, temperature=temperature,
+                                   reasoning=reasoning)
+    from src import reasoning as thinking
+
+    sent_reasoning = set(thinking.fields(target.dialect, target.base_url, target.model, reasoning, provider=target.provider))
     url = build_url(target.root(), path, guard or Guard(endpoint_enabled=True))
     decode = {"anthropic": _stream_anthropic, "ollama": _stream_ollama}.get(target.dialect, _stream_openai)
     name = target.label or target.provider
@@ -587,6 +606,12 @@ async def stream_chat(
                                 if "stream_options" in body and "stream_options" in text and not started:
                                     # An older server that does not know the option: ask without it.
                                     body = {k: v for k, v in body.items() if k != "stream_options"}
+                                    continue
+                                if sent_reasoning and not started and thinking.rejected(response.status_code, text):
+                                    # It does not take the reasoning setting: ask without it, and say so.
+                                    body = {k: v for k, v in body.items() if k not in sent_reasoning}
+                                    sent_reasoning = set()
+                                    yield {"type": "reasoning_refused"}
                                     continue
                                 raise _error_from(response.status_code, text, target)
                             async for event in decode(response):

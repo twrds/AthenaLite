@@ -240,6 +240,8 @@ await test("attaching a folder", async () => {
 });
 
 await test("the model menu shows providers first, then one provider's models, with Recent on top", async () => {
+  // Earlier tests sent messages, which counts their model as used: start from none.
+  window.localStorage.removeItem("athena-lite-recent-models");
   routes["GET /api/chat/models"] = () => ({ groups: [
     { label: "Ollama", kind: "local", models: [{ kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "qwen3:14b" },
       { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "llama3:8b" }] },

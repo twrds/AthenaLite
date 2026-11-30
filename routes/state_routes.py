@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from core import config, netlog
 from core.database import get_db, get_pref
 from routes.prefs_routes import public_prefs
-from src import firstrun, tokencount, updates
+from src import firstrun, reasoning, tokencount, updates
 
 router = APIRouter(tags=["state"])
 
@@ -32,6 +32,9 @@ def state(db: Session = Depends(get_db)) -> dict[str, Any]:
         "egress": netlog.summary(db),
         "update": updates.summary(),
         "tokens": tokencount.summary(),
+        # How much each model thinks: which models take which choices, what was chosen, and which servers refused it.
+        "reasoning": {"table": reasoning.table(), "choices": get_pref(db, "reasoningChoice", {}) or {},
+                      "refused": get_pref(db, "noReasoning", []) or []},
     }
 
 
