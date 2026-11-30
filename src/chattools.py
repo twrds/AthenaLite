@@ -503,19 +503,26 @@ async def graph_query(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return Outcome(_cap(answer or "No answer."), f"Asked the knowledge graph \"{question[:60]}\"")
 
 
-@tool("read_file", "Read a file as text: Word, Excel, PowerPoint, PDF, CSV, markdown, code and other text files.",
-      _schema({"path": PATH}, ["path"]), "read")
+@tool("read_file", "Read a file as text: Word, Excel, PowerPoint, PDF, CSV, markdown, code and other text files. "
+      "A long sheet or CSV shows its first rows; rows reads others.",
+      _schema({"path": PATH,
+               "rows": {"type": "string", "description": "Excel or CSV only: the rows to read after the header row, like 21-120."},
+               "sheet": {"type": "string", "description": "Excel only: the one sheet to read."}}, ["path"]), "read")
 async def read_file(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     from src import office
 
     path = resolve(ctx, args.get("path"))
     if not path.is_file():
         raise ToolError(f"{display(ctx, path)} does not exist.")
-    result = office.read_file(path, hints=True)
+    result = office.read_file(path, hints=True, rows=args.get("rows") or None, sheet=args.get("sheet") or None)
     meta = result.get("meta") or {}
     extra = f", {plural(meta['pages'], 'page')}" if meta.get("pages") else f", {plural(len(meta['sheets']), 'sheet')}" if meta.get("sheets") else ""
     note = "\n[the file was longer and was cut]" if result.get("truncated") else ""
-    return Outcome(_cap(result["text"] + note, 60_000), f"Read {path.name}{extra}")
+    step = f"Read {path.name}{extra}"
+    if args.get("rows"):
+        first, last = office.parse_rows(args["rows"]) or (0, 0)
+        step = f"Read rows {first}-{last} of {path.name}"
+    return Outcome(_cap(result["text"] + note, 60_000), step)
 
 
 @tool("look_at", "Look at pages of a PDF, or an image file, as pictures: drawings, charts, timelines, tables drawn as shapes, "

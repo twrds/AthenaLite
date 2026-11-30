@@ -464,6 +464,37 @@ Each stage ends with its tests passing on all three platforms.
    message is gone: the model installs from a link, and Settings, Skills has its own box. The mockup is
    `docs/mockups/composer.html`.
 
+   **0.3.4**: spreadsheets no longer fill the model's room. Excel keeps 15 to 17 digits behind a cell that shows two,
+   the reader wrote them all, and Qwen and Llama tokenizers count every digit, so a 240-row allocation sheet came to
+   about 58,000 tokens. Numbers are now read rounded (`office.number_text`): 2 decimals from 1 up, 4 significant digits
+   below 1, more when the cell's format shows more, and percent formats as percents; a CSV value with five or more
+   decimals is rounded the same way. For a model, a sheet or CSV over 200 rows shows its first 20 with the count, and
+   `read_file` takes `rows` ("21-120", at most 200) and `sheet` to read another stretch; the note points to
+   `run_python` for work over every row. Search, previews and mail keep reading the whole table. The context estimate
+   (`contextfit.text_cost`) counts each digit as a token, so a table of numbers is no longer guessed at a third of
+   its size.
+
+   **0.3.5 (planned, awaiting John's OK): tool areas.** Every message now carries all 46 tool definitions, about 8,900
+   tokens, plus every tool of every connection. Chat would carry a core
+   set and open the rest on demand:
+   - Core, always (about 3,100 tokens): web_search, web_fetch, list_files, search_files, vault_search, read_file,
+     look_at, write_file, edit_file, run_python, the skill tools and the memory tools.
+   - Areas: documents (create and edit Word, Excel and slides, move_to_trash; about 1,300), notes (note_read,
+     note_write, notes_search, note_links, graph_query; about 1,000), mail (about 650, only when an account is set
+     up, as now), calendar (about 1,100, only with a calendar), apps (the app builder; about 1,800), and each
+     connection on its own (Firecrawl, and so on).
+   - An area opens for the rest of the chat when the message has one of its words ("word document", "slides",
+     "note", "email", "meeting", "app", a connection's name), when the message or the model names one of its tools,
+     or when the model calls `open_tools` (one small tool listing the closed areas, a line each). The tool list is
+     rebuilt the next round, as it already is after a skill install. Open areas are kept on the chat in a new
+     nullable column, `ChatSession.open_areas_json`.
+   - The system prompt names the closed areas in one line, so the model knows they exist.
+   - Not for agents and workflows (they already name their tools in `ctx.allowed`). The chat beside an app starts
+     with the apps area open.
+   - Because areas only open, the server's prompt cache is rebuilt once when one opens, not every message.
+   Open decisions: the word lists; whether write_file and edit_file stay core; one area per connection (proposed)
+   or one for all connections.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

@@ -571,3 +571,24 @@ def test_python_that_opens_an_input_by_its_vault_path_is_told_the_name(db, vault
     assert not result.ok and "in the working folder by name: sales.csv" in result.content
     fixed = asyncio.run(chattools.run("run_python", {"code": "print(open('sales.csv').read().split()[1])", "input_files": ["Data/sales.csv"]}, ctx))
     assert fixed.ok and "1" in fixed.content
+
+
+def test_a_long_spreadsheet_is_read_in_stretches(db, vault) -> None:
+    from src import office
+
+    office.write_xlsx(vault / "Allocation.xlsx", [{"name": "Plan", "rows": [["SKU", "Units"]] + [[f"S{n}", n / 3] for n in range(1, 241)]}])
+    session = chat.create_session(db)
+    fake = FakeModel([
+        [("call", "read_file", {"path": "Allocation.xlsx"})],
+        [("call", "read_file", {"path": "Allocation.xlsx", "rows": "21-30"})],
+        [("text", "Read.")],
+    ])
+    events = run(session.id, "Forecast the allocation", fake)
+    steps = [(s["status"], s["label"]) for s in events if s["type"] == "step" and s["status"] == "done"]
+    assert steps == [("done", "Read Allocation.xlsx, 1 sheet"), ("done", "Read rows 21-30 of Allocation.xlsx")]
+    first = fake.requests[1]["body"]["messages"][-1]["content"]
+    assert "| S1 | 0.3333 |" in first and "| S21 |" not in first and "[Rows 1 to 20 of 240, counted after the header row.]" in first
+    second = fake.requests[2]["body"]["messages"][-1]["content"]
+    assert "| S21 | 7 |" in second and "| S30 | 10 |" in second and "| S31 |" not in second
+    spec = next(t for t in fake.requests[0]["body"]["tools"] if t["function"]["name"] == "read_file")["function"]
+    assert set(spec["parameters"]["properties"]) == {"path", "rows", "sheet"}

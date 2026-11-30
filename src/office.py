@@ -6,6 +6,10 @@ Excel, PowerPoint and CSV files.
 - `read_file` turns PDF, Word, Excel, PowerPoint, CSV/TSV and plain text or
   code into one string: pages, sheets and slides are marked, tables come out
   as markdown tables, and big inputs are capped with a line that says so.
+  Numbers with long fractions are rounded (`number_text`): a model counts
+  every digit, and Excel keeps 15 or more behind a cell that shows two. For
+  a model (`hints`), a sheet or CSV over `OUTLINE_AT` rows comes as its first
+  `OUTLINE_ROWS` rows with the count, and `rows` reads another stretch.
 - `write_*` create a file from simple input (markdown for Word, rows for
   Excel and CSV, titles and bullets for PowerPoint). They never replace an
   existing file unless `overwrite=True`.
@@ -48,6 +52,12 @@ MAX_SHEETS = 50
 #: Rows and columns shown per sheet or CSV table. The full counts still go in `meta`.
 MAX_TABLE_ROWS = 1000
 MAX_TABLE_COLS = 50
+#: For a model: a table with more rows than this (after its header) is shown
+#: as its first OUTLINE_ROWS rows; `rows` reads others, at most
+#: MAX_ROWS_PER_READ at a time.
+OUTLINE_AT = 200
+OUTLINE_ROWS = 20
+MAX_ROWS_PER_READ = 200
 #: Office files are zip files. One that claims more than this unpacked, or
 #: packs tighter than this ratio, is refused before anything is inflated.
 MAX_ZIP_UNCOMPRESSED = 400 * 1024 * 1024
@@ -98,17 +108,23 @@ _KIND_LABEL = {"docx": "Word", "xlsx": "Excel", "pptx": "PowerPoint"}
 # ─────────────────────────────── Reading ───────────────────────────────
 
 
-def read_file(path: Path, *, max_chars: int = 60000, hints: bool = False) -> dict:
+def read_file(path: Path, *, max_chars: int = 60000, hints: bool = False,
+              sheet: str | None = None, rows: str | None = None) -> dict:
     """A file as text: `{"kind", "text", "truncated", "meta"}`.
 
     `kind` is text, pdf, docx, xlsx, pptx or csv. When the text is longer
     than `max_chars` it is cut there, a line saying so is added, and
     `truncated` is true. With `hints` (text a model reads), a PDF also names
-    its pages with drawings, charts or images.
+    its pages with drawings, charts or images, and a long sheet or CSV shows
+    its first rows and says how to read more.
+
+    For a workbook or CSV, `rows` ("21-120") reads those rows after the
+    header instead, and `sheet` reads one sheet of a workbook.
     """
     path = Path(path)
     if not isinstance(max_chars, int) or isinstance(max_chars, bool) or max_chars < 1:
         raise BadRequest("max_chars must be a positive whole number.")
+    window = parse_rows(rows)
     _check_readable(path)
     suffix = path.suffix.lower()
     if suffix in LEGACY:
@@ -121,25 +137,51 @@ def read_file(path: Path, *, max_chars: int = 60000, hints: bool = False) -> dic
         kind, text, meta = "docx", *_read_docx(path)
     elif suffix in {".xlsx", ".xlsm"}:
         _check_zip(path, "xlsx")
-        kind, text, meta = "xlsx", *_read_xlsx(path)
+        kind, text, meta = "xlsx", *_read_xlsx(path, outline=hints, window=window, sheet=sheet)
     elif suffix == ".pptx":
         _check_zip(path, "pptx")
         kind, text, meta = "pptx", *_read_pptx(path, max_chars)
     elif suffix in {".csv", ".tsv"}:
-        kind, text, meta = "csv", *_read_csv(path, "\t" if suffix == ".tsv" else ",")
+        kind, text, meta = "csv", *_read_csv(path, "\t" if suffix == ".tsv" else ",", outline=hints, window=window)
     elif _is_text_name(path):
         kind, text, meta = "text", *_read_text(path)
     else:
         shown = suffix or path.name
         raise BadRequest(f"Can't read {shown} files as text.")
 
+    if (sheet or window) and kind not in {"xlsx", "csv"}:
+        raise BadRequest("sheet and rows are for Excel and CSV files.")
     truncated = bool(meta.pop("_stopped", False))
     if len(text) > max_chars:
         truncated = True
         text = text[:max_chars]
     if truncated:
         text = text.rstrip() + f"\n\n[Truncated: showing the first {max_chars:,} characters.]"
+    if hints and meta.get("partial"):
+        shown = [entry["shown"] for entry in meta.get("sheets", [meta]) if entry.get("shown")]
+        after = max(last for _first, last in shown) + 1
+        sheets = " (and sheet, for one sheet)" if len(meta.get("sheets") or []) > 1 else ""
+        text += (
+            f"\n\n[To see other rows, read the file again with rows, like {after}-{after + 99}{sheets}; at most "
+            f"{MAX_ROWS_PER_READ} rows at a time. To work with every row (totals, forecasts, comparisons), use "
+            f"run_python with the file in input_files and {'openpyxl' if kind == 'xlsx' else 'the csv module'}.]"
+        )
     return {"kind": kind, "text": text, "truncated": truncated, "meta": meta}
+
+
+def parse_rows(raw: Any) -> tuple[int, int] | None:
+    """`"21-120"`, `"21"` or `"21-"` as (first, last), counted after the
+    header row; None for nothing. A stretch is at most MAX_ROWS_PER_READ long."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    match = re.fullmatch(r"\s*(\d+)\s*(?:(-|to)\s*(\d*)\s*)?", str(raw))
+    if not match or int(match.group(1)) < 1:
+        raise BadRequest("rows looks like 21-120: the first and last row, counted after the header row.")
+    first = int(match.group(1))
+    last = int(match.group(3)) if match.group(3) else (first + MAX_ROWS_PER_READ - 1 if match.group(2) else first)
+    if last < first:
+        raise BadRequest("In rows, the last row comes after the first, like 21-120.")
+    return first, min(last, first + MAX_ROWS_PER_READ - 1)
 
 
 def _check_readable(path: Path) -> None:
@@ -361,18 +403,21 @@ def _load_xlsx(path: Path, **options: Any) -> tuple[Any, list[str]]:
     return book, dropped
 
 
-def _read_xlsx(path: Path) -> tuple[str, dict]:
+def _read_xlsx(path: Path, *, outline: bool = False, window: tuple[int, int] | None = None,
+               sheet: str | None = None) -> tuple[str, dict]:
     # Read-only sheets are parsed while their rows are read, so the warning
     # for a feature openpyxl cannot carry comes then. Reading loses nothing.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=r".* extension is not supported and will be removed", category=UserWarning)
-        return _read_xlsx_quietly(path)
+        return _read_xlsx_quietly(path, outline=outline, window=window, sheet=sheet)
 
 
-def _read_xlsx_quietly(path: Path) -> tuple[str, dict]:
+def _read_xlsx_quietly(path: Path, *, outline: bool, window: tuple[int, int] | None,
+                       sheet: str | None) -> tuple[str, dict]:
     try:
-        # Two read-only passes in step: the values Excel last computed, and the
-        # formulas, for cells that were never computed (a file a script wrote).
+        # Two read-only passes in step: the values Excel last computed (with
+        # each cell's number format), and the formulas, for cells that were
+        # never computed (a file a script wrote).
         values, _ = _load_xlsx(path, read_only=True, data_only=True)
         formulas, _ = _load_xlsx(path, read_only=True, data_only=False)
     except Exception as exc:  # noqa: BLE001
@@ -381,39 +426,107 @@ def _read_xlsx_quietly(path: Path) -> tuple[str, dict]:
     parts: list[str] = []
     sheets_meta: list[dict[str, Any]] = []
     names = values.sheetnames
+    partial = False
     try:
-        for name in names[:MAX_SHEETS]:
-            rows: list[list[str]] = []
-            total_rows = 0
-            total_cols = 0
-            value_rows = values[name].iter_rows(values_only=True)
+        if sheet is not None and str(sheet).strip():
+            wanted = next((n for n in names if n.casefold() == str(sheet).strip().casefold()), None)
+            if wanted is None:
+                raise BadRequest(f"{path.name} has no sheet called {sheet}. Its sheets: {', '.join(names)}.")
+            chosen = [wanted]
+        else:
+            chosen = names[:MAX_SHEETS]
+        for name in chosen:
+            table = _Table(window)
+            value_rows = values[name].iter_rows()
             formula_rows = formulas[name].iter_rows(values_only=True)
             for row, frow in zip(value_rows, formula_rows, strict=False):
-                cells = [_cell_text(v if v is not None else f) for v, f in _pairs(row, frow)]
-                width = _width(cells)
-                if not width:
-                    continue
-                total_rows += 1
-                total_cols = max(total_cols, width)
-                if len(rows) < MAX_TABLE_ROWS:
-                    rows.append(cells[:MAX_TABLE_COLS])
-            sheets_meta.append({"name": name, "rows": total_rows, "cols": total_cols})
-            part = f"## Sheet: {name}\n\n"
-            rows = _trim_rows(rows)
-            part += _md_table(rows) if rows else "(empty sheet)"
-            capped = _capped_line(total_rows, total_cols)
-            if capped:
-                part += f"\n\n{capped}"
+                table.add([_cell_text(_value(c) if _value(c) is not None else f, _format(c)) for c, f in _pairs(row, frow)])
+            shown, note = table.render(outline)
+            entry: dict[str, Any] = {"name": name, "rows": table.total, "cols": table.cols}
+            if table.shown:
+                entry["shown"] = list(table.shown)
+                partial = True
+            sheets_meta.append(entry)
+            part = f"## Sheet: {name}\n\n" + (shown or "(empty sheet)")
+            if note:
+                part += f"\n\n{note}"
             parts.append(part)
     finally:
         values.close()
         formulas.close()
     meta: dict[str, Any] = {"sheets": sheets_meta, "sheet_count": len(names)}
-    if len(names) > MAX_SHEETS:
+    if partial:
+        meta["partial"] = True
+    if not (sheet and str(sheet).strip()) and len(names) > MAX_SHEETS:
         note = f"Only the first {MAX_SHEETS} of {len(names)} sheets were read."
         meta["note"] = note
         parts.append(f"[{note}]")
     return "\n\n".join(parts), meta
+
+
+def _value(cell: Any) -> Any:
+    return getattr(cell, "value", None)
+
+
+def _format(cell: Any) -> str:
+    return getattr(cell, "number_format", None) or "General"
+
+
+class _Table:
+    """The rows of one sheet or CSV as they are read: the header, then the
+    rows shown. `window` (first, last) picks rows after the header; without
+    one the first MAX_TABLE_ROWS are kept, and `render(outline=True)` shows
+    only OUTLINE_ROWS of a table over OUTLINE_AT."""
+
+    def __init__(self, window: tuple[int, int] | None) -> None:
+        self.window = window
+        self.header: list[str] | None = None
+        self.rows: list[list[str]] = []
+        self.total = 0
+        self.cols = 0
+        #: (first, last) of the rows shown, when that is not all of them.
+        self.shown: tuple[int, int] | None = None
+
+    def add(self, cells: list[str]) -> None:
+        width = _width(cells)
+        if not width:
+            return
+        self.total += 1
+        self.cols = max(self.cols, width)
+        if self.header is None:
+            self.header = cells[:MAX_TABLE_COLS]
+            return
+        number = self.total - 1
+        if self.window is not None:
+            keep = self.window[0] <= number <= self.window[1]
+        else:
+            keep = len(self.rows) + 1 < MAX_TABLE_ROWS
+        if keep:
+            self.rows.append(cells[:MAX_TABLE_COLS])
+
+    def render(self, outline: bool) -> tuple[str, str]:
+        """The markdown table and the line under it ("" for none)."""
+        if self.header is None:
+            return "", ""
+        count = self.total - 1
+        rows = self.rows
+        if self.window is not None:
+            first, last = self.window
+            if first > count:
+                self.shown = (first, first)
+                return _md_table(_trim_rows([self.header])), f"[There are {count:,} rows after the header row, so none from row {first}.]"
+            last = min(last, count)
+            self.shown = (first, last)
+            note = f"[Rows {first:,} to {last:,} of {count:,}, counted after the header row.]"
+        elif outline and count > OUTLINE_AT:
+            rows = rows[:OUTLINE_ROWS]
+            self.shown = (1, OUTLINE_ROWS)
+            note = f"[Rows 1 to {OUTLINE_ROWS} of {count:,}, counted after the header row.]"
+        else:
+            note = _capped_line(self.total, self.cols)
+        if self.cols > MAX_TABLE_COLS and self.shown:
+            note = note[:-2] + f"; the first {MAX_TABLE_COLS} of {self.cols} columns.]"
+        return _md_table(_trim_rows([self.header, *rows])), note
 
 
 def _pairs(row: tuple, frow: tuple) -> Iterable[tuple[Any, Any]]:
@@ -504,29 +617,34 @@ def _shape_lines(shape: Any) -> list[str]:
     return lines
 
 
-def _read_csv(path: Path, delimiter: str) -> tuple[str, dict]:
+def _read_csv(path: Path, delimiter: str, *, outline: bool = False,
+              window: tuple[int, int] | None = None) -> tuple[str, dict]:
     text, encoding = _decode(path.read_bytes(), path.name)
-    rows: list[list[str]] = []
-    total_rows = 0
-    total_cols = 0
+    table = _Table(window)
     try:
         for row in csv.reader(io.StringIO(text), delimiter=delimiter):
-            cells = [c.strip() for c in row]
-            width = _width(cells)
-            if not width:
-                continue
-            total_rows += 1
-            total_cols = max(total_cols, width)
-            if len(rows) < MAX_TABLE_ROWS:
-                rows.append(cells[:MAX_TABLE_COLS])
+            table.add([_csv_cell(c) for c in row])
     except csv.Error as exc:
         raise BadRequest(f"{path.name} is not a valid CSV file: {exc}.") from exc
-    rows = _trim_rows(rows)
-    out = _md_table(rows) if rows else "(empty table)"
-    capped = _capped_line(total_rows, total_cols)
-    if capped:
-        out += f"\n\n{capped}"
-    return out, {"rows": total_rows, "cols": total_cols, "encoding": encoding}
+    shown, note = table.render(outline)
+    out = shown or "(empty table)"
+    if note:
+        out += f"\n\n{note}"
+    meta: dict[str, Any] = {"rows": table.total, "cols": table.cols, "encoding": encoding}
+    if table.shown:
+        meta["shown"] = list(table.shown)
+        meta["partial"] = True
+    return out, meta
+
+
+#: A plain decimal with more fraction digits than anyone types: a computed
+#: value exported at full precision. Shorter ones ("3.10", "19.99") stay as written.
+_LONG_DECIMAL = re.compile(r"-?\d+\.\d{5,}")
+
+
+def _csv_cell(raw: str) -> str:
+    cell = raw.strip()
+    return number_text(float(cell)) if _LONG_DECIMAL.fullmatch(cell) else cell
 
 
 def _read_text(path: Path) -> tuple[str, dict]:
@@ -556,18 +674,83 @@ def _decode(data: bytes, name: str) -> tuple[str, str]:
 # ─────────────────────────────── Shared helpers ───────────────────────────────
 
 
-def _cell_text(value: Any) -> str:
+def _cell_text(value: Any, number_format: str = "General") -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
+    if isinstance(value, (int, float)):
+        return number_text(value, number_format)
     if isinstance(value, dt.datetime):
         return value.date().isoformat() if value.time() == dt.time() else value.isoformat(sep=" ")
     if isinstance(value, (dt.date, dt.time)):
         return value.isoformat()
     return str(value).strip()
+
+
+#: Fraction digits kept for a number of 1 or more, and significant digits
+#: for one below 1, when its format asks for no more.
+NUMBER_DECIMALS = 2
+SMALL_NUMBER_DIGITS = 4
+#: The most fraction digits shown at all.
+MAX_DECIMALS = 10
+
+
+def number_text(value: float | int, number_format: str = "General") -> str:
+    """A number as a model should read it: no longer than it needs to be.
+
+    Excel keeps 15 to 17 digits behind a cell that shows two, and a model
+    counts every digit (Qwen and Llama tokenizers take digits one by one), so
+    a sheet of computed values read at full precision fills the context. A
+    number of 1 or more keeps NUMBER_DECIMALS fraction digits and one below 1
+    SMALL_NUMBER_DIGITS significant digits, or more when the cell's format
+    shows more. A percent format shows a percent, as Excel does. Whole
+    numbers are written whole; trailing zeros go.
+    """
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    percent, wanted = _format_shape(number_format)
+    if isinstance(value, int) and not percent:
+        return str(value)
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")):
+        return str(value)
+    if percent:
+        number *= 100
+    if number.is_integer():
+        text = str(int(number))
+    else:
+        size = abs(number)
+        if size >= 1:
+            decimals = NUMBER_DECIMALS
+        else:
+            decimals = SMALL_NUMBER_DIGITS - 1 - _magnitude(size)
+        decimals = min(MAX_DECIMALS, max(decimals, wanted))
+        text = f"{number:.{decimals}f}"
+        if "." in text:
+            text = text.rstrip("0").rstrip(".")
+        if text in ("-0", ""):
+            text = "0"
+    return f"{text}%" if percent else text
+
+
+def _magnitude(size: float) -> int:
+    """The power of ten of a positive number below 1 (0.042 gives -2)."""
+    import math
+
+    return math.floor(math.log10(size)) if size > 0 else 0
+
+
+def _format_shape(number_format: str | None) -> tuple[bool, int]:
+    """Whether a number format shows a percent, and how many fraction digits
+    it shows (0 for none or for General)."""
+    section = str(number_format or "General").split(";")[0]
+    # Quoted text, [colors] and [conditions], and escaped characters are not digits.
+    section = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", section)
+    if section.strip().lower() in ("", "general", "@"):
+        return False, 0
+    fraction = re.search(r"\.([0#?]+)", section)
+    return "%" in section, len(fraction.group(1)) if fraction else 0
 
 
 def _width(cells: list[str]) -> int:

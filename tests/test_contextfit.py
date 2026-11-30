@@ -304,3 +304,12 @@ def test_an_answer_that_ran_out_of_room_is_asked_again_with_one_summary_line(db,
     answer = chat.transcript(db, session.id)[-1]
     assert answer["text"] == "Done." and answer["notices"] == []
     assert [s["label"] for s in answer["steps"]] == [chat.SUMMARIZED], "one line for both summaries"
+
+
+def test_digits_count_one_token_each_so_a_sheet_of_numbers_is_not_underestimated() -> None:
+    numbers = "| 120.93 | 762.69 | 0.1089 |\n" * 100
+    prose = "The allocation follows the run rate. " * 75
+    assert contextfit.text_cost("1234567890") == 10
+    assert contextfit.text_cost("abcdefghi") == 3
+    assert contextfit.tokens([msg("user", numbers)]) >= 1_500 + 4
+    assert contextfit.tokens([msg("user", prose)]) == 4 + len(prose) // 3

@@ -640,3 +640,95 @@ def test_a_workbook_without_styles_is_read_without_a_console_warning(tmp_path: P
         rows = memory.read_table(path)
     assert "Ireland" in text and rows[1][:2] == ["Ireland", "700000"]
     assert not [w for w in caught if "style" in str(w.message)], [str(w.message) for w in caught]
+
+
+# ─────────────────────────────── Numbers and long tables ───────────────────────────────
+
+
+def test_numbers_are_written_no_longer_than_they_need_to_be() -> None:
+    assert office.number_text(120.9278197011611) == "120.93"
+    assert office.number_text(0.1088971546368489) == "0.1089"
+    assert office.number_text(-0.0000123456) == "-0.00001235"
+    assert office.number_text(5.0) == "5" and office.number_text(42) == "42"
+    assert office.number_text(2.5) == "2.5" and office.number_text(-0.0001) == "-0.0001"
+    # The cell's format can show more, and a percent format shows a percent.
+    assert office.number_text(3.14159265, "0.0000") == "3.1416"
+    assert office.number_text(0.1088971546368489, "0.00%") == "10.89%"
+    assert office.number_text(0.5, "0%") == "50%"
+    assert office.number_text(1532.7761, "#,##0") == "1532.78"
+    assert office.number_text(0.25, '[Red]"x"0.000;-0.000') == "0.25"
+
+
+def test_excel_values_are_read_rounded_and_text_is_left_alone(tmp_path: Path) -> None:
+    import openpyxl
+
+    path = tmp_path / "alloc.xlsx"
+    book = openpyxl.Workbook()
+    ws = book.active
+    ws.append(["SKU", "Units", "Share", "Code", "Exact"])
+    ws.append(["A-1", 762.6903632435094, 0.1088971546368489, "00123", 1.23456789])
+    ws["C2"].number_format = "0.00%"
+    ws["E2"].number_format = "0.00000"
+    book.save(path)
+    text = office.read_file(path)["text"]
+    assert "| A-1 | 762.69 | 10.89% | 00123 | 1.23457 |" in text
+    assert "762.6903" not in text
+
+
+def _long_book(path: Path, count: int = 250) -> None:
+    office.write_xlsx(path, [
+        {"name": "Allocation", "rows": [["SKU", "Units"]] + [[f"SKU-{n:03}", n * 1.5] for n in range(1, count + 1)]},
+        {"name": "Notes", "rows": [["note"], ["keep"]]},
+    ])
+
+
+def test_for_a_model_a_long_sheet_shows_its_first_rows_and_how_to_read_more(tmp_path: Path) -> None:
+    path = tmp_path / "alloc.xlsx"
+    _long_book(path)
+    out = office.read_file(path, hints=True)
+    text = out["text"]
+    assert "| SKU-020 | 30 |" in text and "SKU-021" not in text
+    assert "[Rows 1 to 20 of 250, counted after the header row.]" in text
+    assert ("[To see other rows, read the file again with rows, like 21-120 (and sheet, for one sheet); at most 200 rows "
+            "at a time. To work with every row (totals, forecasts, comparisons), use run_python with the file in "
+            "input_files and openpyxl.]") in text
+    assert "## Sheet: Notes\n\n| note |\n| --- |\n| keep |" in text
+    assert out["meta"]["partial"] is True
+    assert out["meta"]["sheets"][0] == {"name": "Allocation", "rows": 251, "cols": 2, "shown": [1, 20]}
+    # Without hints (search, previews) the whole sheet is read, as before.
+    whole = office.read_file(path)["text"]
+    assert "| SKU-250 | 375 |" in whole and "Rows 1 to" not in whole
+
+
+def test_rows_and_sheet_read_another_stretch_of_one_sheet(tmp_path: Path) -> None:
+    path = tmp_path / "alloc.xlsx"
+    _long_book(path)
+    text = office.read_file(path, hints=True, sheet="allocation", rows="21-23")["text"]
+    assert text.startswith("## Sheet: Allocation\n\n| SKU | Units |\n| --- | --- |\n| SKU-021 | 31.5 |\n| SKU-022 | 33 |\n| SKU-023 | 34.5 |")
+    assert "[Rows 21 to 23 of 250, counted after the header row.]" in text
+    assert "like 24-123" in text and "Notes" not in text
+    # A stretch is at most 200 rows, and one past the end says so.
+    assert office.parse_rows("1-1000") == (1, 200) and office.parse_rows("30") == (30, 30) and office.parse_rows("30-") == (30, 229)
+    past = office.read_file(path, hints=True, sheet="Allocation", rows="400-410")["text"]
+    assert "[There are 250 rows after the header row, so none from row 400.]" in past
+    with pytest.raises(BadRequest, match=r"has no sheet called Totals\. Its sheets: Allocation, Notes\."):
+        office.read_file(path, sheet="Totals")
+    with pytest.raises(BadRequest, match=r"rows looks like 21-120"):
+        office.read_file(path, rows="the rest")
+    with pytest.raises(BadRequest, match=r"the last row comes after the first"):
+        office.read_file(path, rows="9-3")
+    note = tmp_path / "n.md"
+    note.write_text("hi")
+    with pytest.raises(BadRequest, match=r"sheet and rows are for Excel and CSV files\."):
+        office.read_file(note, rows="1-2")
+
+
+def test_csv_long_decimals_are_rounded_and_a_long_csv_is_outlined(tmp_path: Path) -> None:
+    path = tmp_path / "rr.csv"
+    lines = ["sku,rate,version,price"] + [f"S{n},{n / 7},3.10,19.99" for n in range(1, 231)]
+    path.write_text("\n".join(lines) + "\n")
+    text = office.read_file(path, hints=True)["text"]
+    assert "| S1 | 0.1429 | 3.10 | 19.99 |" in text and "| S8 | 1.14 | 3.10 | 19.99 |" in text
+    assert "[Rows 1 to 20 of 230, counted after the header row.]" in text and "| S21 |" not in text
+    assert "input_files and the csv module.]" in text
+    assert "| S230 | 32.86 |" in office.read_file(path, hints=True, rows="230")["text"]

@@ -24,6 +24,7 @@ said when it refused a request or cut an answer off (`learn`), or a default.
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -80,15 +81,26 @@ def _args(arguments: Any) -> str:
 
 def tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> int:
     """About how many tokens a request takes, on the safe side."""
-    chars = len(json.dumps(tools, ensure_ascii=False)) if tools else 0
+    total = text_cost(json.dumps(tools, ensure_ascii=False)) if tools else 0
     images = 0
     for m in messages:
         content = m.get("content")
-        chars += 12 + (len(content) if isinstance(content, str) else len(json.dumps(content or "", ensure_ascii=False)))
+        total += 4 + text_cost(content if isinstance(content, str) else json.dumps(content or "", ensure_ascii=False))
         for call in m.get("tool_calls") or []:
-            chars += 24 + len(call.get("name") or "") + len(_args(call.get("arguments")))
+            total += 8 + text_cost(call.get("name") or "") + text_cost(_args(call.get("arguments")))
         images += len(m.get("images") or [])
-    return chars // CHARS_PER_TOKEN + images * IMAGE_TOKENS
+    return total + images * IMAGE_TOKENS
+
+
+_DIGIT = re.compile(r"\d")
+
+
+def text_cost(text: str) -> int:
+    """About how many tokens a text takes: every digit one (Qwen, Llama and
+    DeepSeek tokenizers split numbers into single digits, so a sheet of
+    numbers costs about a token a character), the rest CHARS_PER_TOKEN a token."""
+    digits = len(_DIGIT.findall(text))
+    return digits + (len(text) - digits) // CHARS_PER_TOKEN
 
 
 def text_tokens(chars: int) -> int:
