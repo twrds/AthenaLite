@@ -41,7 +41,7 @@ BASE_URL = "http://127.0.0.1:7300"
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A fresh data folder, home folder and Obsidian config for one test."""
     from core import config, database, netlog, secret_storage
-    from src import live, tokencount
+    from src import contextfit, live, tokencount
 
     home = tmp_path / "home"
     home.mkdir()
@@ -56,6 +56,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     secret_storage.reset_for_tests()
     live.reset()
     tokencount.reset()
+    contextfit.reset()
     netlog.configure("public")
     database.init_db()
     if "src.outlookbridge" in sys.modules:

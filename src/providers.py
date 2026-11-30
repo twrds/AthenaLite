@@ -35,7 +35,7 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -87,6 +87,42 @@ class ImagesUnsupported(ModelError):
     kind = "images-unsupported"
 
 
+class ContextFull(ModelError):
+    """The server refused the request as longer than the model's context.
+    `limit` is the context size in tokens when the server said it."""
+
+    kind = "context-full"
+
+    def __init__(self, message: str, limit: int | None = None) -> None:
+        super().__init__(message)
+        self.limit = limit
+
+
+#: How servers say a request is longer than the context, and where they put its size.
+_CONTEXT_FULL = re.compile(r"context[_ ]length[_ ]exceeded|maximum context length|exceeds? the (available )?context"
+                           r"|context (size|window|length) (has been )?exceeded|prompt is too long|too many tokens"
+                           r"|greater than the context length|context length of only", re.I)
+_CONTEXT_LIMIT = (
+    re.compile(r"maximum context length is (\d[\d,]*)", re.I),          # OpenAI, vLLM
+    re.compile(r'"n_ctx"\s*:\s*(\d+)'),                                  # llama.cpp
+    re.compile(r"context length of only (\d[\d,]*)", re.I),               # LM Studio
+    re.compile(r"tokens? > (\d[\d,]*) maximum", re.I),                     # Anthropic
+    re.compile(r"context (?:size|window|length)[^\d]{0,20}(\d[\d,]{3,})", re.I),
+)
+
+
+def _context_full(body: str, target: Target) -> ContextFull | None:
+    if not _CONTEXT_FULL.search(body or ""):
+        return None
+    limit = None
+    for pattern in _CONTEXT_LIMIT:
+        found = pattern.search(body)
+        if found:
+            limit = int(found.group(1).replace(",", ""))
+            break
+    return ContextFull(f"The chat is longer than {target.model} has room for.", limit)
+
+
 _NO_IMAGES = re.compile(r"image|vision|multimodal|multi-modal|mmproj", re.I)
 
 
@@ -128,6 +164,10 @@ def _error_from(status: int, body: str, target: Target) -> AthenaError:
     lowered = excerpt.lower()
     if "does not support tools" in lowered or ("tool" in lowered and "not support" in lowered):
         return ToolsUnsupported(f"{target.model} cannot use tools.")
+    if status in (400, 413, 422, 500):
+        full = _context_full(body, target)
+        if full is not None:
+            return full
     if status in (400, 415, 422, 500) and _NO_IMAGES.search(lowered):
         return ImagesUnsupported(f"{target.model} cannot see images.")
     if status in (401, 403):
@@ -628,3 +668,67 @@ async def list_models(target: Target, *, guard: Guard | None = None,
             names = [n.removeprefix("models/") for n in names]
     return sorted({n for n in names if n})
 
+
+
+# How much room a model has.
+
+#: Context sizes of the cloud services, in tokens, for when they do not say.
+CLOUD_CONTEXT = {"anthropic": 200_000, "gemini": 1_000_000, "openai": 128_000}
+#: Keys a model list may give the context size under (vLLM, OpenRouter, Groq, others).
+_SIZE_KEYS = ("max_model_len", "context_length", "max_context_length", "context_window", "loaded_context_length")
+
+
+def _size(value: Any) -> int | None:
+    try:
+        size = int(value)
+    except (TypeError, ValueError):
+        return None
+    return size if size >= 512 else None
+
+
+async def context_size(target: Target, *, guard: Guard | None = None,
+                       transport: httpx.AsyncBaseTransport | None = None) -> int | None:
+    """The model's context in tokens, as its server says, or None when it says nothing.
+
+    Ollama gets the context set with every request. LM Studio says what the
+    model is loaded with; vLLM and others say it in their model list;
+    llama.cpp's server says it in /props. Cloud services are known."""
+    if target.dialect == "ollama":
+        return OLLAMA_NUM_CTX
+    if target.provider in CLOUD_CONTEXT:
+        return CLOUD_CONTEXT[target.provider]
+    guard = guard or Guard(endpoint_enabled=True)
+    headers = dict(target.extra_headers)
+    if target.api_key:
+        headers["Authorization"] = f"Bearer {target.api_key}"
+    root = target.root()
+    server = re.sub(r"/v\d+$", "", root)
+    tries: list[tuple[str, str]] = []
+    if target.provider == "lmstudio":
+        tries.append((server, f"api/v0/models/{quote(target.model, safe='/')}"))
+    tries += [(root, "models"), (server, "props")]
+    with netlog.purpose("setup"):
+        for base, path in tries:
+            try:
+                url = build_url(base, path, guard)
+                async with _client(timeout=5.0, transport=transport) as client:
+                    response = await client.get(url, headers=headers)
+                if response.status_code >= 400:
+                    continue
+                data = response.json()
+            except Exception:  # noqa: BLE001  a server that does not say is no error
+                continue
+            if not isinstance(data, dict):
+                continue
+            if path == "props":
+                settings = data.get("default_generation_settings") or {}
+                found = _size(data.get("n_ctx")) or _size(settings.get("n_ctx") if isinstance(settings, dict) else None)
+            elif path == "models":
+                entry = next((m for m in data.get("data") or [] if isinstance(m, dict) and m.get("id") == target.model), None)
+                found = next((_size(entry.get(k)) for k in _SIZE_KEYS if entry and _size(entry.get(k))), None)
+            else:
+                # LM Studio: the size it is loaded with; a model not loaded yet says nothing certain.
+                found = _size(data.get("loaded_context_length"))
+            if found:
+                return found
+    return None

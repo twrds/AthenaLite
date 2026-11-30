@@ -443,6 +443,16 @@ Each stage ends with its tests passing on all three platforms.
    streams, and its hover card shows today, the last 7 days and all time, kept on this computer only. A gear for the
    Settings icon. Excel files without styles no longer print openpyxl's notes on the console.
 
+   **0.3.2**: long chats fit in the model's room (`src/contextfit.py`). A chat used to send its last 60 messages
+   whatever their size, so a long one ran past the context of a local model and the answer was cut off. Now the room
+   is asked of the server (LM Studio's loaded context, vLLM's `max_model_len`, llama.cpp's `/props`, Ollama's
+   `num_ctx`, known sizes for cloud services), and a request that no longer fits, with a quarter kept for the answer,
+   shrinks its older turns first (a page written earlier, long tool results, and files and pages sent before become a
+   short line). If that is not enough, the model summarizes the oldest turns; the summary is saved with the chat
+   (`ChatSession.summary`, `summary_upto`) and extended later, and the answer shows "Summarized earlier messages to make
+   room". An answer cut off at the end of the room, or a request the server refuses as too long, is asked once more
+   with more room for the answer (the page drops the first try); after that the note names the room in tokens.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits
