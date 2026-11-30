@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -522,9 +523,11 @@ def test_only_a_new_chat_is_named_and_never_an_agents(db, vault, monkeypatch) ->
     assert called == [session.id]
 
 
-def test_an_answer_cut_off_at_a_length_limit_says_so(db, vault) -> None:
+def test_an_answer_cut_off_at_a_length_limit_is_asked_again_once_then_says_so(db, vault) -> None:
     class Cut(FakeModel):
         def handler(self, request: httpx.Request) -> httpx.Response:
+            if request.method == "GET":
+                return httpx.Response(404)
             self.requests.append({"url": str(request.url), "headers": dict(request.headers), "body": json.loads(request.content or b"{}")})
             frames = [{"choices": [{"delta": {"content": "VM670 is released in Oct"}}]},
                       {"choices": [{"delta": {}, "finish_reason": "length"}]}]
@@ -532,10 +535,15 @@ def test_an_answer_cut_off_at_a_length_limit_says_so(db, vault) -> None:
             return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
 
     session = chat.create_session(db)
-    events = run(session.id, "When is VM670 released?", Cut([]))
-    note = "The answer was cut off: local-model ran out of room. A new chat, or fewer pages or files at a time, gives it more."
-    assert [e["text"] for e in events if e["type"] == "notice"] == [note]
-    assert chat.transcript(db, session.id)[1]["notices"] == [note]
+    fake = Cut([])
+    events = run(session.id, "When is VM670 released?", fake)
+    assert len(fake.requests) == 2, "asked once more with more room for the answer"
+    assert [e for e in events if e["type"] == "rewind"] == [{"type": "rewind", "text": 24, "reasoning": 0}], "the page drops the first try"
+    notes = [e["text"] for e in events if e["type"] == "notice"]
+    assert len(notes) == 1 and re.fullmatch(
+        r"The answer was cut off: local-model ran out of room \(about [\d,]+ tokens where it runs\)\. "
+        r"A larger context length for the model where it runs, or fewer pages or files at a time, gives it more\.", notes[0])
+    assert chat.transcript(db, session.id)[1]["notices"] == notes
     assert chat.transcript(db, session.id)[1]["text"] == "VM670 is released in Oct"
 
 

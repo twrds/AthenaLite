@@ -190,6 +190,27 @@ await test("an error is shown in words", async () => {
   assert.equal(text(lastAnswer().querySelector(".error")), "LM Studio refused the API key. Check it in Settings, Models.");
 });
 
+await test("an answer that ran out of room is dropped when it is asked again, and the summary shows as a step", async () => {
+  nextStream = scripted([
+    { type: "reasoning", text: "Thinking it over" },
+    { type: "text", text: "The first try that ran out" },
+    { type: "rewind", text: 26, reasoning: 16 },
+    { type: "step", id: "sum1", label: "Summarizing earlier messages to make room", status: "running", tool: "summary" },
+    { type: "step", id: "sum1", label: "Summarized earlier messages to make room", status: "done", tool: "summary" },
+    { type: "text", text: "The second try." },
+    { type: "done", messageId: "x" },
+  ]);
+  type("Keep going");
+  pressEnter();
+  await settle(80);
+  const answer = lastAnswer();
+  assert.equal(text(answer.querySelector(".md")).trim(), "The second try.");
+  assert.doesNotMatch(text(answer), /first try/);
+  assert.equal(answer.querySelector(".reasoning"), null, "its thinking went with it");
+  assert.equal(text(answer.querySelector(".steps")), "Summarized earlier messages to make room");
+  assert.ok(answer.querySelector(".step.step-done"));
+});
+
 await test("uploading a file adds a chip that goes with the next message", async () => {
   const input = composer().querySelector('input[type="file"]');
   Object.defineProperty(input, "files", { value: [new window.File(["a,b"], "list.csv", { type: "text/csv" })], configurable: true });

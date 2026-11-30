@@ -230,6 +230,17 @@ async function answerConfirm(sessionId, message, allow) {
 
 /* ---------- Sending ---------- */
 
+/**
+ * The server asks the model again when an answer ran out of room: what the
+ * first try wrote (`event.text` and `event.reasoning` characters) goes.
+ */
+export function rewind(turn, event) {
+  turn.text = turn.text.slice(0, Math.max(0, turn.text.length - (event.text ?? 0))).trimEnd();
+  if (turn.reasoning) turn.reasoning = turn.reasoning.slice(0, Math.max(0, turn.reasoning.length - (event.reasoning ?? 0)));
+  // The new try starts a new paragraph, as a new round does.
+  turn.afterTools = true;
+}
+
 function applyEvent(entry, event) {
   const turn = entry.messages[entry.messages.length - 1];
   switch (event.type) {
@@ -269,6 +280,9 @@ function applyEvent(entry, event) {
       break;
     case "notice":
       turn.notices.push(event.text);
+      break;
+    case "rewind":
+      rewind(turn, event);
       break;
     case "app": {
       turn.apps ??= [];

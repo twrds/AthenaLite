@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -38,7 +39,9 @@ from core import database as dbm
 from core.database import ChatMessage, ChatSession, get_pref, get_secret, now_ms
 from core.egress import Guard, policy_from
 from core.exceptions import AthenaError, BadRequest, NotFound
-from src import chatindex, chatrefs, chattools, live, providers
+from src import chatindex, chatrefs, chattools, contextfit, live, providers
+
+log = logging.getLogger("athena.chat")
 
 MAX_ROUNDS = 16
 HISTORY_MESSAGES = 60
@@ -287,10 +290,15 @@ def _last_user(db: Session, session_id: str) -> ChatMessage:
     return row
 
 
-def _history(db: Session, session_id: str, *, before_seq: int | None = None) -> list[dict[str, Any]]:
+def _history(db: Session, session_id: str, *, before_seq: int | None = None, after_seq: int | None = None) -> list[dict[str, Any]]:
+    """The chat's recent messages for the model, each with its `_seq`
+    (src/contextfit.py uses it and leaves it out of what is sent). Messages up
+    to `after_seq` are left out: the chat's summary stands in for them."""
     query = select(ChatMessage).where(ChatMessage.session_id == session_id)
     if before_seq is not None:
         query = query.where(ChatMessage.seq < before_seq)
+    if after_seq is not None:
+        query = query.where(ChatMessage.seq > after_seq)
     rows = list(db.scalars(query.order_by(ChatMessage.seq.desc()).limit(HISTORY_MESSAGES)))[::-1]
     # Never start with an orphan tool result or an assistant tool call cut from its results.
     while rows and rows[0].role != "user":
@@ -304,16 +312,16 @@ def _history(db: Session, session_id: str, *, before_seq: int | None = None) -> 
             meta = _loads(row.meta_json, {})
             content = _with_attachments(row.content, meta)
             refs = chatrefs.context(meta.get("references"), vault)
-            out.append({"role": "user", "content": f"{content}\n\n{refs}" if content and refs else content or refs})
+            out.append({"role": "user", "content": f"{content}\n\n{refs}" if content and refs else content or refs, "_seq": row.seq})
         elif row.role == "assistant":
             calls = _loads(row.tool_calls_json, [])
-            message: dict[str, Any] = {"role": "assistant", "content": row.content}
+            message: dict[str, Any] = {"role": "assistant", "content": row.content, "_seq": row.seq}
             if calls:
                 message["tool_calls"] = calls
             out.append(message)
         elif row.role == "tool":
             content = row.content if i > last_user else row.content[:OLD_TOOL_RESULT_LIMIT]
-            out.append({"role": "tool", "content": content, "tool_call_id": row.tool_call_id or "", "name": row.name or ""})
+            out.append({"role": "tool", "content": content, "tool_call_id": row.tool_call_id or "", "name": row.name or "", "_seq": row.seq})
     return _repair(out)
 
 
@@ -475,13 +483,15 @@ async def run_turn(
             if block:
                 system += "\n\n" + block
                 ctx.app_guide_read = True
-        history = _history(db, session_id)
+        # Messages a summary stands in for are left out (src/contextfit.py).
+        history = _history(db, session_id, after_seq=session.summary_upto)
         # What the person attached or mentioned came from outside: a memory line may not copy it.
         ctx.outside += _outside_of(attachments or [], resolved, ctx)
         recalled = _recall(ctx, history, session.title)
         if recalled.block:
             system += "\n\n" + recalled.block
-        messages = [{"role": "system", "content": system}, *history]
+        summary = {"text": session.summary or "", "upto": session.summary_upto}
+        messages = [{"role": "system", "content": contextfit.with_summary(system, summary["text"])}, *history]
         tools = chattools.definitions(ctx)
         model_guard = guard_for(db, endpoint=True)
         repeats: dict[str, int] = {}
@@ -493,9 +503,6 @@ async def run_turn(
             if tools and _round:
                 # A skill installed in this turn can be read in the next round.
                 tools = chattools.definitions(ctx)
-            answer = ""
-            calls: list[dict[str, Any]] = []
-            stop_reason = ""
             meta: dict[str, Any] = {"steps": [], "files": [], "sources": [], "notices": []}
             if _round == 0 and recalled.used:
                 meta["memory"] = {"used": recalled.used}
@@ -504,75 +511,125 @@ async def run_turn(
             last_meta, last_row = meta, row
             if _round == 0 and recalled.used:
                 yield {"type": "memory", "used": recalled.used}
-            try:
-                async for event in providers.stream_chat(target, messages, tools, guard=model_guard, transport=transport):
-                    if session_id in _STOP:
-                        break
-                    if event["type"] == "text":
-                        answer += event["text"]
-                        yield event
-                    elif event["type"] == "reasoning":
-                        yield event
-                    elif event["type"] == "tool_calls":
-                        calls = event["calls"]
-                    elif event["type"] == "done":
-                        stop_reason = str(event.get("stop") or "")
-            except providers.ImagesUnsupported:
-                # It cannot see: say so once, forget the pictures, and answer without them.
-                _remember_blind(db, target)
-                ctx.vision = False
-                _drop_images(messages, "This model cannot see pictures, so they were not shown.")
-                tools = chattools.definitions(ctx) if tools else []
-                note = f"{target.model} can't see images. Pick a model that can for drawings and charts."
-                meta["notices"].append(note)
-                yield {"type": "notice", "text": note}
-                async for event in providers.stream_chat(target, messages, tools, guard=model_guard, transport=transport):
-                    if session_id in _STOP:
-                        break
-                    if event["type"] == "text":
-                        answer += event["text"]
-                        yield event
-                    elif event["type"] == "reasoning":
-                        yield event
-                    elif event["type"] == "tool_calls":
-                        calls = event["calls"]
-                    elif event["type"] == "done":
-                        stop_reason = str(event.get("stop") or "")
-            except providers.ToolsUnsupported:
-                if not tools:
-                    raise
-                tools = []
-                note = f"{target.model} cannot use tools, so it answers without files or the web."
-                meta["notices"].append(note)
-                yield {"type": "notice", "text": note}
-                async for event in providers.stream_chat(target, messages, [], guard=model_guard, transport=transport):
-                    if session_id in _STOP:
-                        break
-                    if event["type"] in ("text", "reasoning"):
+            # Asked once more, with more room kept for the answer, when the first try ran out of room.
+            tight = False
+            while True:
+                fitted: dict[str, Any] = {}
+                async for event in _fit_events(db, session, target, messages, tools, meta, system, summary,
+                                               model_guard, transport, tight, fitted):
+                    yield event
+                messages, sent, room = fitted["messages"], fitted["sent"], fitted["room"]
+                answer = ""
+                thought = 0
+                calls: list[dict[str, Any]] = []
+                stop_reason = ""
+                refused: providers.ContextFull | None = None
+                try:
+                    async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport):
+                        if session_id in _STOP:
+                            break
                         if event["type"] == "text":
                             answer += event["text"]
-                        yield event
-                    elif event["type"] == "done":
-                        stop_reason = str(event.get("stop") or "")
-            except (asyncio.CancelledError, GeneratorExit):
-                # The page closed the stream (Stop, or the tab went away).
-                meta["stopped"] = True
-                raise
-            finally:
-                row.content = answer
-                row.tool_calls_json = json.dumps(calls, ensure_ascii=False) if calls else None
-                row.meta_json = json.dumps(meta, ensure_ascii=False)
-                db.commit()
+                            yield event
+                        elif event["type"] == "reasoning":
+                            thought += len(event.get("text") or "")
+                            yield event
+                        elif event["type"] == "tool_calls":
+                            calls = event["calls"]
+                        elif event["type"] == "done":
+                            stop_reason = str(event.get("stop") or "")
+                except providers.ContextFull as exc:
+                    refused = exc
+                except providers.ImagesUnsupported:
+                    # It cannot see: say so once, forget the pictures, and answer without them.
+                    _remember_blind(db, target)
+                    ctx.vision = False
+                    _drop_images(messages, "This model cannot see pictures, so they were not shown.")
+                    _drop_images(sent, "This model cannot see pictures, so they were not shown.")
+                    tools = chattools.definitions(ctx) if tools else []
+                    note = f"{target.model} can't see images. Pick a model that can for drawings and charts."
+                    meta["notices"].append(note)
+                    yield {"type": "notice", "text": note}
+                    async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport):
+                        if session_id in _STOP:
+                            break
+                        if event["type"] == "text":
+                            answer += event["text"]
+                            yield event
+                        elif event["type"] == "reasoning":
+                            thought += len(event.get("text") or "")
+                            yield event
+                        elif event["type"] == "tool_calls":
+                            calls = event["calls"]
+                        elif event["type"] == "done":
+                            stop_reason = str(event.get("stop") or "")
+                except providers.ToolsUnsupported:
+                    if not tools:
+                        raise
+                    tools = []
+                    note = f"{target.model} cannot use tools, so it answers without files or the web."
+                    meta["notices"].append(note)
+                    yield {"type": "notice", "text": note}
+                    async for event in providers.stream_chat(target, sent, [], guard=model_guard, transport=transport):
+                        if session_id in _STOP:
+                            break
+                        if event["type"] in ("text", "reasoning"):
+                            if event["type"] == "text":
+                                answer += event["text"]
+                            else:
+                                thought += len(event.get("text") or "")
+                            yield event
+                        elif event["type"] == "done":
+                            stop_reason = str(event.get("stop") or "")
+                except (asyncio.CancelledError, GeneratorExit):
+                    # The page closed the stream (Stop, or the tab went away).
+                    meta["stopped"] = True
+                    raise
+                finally:
+                    row.content = answer
+                    row.tool_calls_json = json.dumps(calls, ensure_ascii=False) if calls else None
+                    row.meta_json = json.dumps(meta, ensure_ascii=False)
+                    db.commit()
 
-            if stop_reason in providers.CUT_OFF and session_id not in _STOP:
+                if session_id in _STOP or (refused is None and stop_reason not in providers.CUT_OFF):
+                    break
+                # The server refused the request as too long, or cut the answer off at a length limit.
+                room = room or await contextfit.room(target, guard=model_guard, transport=transport)
+                request = contextfit.tokens(sent, tools)
+                if refused is not None:
+                    contextfit.learn(target, refused.limit or int(request * 0.7))
+                elif contextfit.filled(room, request, len(answer) + thought):
+                    contextfit.learn(target, request + contextfit.text_tokens(len(answer) + thought))
+                else:
+                    # The most the model writes at a time, not the end of its room.
+                    note = f"The answer was cut off at the most {target.model} writes at a time. Asking for it in parts works."
+                    meta["notices"].append(note)
+                    row.meta_json = json.dumps(meta, ensure_ascii=False)
+                    db.commit()
+                    yield {"type": "notice", "text": note}
+                    calls = []
+                    break
+                room = await contextfit.room(target, guard=model_guard, transport=transport)
+                if not tight:
+                    # Once more, with earlier messages summarized and more room for the answer.
+                    tight = True
+                    if answer or thought:
+                        yield {"type": "rewind", "text": len(answer), "reasoning": thought}
+                    continue
+                if refused is not None:
+                    raise providers.ModelError(
+                        f"This chat does not fit in {target.model}'s room (about {room.size:,} tokens where it runs), even after "
+                        "making room. A larger context length for the model where it runs, or fewer pages or files at a time, gives it more.")
                 # Said, rather than an answer that simply ends mid-sentence.
-                note = (f"The answer was cut off: {target.model} ran out of room. A new chat, "
-                        "or fewer pages or files at a time, gives it more.")
+                note = (f"The answer was cut off: {target.model} ran out of room (about {room.size:,} tokens where it runs). "
+                        "A larger context length for the model where it runs, or fewer pages or files at a time, gives it more.")
                 meta["notices"].append(note)
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
                 db.commit()
                 yield {"type": "notice", "text": note}
                 calls = []
+                break
+
             if session_id in _STOP:
                 meta["stopped"] = True
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
@@ -776,6 +833,59 @@ def _recall(ctx: chattools.ToolContext, history: list[dict[str, Any]], title: st
         return memory.Recall()
     memory.note_used([u["id"] for u in found.used])
     return found
+
+
+SUMMARIZING = "Summarizing earlier messages to make room"
+SUMMARIZED = "Summarized earlier messages to make room"
+LEFT_OUT = "Left out earlier messages to make room: the summary could not be written"
+
+
+async def _fit_events(db: Session, session: ChatSession, target: providers.Target, messages: list[dict[str, Any]],
+                      tools: list[dict[str, Any]], meta: dict[str, Any], system: str, summary: dict[str, Any],
+                      guard: Guard, transport: Any, tight: bool, out: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+    """Fit the messages into the model's room (src/contextfit.py), summarizing
+    older turns when shrinking them is not enough. Puts the messages to keep
+    (`messages`), what to send (`sent`) and the room (`room`, None when not
+    looked up) in `out`. A summary is shown as a step and saved with the chat."""
+    out.update(messages=messages, sent=contextfit.clean(messages), room=None)
+    if contextfit.tokens(messages, tools) <= contextfit.FLOOR and not tight:
+        return
+    room = await contextfit.room(target, guard=guard, transport=transport)
+    out["room"] = room
+    fitted = contextfit.fit(messages, tools, room.size, tight=tight)
+    if fitted.summarize:
+        # Asked again with more room for the answer, the same line shows the second summary.
+        step = next((s for s in meta["steps"] if s.get("tool") == "summary"), None)
+        if step is None:
+            step = {"id": uuid.uuid4().hex[:10], "tool": "summary"}
+            meta["steps"].append(step)
+        step.update(label=SUMMARIZING, status="running")
+        yield {"type": "step", **step}
+
+        async def ask(prompt: list[dict[str, Any]]) -> str:
+            text = ""
+            async for event in providers.stream_chat(target, prompt, [], guard=guard, transport=transport):
+                if event["type"] == "text":
+                    text += event["text"]
+            return text
+
+        try:
+            text = await contextfit.summarize(summary["text"], fitted.summarize, room.size, ask)
+        except AthenaError as exc:
+            log.info("could not summarize chat %s: %s", session.id, exc.message)
+            text = ""
+        upto = max((m["_seq"] for m in messages[1:fitted.keep_from] if "_seq" in m), default=None)
+        if text and upto is not None:
+            summary.update(text=text, upto=upto)
+            session.summary, session.summary_upto = text, upto
+            db.commit()
+            step.update(label=SUMMARIZED, status="done")
+        else:
+            step.update(label=LEFT_OUT, status="failed")
+        yield {"type": "step", **step}
+        messages = [{"role": "system", "content": contextfit.with_summary(system, summary["text"])}, *messages[fitted.keep_from:]]
+        fitted = contextfit.fit(messages, tools, room.size, tight=tight)
+    out.update(messages=messages, sent=fitted.messages)
 
 
 async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], session_id: str,

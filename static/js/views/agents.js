@@ -21,7 +21,7 @@ import * as store from "../store.js";
 import { modelMenu, sameModel } from "../modelmenu.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { homeScreen } from "./agentshome.js";
-import { renderAssistant } from "./chat.js";
+import { renderAssistant, rewind } from "./chat.js";
 import { agentMemoryGroup, runMemory } from "./memory.js";
 import { vaultHash } from "./vault.js";
 import { workflowScreen } from "./workflows.js";
@@ -228,6 +228,9 @@ export function runThread(runId, { onRun = () => {} } = {}) {
         break;
       case "notice":
         turn.notices.push(event.text);
+        break;
+      case "rewind":
+        rewind(turn, event);
         break;
       case "error":
         turn.error = event.message;

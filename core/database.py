@@ -136,6 +136,11 @@ class ChatSession(Base):
     #: The app this chat is about (its folder name in Vault/Apps): the chat
     #: beside the app, or a chat that made or changed it.
     app_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    #: What the model wrote about the older messages once they no longer fit
+    #: in its room (src/contextfit.py), and the last message it covers (seq).
+    #: Messages up to there are sent as this summary.
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_upto: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class ChatMessage(Base):

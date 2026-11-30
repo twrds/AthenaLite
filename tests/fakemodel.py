@@ -89,9 +89,15 @@ class FakeModel:
         self.script = script
         self.dialect = dialect
         self.requests: list[dict[str, Any]] = []
+        #: GET requests (a long chat asks for the model's context size): kept
+        #: apart, and answered as a server that does not say.
+        self.lookups: list[str] = []
         self.fail_with: tuple[int, str] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            self.lookups.append(request.url.path)
+            return httpx.Response(404)
         body = json.loads(request.content or b"{}")
         self.requests.append({"url": str(request.url), "headers": dict(request.headers), "body": body})
         if self.fail_with:
