@@ -245,12 +245,23 @@ def _publish(name: str, change: str) -> None:
     live.publish("skills", {"name": name, "change": change})
 
 
-def prompt_block(skills: list[dict[str, Any]]) -> str:
-    """The lines the system prompt gets for the enabled skills."""
-    if not skills:
+def prompt_block(skills: list[dict[str, Any]], *, off: int = 0) -> str:
+    """The lines the system prompt gets for the enabled skills, and how many
+    more are installed (past PROMPT_SKILLS, or turned off): skill_list shows all."""
+    if not skills and not off:
         return ""
+    count = len(skills) + off
+    head = f"{count} skill{'s' if count != 1 else ''} installed"
+    if off:
+        head += f", {off} of them turned off (not listed here)"
+    more = len(skills) - PROMPT_SKILLS
+    if more > 0:
+        head += f"; {more} more turned on than listed here"
+    head += ". skill_list shows every installed skill: check it before saying a skill is or is not installed."
+    if not skills:
+        return head
     lines = [f"- {s['name']}: {' '.join(s['description'].split())[:300] or humanize(s['name'])}" for s in skills[:PROMPT_SKILLS]]
-    return ("Skills you can use. Each is a set of instructions for a kind of task. When a task matches one, load it with "
+    return (f"{head}\nSkills you can use. Each is a set of instructions for a kind of task. When a task matches one, load it with "
             "skill_read first and follow it. A skill's scripts run only with run_python (pass them in skill_files).\n" + "\n".join(lines))
 
 
@@ -537,15 +548,6 @@ def parse_github(link: str) -> Source | None:
     if path and _clean_rel(path) is None:
         return None
     return Source(owner=owner, repo=repo, ref=ref, path=path)
-
-
-def looks_like_skill_link(text: str) -> bool:
-    """A GitHub link that points at a skill (for the card in chat)."""
-    source = parse_github(text)
-    if source is None:
-        return False
-    lowered = f"{source.repo}/{source.path}".lower()
-    return "skill" in lowered or (text or "").lower().rstrip("/").endswith("skill.md")
 
 
 def _guard(db: Session) -> Guard:

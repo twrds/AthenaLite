@@ -342,12 +342,6 @@ table.t td.why { max-width: 220px; overflow: hidden; white-space: nowrap; text-o
 .skill-note { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-2); }
 .skill-preview .actions { margin-top: 14px; }
 .skill-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.learn-card { max-width: 560px; }
-.learn-card .skill-preview { margin-top: 0; border: 0; padding: 0; }
-.learn-line { margin: 0; font-size: 13px; color: var(--ink-2); }
-.learn-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.learn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
-.msg-user .learn-card { align-self: flex-end; width: min(560px, 100%); margin: 8px 0 0; text-align: left; }
 
 /* Memory (views/memory.js): Settings, the lines under an answer, the agent editor. */
 .mem-tabs { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
@@ -502,6 +496,23 @@ table.t td.why { max-width: 220px; overflow: hidden; white-space: nowrap; text-o
 .composer.drop { border-style: dashed; border-color: var(--ink-2); }
 .composer textarea { display: block; width: 100%; min-height: 26px; max-height: 220px; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--ink-3); }
+/* The chat box is the note editor (static/js/composerbox.js): formatted while written, sized like a text box. */
+.composer-box .nt-editor { min-height: 26px; max-height: 220px; overflow-y: auto; font-size: inherit; line-height: 1.5; color: var(--ink); }
+.composer-box.tall .nt-editor { min-height: 48px; }
+.composer-box .nt-editor p { margin: 0; }
+.composer-box .nt-editor p + p { margin-top: 6px; }
+.composer-box .nt-editor h1, .composer-box .nt-editor h2, .composer-box .nt-editor h3 { margin: 4px 0; font-size: 15px; }
+.composer-box .nt-editor ul, .composer-box .nt-editor ol { margin: 4px 0; padding-left: 22px; }
+.composer-box .nt-editor blockquote { margin: 4px 0; }
+.composer-box .nt-editor pre { margin: 8px 0; padding: 8px 10px; font-size: 12.5px; }
+.composer-box .nt-editor table { margin: 8px 0; font-size: 13px; }
+.composer-box .nt-editor th, .composer-box .nt-editor td { padding: 4px 8px; }
+.app-chat .composer-box .nt-editor { font-size: 13.5px; }
+/* A sent message shows formatted, like an answer. */
+.bubble.md { box-sizing: border-box; width: fit-content; max-width: min(560px, 100%); min-width: 0; white-space: normal; overflow-x: auto; }
+.bubble.md p { margin: 0 0 8px; }
+.bubble.md ul, .bubble.md ol { margin: 0 0 8px; }
+.bubble.md table { font-size: 13px; }
 .composer-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .folder-form { flex-basis: 100%; margin: 0; }
 .ref-chip .chip-label { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

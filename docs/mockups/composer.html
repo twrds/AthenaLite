@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat box formatting mockup · Athena Lite</title>
+<!-- The app's own stylesheet, markdown renderer and note editor. Serve the repo root:
+     python3 -m http.server 8766 --bind 127.0.0.1
+     then open http://127.0.0.1:8766/docs/mockups/composer.html -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- New (would go in athena.css) ---------- */
+
+/* A sent message shows formatted, like an answer. */
+.bubble.md { box-sizing: border-box; width: fit-content; max-width: min(560px, 100%); min-width: 0; white-space: normal; overflow-x: auto; }
+.bubble.md p { margin: 0 0 8px; }
+.bubble.md ul, .bubble.md ol { margin: 0 0 8px; }
+.bubble.md table { font-size: 13px; }
+.bubble.md pre { max-width: 100%; }
+
+/* The formatted box: the note editor, sized like the text box. */
+.composer .nt-editor { min-height: 26px; max-height: 220px; overflow-y: auto; font-size: 14px; line-height: 1.5; }
+.composer .nt-editor p { margin: 0; }
+.composer .nt-editor ul, .composer .nt-editor ol { margin: 2px 0; padding-left: 22px; }
+.composer .nt-editor pre { margin: 6px 0; padding: 8px 10px; font-size: 12.5px; }
+.composer .nt-editor table { margin: 6px 0; font-size: 13px; }
+.composer .nt-editor th, .composer .nt-editor td { padding: 4px 8px; border: 1px solid var(--line); text-align: left; }
+
+/* A long paste becomes an attachment chip. */
+.chip .chip-note { color: var(--ink-3); }
+
+/* ---------- Mockup chrome only ---------- */
+body { overflow: auto; }
+.mock { max-width: 1180px; margin: 0 auto; padding: 36px 32px 64px; }
+.mock h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.mock .lede { max-width: 720px; margin: 0; color: var(--ink-2); line-height: 1.6; }
+.mock-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.mock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 28px; }
+.mock-col { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; }
+.mock-col header { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+.mock-col h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.mock-col header p { margin: 0; font-size: 13px; color: var(--ink-3); line-height: 1.5; }
+.mock-thread { flex: 1; min-height: 260px; max-height: 520px; padding: 16px 18px; overflow: auto; }
+.mock-thread .msg-user { margin-bottom: 8px; }
+.mock-thread .empty-note { margin: 40px 0 0; text-align: center; font-size: 13px; color: var(--ink-3); }
+.mock-sent-raw { max-width: 560px; margin: 4px 0 16px auto; }
+.mock-sent-raw summary { font-size: 12px; color: var(--ink-3); cursor: pointer; text-align: right; list-style: none; }
+.mock-sent-raw summary:hover { color: var(--ink-2); }
+.mock-sent-raw pre { margin: 6px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunken); font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mock-col .composer-wrap { padding: 10px 14px 14px; }
+.mock-col .composer { max-width: none; }
+.mock-tries { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 14px 16px; }
+.mock-tries .faint { font-size: 12.5px; }
+.mock-notes { margin-top: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.mock-notes section { padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; }
+.mock-notes h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+.mock-notes ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.mock-notes li { margin: 0 0 4px; }
+.mock-keys { margin-top: 16px; font-size: 12.5px; color: var(--ink-3); }
+.mock-keys kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--sunken); font: 11.5px var(--mono); color: var(--ink-2); }
+@media (max-width: 900px) { .mock-grid, .mock-notes { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main class="mock">
+  <div class="mock-top">
+    <div>
+      <h1>Lists, tables and code in the chat box</h1>
+      <p class="lede">Two ways the chat box could handle formatting. Both are working here: type in them, paste your own tables
+        and code, or use the samples under each. Send shows the message as it would appear in the chat, and
+        "What the model gets" shows the text the model reads, which is the same either way.</p>
+    </div>
+    <button class="btn sm" type="button" id="theme">Dark</button>
+  </div>
+
+  <div class="mock-grid">
+    <div class="mock-col" id="plain">
+      <header>
+        <h2>A. Plain box</h2>
+        <p>The box shows the marks while you type (<code>- </code>, <code>1. </code>, a fenced code block, <code>| a | b |</code>).
+          The message shows formatted once sent.</p>
+      </header>
+      <div class="mock-thread"><p class="empty-note">Sent messages show here.</p></div>
+      <div class="composer-wrap"><div class="composer"><div class="composer-chips" hidden></div></div></div>
+      <div class="mock-tries"></div>
+    </div>
+
+    <div class="mock-col" id="rich">
+      <header>
+        <h2>B. Formatted box</h2>
+        <p>The box is the Notes editor: lists, tables and code blocks look formatted while you type.
+          The model still gets the same markdown text.</p>
+      </header>
+      <div class="mock-thread"><p class="empty-note">Sent messages show here.</p></div>
+      <div class="composer-wrap"><div class="composer"><div class="composer-chips" hidden></div></div></div>
+      <div class="mock-tries"></div>
+    </div>
+  </div>
+
+  <p class="mock-keys">In both: <kbd>Enter</kbd> sends. <kbd>Shift</kbd>+<kbd>Enter</kbd> makes a new line, and on a list line
+    the next item (<code>- </code> stays <code>- </code>, <code>1. </code> becomes <code>2. </code>); on an empty item it ends the list.
+    <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move a list line in and out. Code over 150 lines and tables over 50 rows
+    become an attachment instead.</p>
+
+  <div class="mock-notes">
+    <section>
+      <h3>A. Plain box</h3>
+      <ul>
+        <li>What you see is exactly what the model reads.</li>
+        <li>Mentions (@), dropping files, drafts and the docked app chat keep working as they do now.</li>
+        <li>Small change: the box stays a text box, with list typing and smart paste added.</li>
+        <li>A pasted table reads as rows of <code>|</code> until it is sent.</li>
+      </ul>
+    </section>
+    <section>
+      <h3>B. Formatted box</h3>
+      <ul>
+        <li>Lists, tables and code look right while you write, like in Notes.</li>
+        <li>A table pasted from Excel or a web page stays a table you can edit cell by cell.</li>
+        <li>Bigger change: mentions (@), the draft, Retry and the docked app chat move to the editor, so more to test.</li>
+        <li>Very long pastes are slower to edit than in a text box.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { h } from "../../static/js/dom.js";
+import { icon } from "../../static/js/icons.js";
+import { renderMarkdown } from "../../static/js/markdown.js";
+import { createNoteEditor } from "../../static/js/editor/note.js";
+import { parseMarkdown, serializeMarkdown } from "../../static/js/editor/markdown.js";
+import { schema } from "../../static/js/editor/schema.js";
+import { baseKeymap, chainCommands, splitListItem, Slice } from "../../static/vendor/prosemirror/prosemirror.js";
+
+/* ---------- Theme ---------- */
+const themeBtn = document.getElementById("theme");
+themeBtn.onclick = () => {
+  const dark = document.documentElement.dataset.theme !== "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  themeBtn.textContent = dark ? "Light" : "Dark";
+};
+
+/* ---------- Shared: what a paste is ---------- */
+const LONG_CODE_LINES = 150;
+const LONG_TABLE_ROWS = 50;
+
+const CODE_HINTS = [
+  [/^\s*(import|from)\s+\w+/m, "python"], [/^\s*def\s+\w+\(.*\):/m, "python"],
+  [/^\s*(const|let|var|function|export|import)\s/m, "js"], [/=>|console\.log|document\./, "js"],
+  [/^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE TABLE)\b/im, "sql"], [/^\s*<\/?[a-z][^>]*>/m, "html"],
+  [/^\s*\{\s*"[^"]+"\s*:/m, "json"], [/^\s*(\$ |sudo |cd |git |npm |pip |curl )/m, "bash"],
+];
+const EXT = { python: "py", js: "js", sql: "sql", html: "html", json: "json", bash: "sh" };
+
+function looksLikeCode(text) {
+  const lines = text.split("\n");
+  if (lines.length < 2 || /^\s*```/.test(text)) return false;
+  let score = 0;
+  if (lines.filter((l) => /^(\s{2,}|\t)/.test(l)).length >= Math.max(2, lines.length / 3)) score += 2;
+  if ((text.match(/[{}();=<>[\]]/g) || []).length / Math.max(1, text.length) > 0.02) score += 2;
+  if (lines.filter((l) => /[;{}:]\s*$/.test(l)).length >= 2) score += 2;
+  if (CODE_HINTS.some(([re]) => re.test(text))) score += 2;
+  if (lines.filter((l) => l.trim().split(/\s+/).length > 12 && !/[{};=<>]/.test(l)).length > lines.length / 2) score -= 3;
+  return score >= 4;
+}
+const language = (text) => (CODE_HINTS.find(([re]) => re.test(text)) ?? [null, ""])[1];
+
+/** Rows of cells from a pasted HTML table (Excel, Numbers, Sheets, a web page) or tab-separated text. */
+function tableRows(html, text) {
+  if (html && /<table/i.test(html)) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const rows = [...doc.querySelectorAll("tr")].map((tr) => [...tr.querySelectorAll("th,td")].map((c) => c.textContent.replace(/\s+/g, " ").trim()));
+    return rows.filter((r) => r.length).length >= 2 ? rows.filter((r) => r.length) : null;
+  }
+  const lines = text.replace(/\n+$/, "").split("\n");
+  if (lines.length < 2 || !lines.every((l) => l.includes("\t"))) return null;
+  const rows = lines.map((l) => l.split("\t").map((c) => c.trim()));
+  return rows.every((r) => r.length === rows[0].length) ? rows : null;
+}
+
+function markdownTable(rows) {
+  const width = Math.max(...rows.map((r) => r.length));
+  const cell = (c) => String(c ?? "").replace(/\|/g, "\\|");
+  const line = (r) => `| ${Array.from({ length: width }, (_, i) => cell(r[i])).join(" | ")} |`;
+  return [line(rows[0]), `| ${Array(width).fill("---").join(" | ")} |`, ...rows.slice(1).map(line)].join("\n");
+}
+
+const csv = (rows) => rows.map((r) => r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",")).join("\n");
+
+/** What a paste becomes: {kind: "attach", name, size} | {kind: "code", text, lang} | {kind: "table", rows} | null (as it is). */
+function classify(event) {
+  const text = event.clipboardData?.getData("text/plain") || "";
+  const html = event.clipboardData?.getData("text/html") || "";
+  const rows = tableRows(html, text);
+  if (rows) {
+    return rows.length - 1 > LONG_TABLE_ROWS
+      ? { kind: "attach", name: "Pasted table.csv", size: csv(rows).length, note: `${rows.length - 1} rows` }
+      : { kind: "table", rows };
+  }
+  if (looksLikeCode(text)) {
+    const lines = text.replace(/\s+$/, "").split("\n").length;
+    const lang = language(text);
+    return lines > LONG_CODE_LINES
+      ? { kind: "attach", name: `Pasted code.${EXT[lang] || "txt"}`, size: text.length, note: `${lines} lines` }
+      : { kind: "code", text: text.replace(/\s+$/, ""), lang };
+  }
+  return null;
+}
+
+function chip(chips, item, onRemove) {
+  const el = h("span", { class: "chip" }, icon("file", { size: 13 }), h("span", { class: "chip-label", text: item.name }),
+    h("span", { class: "chip-note", text: item.note }),
+    h("button", { type: "button", "aria-label": `Remove ${item.name}`, onclick: () => { el.remove(); onRemove(); } }, icon("close", { size: 11 })));
+  chips.hidden = false;
+  chips.append(el);
+}
+
+function sent(col, markdown, attachments) {
+  const thread = col.querySelector(".mock-thread");
+  thread.querySelector(".empty-note")?.remove();
+  const bubble = h("div", { class: "bubble md" });
+  bubble.replaceChildren(...renderMarkdown(markdown).childNodes);
+  thread.append(
+    h("div", { class: "msg-user" },
+      attachments.length ? h("div", { class: "chips" }, attachments.map((a) => h("span", { class: "chip" }, icon("file", { size: 13 }), a.name))) : null,
+      markdown.trim() ? bubble : null),
+    h("details", { class: "mock-sent-raw" }, h("summary", { text: "What the model gets" }), h("pre", { text: markdown || "(only the attachment)" })));
+  thread.scrollTop = thread.scrollHeight;
+}
+
+function controls(wrap) {
+  const send = h("button", { class: "send", type: "button", "aria-label": "Send" }, icon("up"));
+  wrap.append(h("div", { class: "crow" },
+    h("button", { class: "icon-btn", type: "button", "aria-label": "Add files" }, icon("plus")),
+    h("button", { class: "pill", type: "button" }, icon("globe", { size: 14 }), "Web"),
+    h("span", { class: "sp" }), send));
+  return send;
+}
+
+/* ---------- Samples ---------- */
+const SAMPLE_TABLE_HTML = `<table><tr><td>Region</td><td>Q2</td><td>Q3</td><td>Change</td></tr>
+<tr><td>North</td><td>1.12 M</td><td>1.32 M</td><td>+18%</td></tr>
+<tr><td>South</td><td>0.84 M</td><td>0.79 M</td><td>-6%</td></tr>
+<tr><td>West</td><td>0.30 M</td><td>0.30 M</td><td>0%</td></tr></table>`;
+const SAMPLE_TABLE_TEXT = "Region\tQ2\tQ3\tChange\nNorth\t1.12 M\t1.32 M\t+18%\nSouth\t0.84 M\t0.79 M\t-6%\nWest\t0.30 M\t0.30 M\t0%";
+const SAMPLE_CODE = `def late_share(rows):
+    """Share of deliveries that came late."""
+    late = [r for r in rows if r["arrived"] > r["due"]]
+    if not rows:
+        return 0.0
+    return len(late) / len(rows)
+
+
+print(f"{late_share(load('deliveries.csv')):.0%} late")`;
+const SAMPLE_LONG = Array.from({ length: 220 }, (_, i) => (i % 6 === 0 ? `def step_${i}(x):` : `    x = x * ${i % 7 + 1} + ${i}  # line ${i + 1}`)).join("\n");
+const SAMPLE_BIG_TABLE = ["Order\tCustomer\tAmount", ...Array.from({ length: 80 }, (_, i) => `${1000 + i}\tCustomer ${i + 1}\t${(i * 37) % 500}.00`)].join("\n");
+
+function paste(target, { html = "", text = "" }) {
+  const data = new DataTransfer();
+  if (html) data.setData("text/html", html);
+  data.setData("text/plain", text);
+  target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+}
+
+function tries(col, target) {
+  const box = col.querySelector(".mock-tries");
+  const btn = (label, data) => h("button", { class: "btn sm ghost", type: "button", text: label, onclick: () => { target().focus(); paste(target(), data); } });
+  box.append(h("span", { class: "faint", text: "Paste a sample:" }),
+    btn("Table", { html: SAMPLE_TABLE_HTML, text: SAMPLE_TABLE_TEXT }),
+    btn("Code", { text: SAMPLE_CODE }),
+    btn("220 lines of code", { text: SAMPLE_LONG }),
+    btn("80-row table", { text: SAMPLE_BIG_TABLE }));
+}
+
+/* ---------- A. Plain box ---------- */
+{
+  const col = document.getElementById("plain");
+  const composer = col.querySelector(".composer");
+  const chips = composer.querySelector(".composer-chips");
+  const attachments = [];
+  const box = h("textarea", { rows: "1", placeholder: "Ask anything. Drop files here.", "aria-label": "Message" });
+  composer.append(box);
+  const send = controls(composer);
+  const autosize = () => { box.style.height = "auto"; box.style.height = `${Math.min(box.scrollHeight, 220)}px`; };
+  const LIST = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?/;
+  const put = (start, end, insert, caret) => {
+    box.value = box.value.slice(0, start) + insert + box.value.slice(end);
+    const at = caret ?? start + insert.length;
+    box.setSelectionRange(at, at);
+    autosize();
+  };
+  const bounds = (at) => {
+    const start = box.value.lastIndexOf("\n", at - 1) + 1;
+    const end = box.value.indexOf("\n", at);
+    return { start, end: end === -1 ? box.value.length : end };
+  };
+  const inFence = (at) => box.value.slice(0, at).split("\n").filter((l) => /^\s*```/.test(l)).length % 2 === 1;
+
+  box.addEventListener("input", autosize);
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!box.value.trim() && !attachments.length) return;
+      sent(col, box.value.trim(), attachments.splice(0));
+      box.value = "";
+      chips.replaceChildren();
+      chips.hidden = true;
+      autosize();
+      return;
+    }
+    const at = box.selectionStart;
+    const { start, end } = bounds(at);
+    const line = box.value.slice(start, end);
+    const match = LIST.exec(line);
+    if (event.key === "Enter" && event.shiftKey && match && !inFence(at) && at === box.selectionEnd) {
+      event.preventDefault();
+      if (!line.slice(match[0].length).trim()) return put(start, end, "", start);
+      const [, indent, bullet, gap, task] = match;
+      const next = /^\d/.test(bullet) ? `${Number.parseInt(bullet, 10) + 1}${bullet.slice(-1)}` : bullet;
+      return put(at, at, `\n${indent}${next}${gap}${task ? "[ ] " : ""}`);
+    }
+    if (event.key === "Tab" && match) {
+      event.preventDefault();
+      const changed = event.shiftKey ? line.replace(/^( {1,2}|\t)/, "") : `  ${line}`;
+      put(start, end, changed, Math.max(start, at + changed.length - line.length));
+    }
+  });
+  box.addEventListener("paste", (event) => {
+    const what = classify(event);
+    const text = event.clipboardData?.getData("text/plain") || "";
+    event.preventDefault();
+    const at = box.selectionStart;
+    // A block starts after a blank line, so it does not join a list or paragraph above it.
+    const before = box.value.slice(0, at);
+    const lead = !before.trim() ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    if (!what) return put(at, box.selectionEnd, text);
+    if (what.kind === "attach") {
+      attachments.push(what);
+      return chip(chips, what, () => attachments.splice(attachments.indexOf(what), 1));
+    }
+    const block = what.kind === "code" ? `\`\`\`${what.lang}\n${what.text}\n\`\`\`` : markdownTable(what.rows);
+    put(at, box.selectionEnd, `${lead}${block}\n`);
+  });
+  send.onclick = () => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  tries(col, () => box);
+}
+
+/* ---------- B. Formatted box ---------- */
+{
+  const col = document.getElementById("rich");
+  const composer = col.querySelector(".composer");
+  const chips = composer.querySelector(".composer-chips");
+  const attachments = [];
+  const host = h("div");
+  composer.append(host);
+  const send = controls(composer);
+  const editor = createNoteEditor({ host, label: "Message", placeholder: "Ask anything. Drop files here." });
+  const { view } = editor;
+  const newLine = chainCommands(splitListItem(schema.nodes.list_item), baseKeymap.Enter);
+
+  const submit = () => {
+    const markdown = editor.getMarkdown().trim();
+    if (!markdown && !attachments.length) return;
+    sent(col, markdown, attachments.splice(0));
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, parseMarkdown("").content));
+    chips.replaceChildren();
+    chips.hidden = true;
+    view.focus();
+  };
+  // Enter sends; Shift+Enter is the editor's Enter (a new item in a list, a new line in code).
+  host.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.shiftKey) newLine(view.state, view.dispatch);
+    else submit();
+  }, true);
+  view.setProps({
+    handlePaste(_view, event) {
+      const what = classify(event);
+      if (!what) return false;
+      if (what.kind === "attach") {
+        attachments.push(what);
+        chip(chips, what, () => attachments.splice(attachments.indexOf(what), 1));
+        return true;
+      }
+      const markdown = what.kind === "code" ? `\`\`\`${what.lang}\n${what.text}\n\`\`\`` : markdownTable(what.rows);
+      const doc = parseMarkdown(markdown);
+      view.dispatch(view.state.tr.replaceSelection(new Slice(doc.content, 0, 0)).scrollIntoView());
+      return true;
+    },
+  });
+  send.onclick = submit;
+  tries(col, () => host.querySelector(".nt-editor"));
+  // Kept for checks: the markdown the box holds.
+  window.__richMarkdown = () => serializeMarkdown(view.state.doc);
+}
+</script>
+</body>
+</html>

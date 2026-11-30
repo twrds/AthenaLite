@@ -312,9 +312,7 @@ await test("while an answer streams, memory lines appear as they come", async ()
     { type: "memory", saved: [{ id: "t9", kind: "terms", action: "saved", learned: true, text: "**snag**: a defect.", messageId: "m4" }], messageId: "m4" },
     { type: "done", messageId: "m4", title: "Callout write-up" },
   ] });
-  const box = document.querySelector(".composer textarea");
-  box.value = "A snag here means a defect.";
-  box.dispatchEvent(new window.Event("input"));
+  document.querySelector(".composer .composer-box").composerBox.value = "A snag here means a defect.";
   click(document.querySelector("button[aria-label='Send']"));
   await settle(120);
   const last = [...document.querySelectorAll(".ai")].at(-1);

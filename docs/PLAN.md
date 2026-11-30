@@ -453,6 +453,17 @@ Each stage ends with its tests passing on all three platforms.
    room". An answer cut off at the end of the room, or a request the server refuses as too long, is asked once more
    with more room for the answer (the page drops the first try); after that the note names the room in tokens.
 
+   **0.3.3**: the chat box is the Notes editor (`static/js/composerbox.js`), so lists, tables and code blocks look
+   formatted while a message is written, and it sends the same markdown. Enter sends; Shift+Enter is the next list
+   item (an empty one ends the list), a new line in code, or a new paragraph; `- `, `1. `, `> ` and three backticks work
+   as in Notes. A pasted table (Excel, Numbers, Sheets, a web page, or tab-separated text) becomes a table, and code a
+   code block with its language; code over 150 lines or a table over 50 rows goes as a file in Vault/Attachments, and a
+   pasted picture or file is attached. Sent messages show formatted (never as answer cards). The model can check the
+   installed skills with `skill_list` (on or off, where from, when), the instructions say how many are installed and
+   how many are off, and they list a skill installed mid-answer at once. The "Learn this skill" card under a chat
+   message is gone: the model installs from a link, and Settings, Skills has its own box. The mockup is
+   `docs/mockups/composer.html`.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

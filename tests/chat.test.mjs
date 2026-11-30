@@ -62,17 +62,21 @@ const routes = {
 
 const { document } = await startPage({ routes, hash: "#/chat" });
 const composer = () => document.querySelector(".composer");
-const textarea = () => composer().querySelector("textarea");
+// The box is the note editor (static/js/composerbox.js); tests write through its view.
+const editorEl = () => composer().querySelector(".nt-editor");
+const chatBox = () => composer().querySelector(".composer-box").composerBox;
 const sendBtn = () => composer().querySelector(".send");
 const lastAnswer = () => [...document.querySelectorAll(".thread .ai")].at(-1);
 
+/** Type `value` into an empty box, as keys would (no markdown read): the caret ends after it. */
 function type(value) {
-  textarea().value = value;
-  textarea().dispatchEvent(new window.Event("input"));
+  const box = chatBox();
+  box.value = "";
+  box.view.dispatch(box.view.state.tr.insertText(value));
 }
 
 function pressEnter() {
-  textarea().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  editorEl().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 }
 
 await test("a new chat greets and the composer is ready", () => {
@@ -121,7 +125,7 @@ await test("Enter sends: the chat is made and the answer streams in", async () =
   assert.deepEqual(sent.body, { text: "Summarize the plan", attachments: [], references: [], web: true, mode: "auto" });
   assert.equal(window.location.hash, "#/chat/s-new");
   assert.equal(text(document.querySelector(".msg-user .bubble")), "Summarize the plan");
-  assert.equal(textarea().value, "");
+  assert.equal(chatBox().value, "");
   const answer = lastAnswer();
   assert.match(text(answer.querySelector(".steps")), /Read plan\.md/);
   assert.match(text(answer), /The plan says ship the <script>alert\(1\)<\/script> foundation\./);
@@ -294,7 +298,7 @@ await test("the model menu shows providers first, then one provider's models, wi
   // Escape closes it from anywhere, too.
   click(composer().querySelector(".model-pill"));
   await settle(40);
-  textarea().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  editorEl().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await settle();
   assert.equal(menu.hidden, true);
 });
@@ -433,14 +437,13 @@ function key(target, name) {
 
 await test("typing @ at the start of a word opens the palette instead of typing it", async () => {
   type("Compare ");
-  textarea().focus();
-  textarea().setSelectionRange(8, 8);
-  const event = key(textarea(), "@");
+  chatBox().focus();
+  const event = key(editorEl(), "@");
   assert.equal(event.defaultPrevented, true, "the @ is not typed");
   await settle(40);
   assert.equal(palette().hidden, false);
   assert.equal(document.activeElement, paletteInput());
-  assert.equal(textarea().value, "Compare ");
+  assert.equal(chatBox().value, "Compare");
   assert.deepEqual(asked.at(-1), { q: "", session: "s-days" });
   assert.deepEqual(options().map(text).map((t) => t.split(" ")[0]), ["Q3"]);
   assert.equal(composer().querySelector('[aria-label="Mention a file, email or chat"]').getAttribute("aria-expanded"), "true");
@@ -497,8 +500,8 @@ await test("arrow keys move and Enter picks: a chip, and the caret returns", asy
   key(paletteInput(), "Enter");
   await settle();
   assert.equal(palette().hidden, true);
-  assert.equal(document.activeElement, textarea());
-  assert.equal(textarea().selectionStart, 8);
+  assert.equal(chatBox().view.hasFocus(), true, "back in the box");
+  assert.equal(chatBox().selectionStart, 9, "after \"Compare \"");
   const chip = composer().querySelector(".composer-chips .ref-chip");
   assert.equal(text(chip), "Plan review.docx");
   assert.equal(composer().querySelector(".composer-chips").hidden, false);
@@ -507,8 +510,7 @@ await test("arrow keys move and Enter picks: a chip, and the caret returns", asy
 
 await test("an @ inside a word is typed as it is", () => {
   type("mail me at a");
-  textarea().setSelectionRange(12, 12);
-  const event = key(textarea(), "@");
+  const event = key(editorEl(), "@");
   assert.equal(event.defaultPrevented, false);
   assert.equal(palette().hidden, true);
   type("Compare ");
@@ -516,19 +518,18 @@ await test("an @ inside a word is typed as it is", () => {
 
 await test("an @ that arrives without a key press (an on-screen keyboard) opens it too", async () => {
   type("Compare ");
-  textarea().setSelectionRange(8, 8);
-  const event = new window.InputEvent("beforeinput", { inputType: "insertText", data: "@", bubbles: true, cancelable: true });
-  textarea().dispatchEvent(event);
-  assert.equal(event.defaultPrevented, true);
+  const textInput = () => {
+    const { view } = chatBox();
+    const { from, to } = view.state.selection;
+    return view.someProp("handleTextInput", (f) => f(view, from, to, "@")) ?? false;
+  };
+  assert.equal(textInput(), true, "the @ is not typed");
   await settle(40);
   assert.equal(palette().hidden, false);
   key(paletteInput(), "Escape");
   assert.equal(palette().hidden, true);
-  const inWord = new window.InputEvent("beforeinput", { inputType: "insertText", data: "@", bubbles: true, cancelable: true });
   type("mail me at a");
-  textarea().setSelectionRange(12, 12);
-  textarea().dispatchEvent(inWord);
-  assert.equal(inWord.defaultPrevented, false);
+  assert.equal(textInput(), false);
   type("Compare ");
 });
 
@@ -539,7 +540,7 @@ await test("the @ button opens it too, Escape closes it, and a click picks", asy
   assert.equal(palette().hidden, false);
   key(paletteInput(), "Escape");
   assert.equal(palette().hidden, true);
-  assert.equal(document.activeElement, textarea());
+  assert.equal(chatBox().view.hasFocus(), true);
   assert.equal(at.getAttribute("aria-expanded"), "false");
   click(at);
   paletteInput().value = "plan";
@@ -594,7 +595,7 @@ await test("a message can be only mentions", async () => {
   await settle(250);
   click(options()[0]);
   await settle();
-  assert.equal(textarea().value, "");
+  assert.equal(chatBox().value, "");
   assert.equal(sendBtn().disabled, false);
   click(composer().querySelector('[aria-label="Remove plan.md"]'));
   assert.equal(sendBtn().disabled, true);
@@ -638,6 +639,121 @@ await test("an answer that built an app says so, with Open app, and the chat sho
   await goTo("#/chat/s-old");
   await settle(40);
   assert.equal(document.querySelector(".bar .app-chip").hidden, true);
+});
+
+/* ---------- The formatted box ---------- */
+
+const { Slice } = await import(new URL("../static/vendor/prosemirror/prosemirror.js", import.meta.url).href);
+
+function pasteInto(data, files = []) {
+  const { view } = chatBox();
+  const event = { clipboardData: { getData: (type) => data[type] ?? "", files } };
+  return view.someProp("handlePaste", (f) => f(view, event, Slice.empty)) ?? false;
+}
+
+function shiftEnter() {
+  editorEl().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
+}
+
+function insert(value) {
+  const { view } = chatBox();
+  view.dispatch(view.state.tr.insertText(value));
+}
+
+const uploads = () => calls.filter((c) => c.path === "/api/chat/upload");
+
+function readText(file) {
+  return new Promise((resolve) => {
+    const reader = new window.FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.readAsText(file);
+  });
+}
+
+await test("lists: Shift+Enter makes the next item, an empty item ends the list, and Enter sends it as markdown", async () => {
+  await goTo("#/chat");
+  await settle(60);
+  chatBox().value = "Compare:\n\n1. North";
+  assert.equal(editorEl().querySelectorAll("ol li").length, 1, "shown as a list while written");
+  shiftEnter();
+  insert("South");
+  assert.equal(editorEl().querySelectorAll("ol li").length, 2);
+  shiftEnter();
+  shiftEnter();
+  insert("Thanks");
+  assert.equal(editorEl().querySelectorAll("ol li").length, 2, "the empty item ended the list");
+  assert.equal(chatBox().value, "Compare:\n\n1. North\n2. South\n\nThanks");
+  nextStream = scripted([{ type: "text", text: "North grew." }, { type: "done", messageId: "x" }]);
+  pressEnter();
+  await settle(80);
+  const sent = calls.filter((c) => c.method === "POST" && c.path.endsWith("/messages")).at(-1);
+  assert.equal(sent.body.text, "Compare:\n\n1. North\n2. South\n\nThanks");
+  const bubble = [...document.querySelectorAll(".msg-user .bubble")].at(-1);
+  assert.deepEqual([...bubble.querySelectorAll("ol li")].map(text), ["North", "South"], "the sent message shows the list");
+  assert.equal(chatBox().value, "");
+});
+
+await test("a pasted table becomes a table and code a code block; long ones go as an attachment", async () => {
+  type("");
+  const table = { "text/html": "<table><tr><td>Region</td><td>Q3</td></tr><tr><td>North</td><td>1.32 M</td></tr></table>",
+    "text/plain": "Region\tQ3\nNorth\t1.32 M" };
+  assert.equal(pasteInto(table), true);
+  assert.equal(editorEl().querySelectorAll("table tr").length, 2, "a table to edit, not text");
+  assert.equal(chatBox().value, "| Region | Q3 |\n| --- | --- |\n| North | 1.32 M |");
+  type("");
+  pasteInto({ "text/plain": "Region\tQ3\nSouth\t0.79 M" });
+  assert.equal(chatBox().value, "| Region | Q3 |\n| --- | --- |\n| South | 0.79 M |", "tab-separated text is a table too");
+  type("");
+  const code = "def late(rows):\n    return [r for r in rows if r['late']]\n\nprint(late(load()))";
+  assert.equal(pasteInto({ "text/plain": code }), true);
+  assert.ok(editorEl().querySelector("pre"));
+  assert.equal(chatBox().value, "```python\n" + code + "\n```");
+  assert.equal(pasteInto({ "text/plain": code }), false, "inside a code block a paste is plain");
+  type("");
+  assert.equal(pasteInto({ "text/plain": "Hi team,\nthe numbers for the third quarter are in, have a look when you have a moment please." }), false, "prose stays prose");
+
+  const before = uploads().length;
+  const long = ["function grow(x) {", ...Array.from({ length: 200 }, (_, i) => `  x = x + ${i};`), "}"].join("\n");
+  assert.equal(pasteInto({ "text/plain": long }), true);
+  await settle(60);
+  const file = uploads().at(-1).body.get("file");
+  assert.equal(uploads().length, before + 1);
+  assert.equal(file.name, "Pasted code.js");
+  assert.match(await readText(file), /x = x \+ 199;/);
+  assert.equal(chatBox().value, "", "nothing goes into the text");
+  assert.ok(composer().querySelector(".composer-chips .chip"), "it shows as an attachment");
+  const rows = ["Order\tAmount", ...Array.from({ length: 60 }, (_, i) => `${1000 + i}\t${i}.00`)].join("\n");
+  pasteInto({ "text/plain": rows });
+  await settle(60);
+  const sheet = uploads().at(-1).body.get("file");
+  assert.equal(sheet.name, "Pasted table.csv");
+  assert.match(await readText(sheet), /^Order,Amount\n1000,0\.00\n/);
+  pasteInto({}, [new window.File(["png"], "shot.png", { type: "image/png" })]);
+  await settle(60);
+  assert.equal(uploads().at(-1).body.get("file").name, "shot.png", "a pasted picture is attached");
+  for (let chip = composer().querySelector(".composer-chips button"); chip; chip = composer().querySelector(".composer-chips button")) click(chip);
+});
+
+await test("a sent message shows formatted, and a card block or HTML in it stays text", async () => {
+  routes["GET /api/chat/sessions/s-fmt"] = () => ({
+    session: { id: "s-fmt", title: "Formatted", createdAt: 7, updatedAt: 7, model: null, folders: [], running: false },
+    messages: [
+      { id: "f1", role: "user", at: Date.now(),
+        text: "Plan:\n\n- North\n- South\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```ui\n{\"type\": \"stat\", \"label\": \"Sales\", \"value\": \"2.41 M\"}\n```\n\n<b>bold?</b>" },
+      { id: "f2", role: "assistant", text: "Fine.", steps: [], files: [], sources: [], notices: [], error: null, at: Date.now() },
+      { id: "f3", role: "user", text: "line one\nline two", at: Date.now() },
+    ],
+  });
+  await goTo("#/chat/s-fmt");
+  await settle(60);
+  const [first, plain] = [...document.querySelectorAll(".msg-user .bubble")];
+  assert.deepEqual([...first.querySelectorAll("ul li")].map(text), ["North", "South"]);
+  assert.ok(first.querySelector("table"));
+  assert.match(text(first.querySelector("pre")), /"type": "stat"/, "a ```ui block is shown as code, never as a card");
+  assert.deepEqual([...first.querySelectorAll("[data-ui]")].map((n) => n.dataset.ui), ["table"], "the table only: no stat card");
+  assert.equal(first.querySelector("b"), null);
+  assert.match(text(first), /<b>bold\?<\/b>/);
+  assert.match(text(plain), /line one\s*line two/);
 });
 
 done();

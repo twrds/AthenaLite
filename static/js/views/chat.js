@@ -14,12 +14,12 @@
 import { api, streamSSE } from "../api.js";
 import { clockTime, dayLabel, fullDateTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
+import { composerBox } from "../composerbox.js";
 import { renderMarkdown } from "../markdown.js";
 import { mentionPalette } from "../mention.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
 import { modelMenu, modelName } from "../modelmenu.js";
-import { learnCard, skillLinks } from "./skills.js";
 import { memoryLines } from "./memory.js";
 
 /** sessionId -> {messages, running, stream, listeners:Set} */
@@ -117,20 +117,15 @@ function refChip(ref, onRemove = null) {
     onRemove ? h("button", { type: "button", "aria-label": `Remove ${ref.label}`, onclick: onRemove }, icon("close", { size: 11 })) : null);
 }
 
-/** The answer after this message used the skill tools: the model is handling the link, so no card. */
-const SKILL_TOOLS = new Set(["skill_browse", "skill_install"]);
-export const handlesSkills = (answer) => Boolean(answer?.steps?.some((s) => SKILL_TOOLS.has(s.tool)) || answer?.confirm?.tool === "skill_install");
-
-function renderUser(message, { skillsHandled = false } = {}) {
+function renderUser(message) {
   const chips = [
     ...(message.attachments ?? []).map((a) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name)),
     ...(message.references ?? []).map((r) => refChip(r)),
   ];
   return h("div", { class: "msg-user", dataset: message.id ? { id: message.id } : null },
     chips.length ? h("div", { class: "chips" }, chips) : null,
-    message.text ? h("div", { class: "bubble", text: message.text }) : null,
-    // A GitHub link to a skill: offer to learn it. Installing asks first.
-    skillsHandled ? null : skillLinks(message.text).slice(0, 3).map((link) => learnCard(link)),
+    // Written formatted (lists, tables, code), shown formatted. Never as answer cards.
+    message.text ? h("div", { class: "bubble md" }, ...renderMarkdown(message.text, { cards: false }).childNodes) : null,
     stamp(message.at));
 }
 
@@ -389,8 +384,17 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   const thread = h("div", { class: "thread", role: "log", "aria-live": "polite" });
   const column = h("div", { class: "col" });
   thread.append(column);
-  const textarea = h("textarea", { rows: docked ? "2" : "1", placeholder: docked ? "Ask about this app or say what to change" : "Ask anything. Drop files here.",
-    "aria-label": "Message" });
+  // The box: lists, tables and code look formatted while they are written (static/js/composerbox.js).
+  const box = composerBox({
+    rows: docked ? 2 : 1, label: "Message",
+    placeholder: docked ? "Ask about this app or say what to change" : "Ask anything. Drop files here.",
+    onEnter: () => submit(),
+    onChange: () => renderPills(),
+    onAt: () => openMention(),
+    onFiles: (files) => uploadFiles(files),
+    // A long paste goes as a file in Vault/Attachments, like an upload.
+    onLongPaste: (item) => uploadFiles([new File([item.text], item.name, { type: "text/plain" })]),
+  });
   const chipsRow = h("div", { class: "composer-chips" });
   const fileInput = h("input", { type: "file", multiple: true, hidden: true });
   const webPill = h("button", { class: "pill", type: "button", title: "Let Athena search and read the web" }, icon("globe", { size: 14 }), "Web");
@@ -411,13 +415,13 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       renderPills();
     },
     onClose: () => atBtn.setAttribute("aria-expanded", "false"),
-    textarea,
+    textarea: box,
   });
   const more = h("button", { class: "icon-btn", type: "button", title: "More", "aria-label": "Chat options", hidden: true }, icon("more"));
   const moreMenu = h("div", { class: "menu right", hidden: true, role: "menu" });
 
   const composer = h("div", { class: "composer" },
-    mention.el, chipsRow, textarea,
+    mention.el, chipsRow, box.el,
     h("div", { class: "crow" },
       h("div", { class: "menu-wrap" }, plusBtn, menu), atBtn, fileInput, webPill, modePill,
       h("span", { class: "sp" }),
@@ -461,7 +465,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     const running = Boolean(st.entry?.running);
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
-    sendBtn.disabled = !running && !textarea.value.trim() && !st.attachments.length && !st.references.length;
+    sendBtn.disabled = !running && box.isEmpty() && !st.attachments.length && !st.references.length;
   }
 
   function renderChips() {
@@ -471,7 +475,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
         h("button", { type: "button", "aria-label": `Remove folder ${path}`, onclick: () => removeFolder(path) }, icon("close", { size: 11 })))),
       st.attachments.map((a, i) => h("span", { class: "chip", title: a.display }, icon("file", { size: 13 }), a.name,
         h("button", { type: "button", "aria-label": `Remove ${a.name}`, onclick: () => { st.attachments.splice(i, 1); renderChips(); renderPills(); } }, icon("close", { size: 11 })))),
-      st.references.map((r, i) => refChip(r, () => { st.references.splice(i, 1); renderChips(); renderPills(); textarea.focus(); })),
+      st.references.map((r, i) => refChip(r, () => { st.references.splice(i, 1); renderChips(); renderPills(); box.focus(); })),
       st.folderInput ? folderForm() : null);
     chipsRow.hidden = !folders.length && !st.attachments.length && !st.references.length && !st.folderInput;
   }
@@ -517,7 +521,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
         day = new Date(m.at).toDateString();
         nodes.push(dayDivider(m.at));
       }
-      const node = m.role === "user" ? renderUser(m, { skillsHandled: handlesSkills(messages[i + 1]) }) : renderAssistant(m, st.id, {
+      const node = m.role === "user" ? renderUser(m) : renderAssistant(m, st.id, {
         appHere: appId || "",
         streaming: i === last && st.entry.running,
         onRetry: i === last && !st.entry.running && failed(m) ? () => retry(st.entry, { web: st.web, mode: st.mode }) : null,
@@ -600,7 +604,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       attach(entryFor("__new__", []));
       active.delete("__new__");
       renderAll();
-      setTimeout(() => textarea.focus(), 0);
+      setTimeout(() => box.focus(), 0);
       return;
     }
     const running = active.get(st.id);
@@ -675,7 +679,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       api.post(`/api/chat/sessions/${st.id}/stop`).catch(() => {});
       return;
     }
-    const text = textarea.value.trim();
+    const text = box.value.trim();
     if (!text && !st.attachments.length && !st.references.length) return;
     try {
       await ensureSession();
@@ -686,8 +690,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     const attachments = st.attachments.splice(0);
     const references = st.references.splice(0);
     mention.close({ restore: false });
-    textarea.value = "";
-    autosize();
+    box.value = "";
     renderChips();
     send(st.entry, { text, attachments, references: references.map(({ kind, id }) => ({ kind, id })), web: st.web, mode: st.mode }, references);
     renderPills();
@@ -754,37 +757,6 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   }
 
   /* -- wiring -- */
-
-  function autosize() {
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 220)}px`;
-  }
-
-  textarea.addEventListener("input", () => { autosize(); renderPills(); });
-  textarea.addEventListener("keydown", (event) => {
-    // "@" at the start of a word opens the mention palette instead of typing it.
-    if (event.key === "@" && !event.isComposing && !event.ctrlKey && !event.metaKey && atWordStart()) {
-      event.preventDefault();
-      openMention();
-      return;
-    }
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      submit();
-    }
-  });
-  // The same for an @ that arrives without its own key press (an on-screen keyboard, dictation, a paste of one character).
-  textarea.addEventListener("beforeinput", (event) => {
-    if (event.inputType === "insertText" && event.data === "@" && !event.isComposing && atWordStart()) {
-      event.preventDefault();
-      openMention();
-    }
-  });
-
-  function atWordStart() {
-    const before = textarea.value.slice(0, textarea.selectionStart ?? textarea.value.length);
-    return !before || /\s$/.test(before);
-  }
 
   function openMention() {
     closeMenus();
@@ -893,18 +865,17 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   load().then(() => {
     // "Describe your own" in Apps: the description is this chat's first message.
     if (firstMessage && !st.entry?.messages?.length) {
-      textarea.value = firstMessage;
+      box.value = firstMessage;
       submit();
     }
   });
   return {
     el,
-    focus: () => textarea.focus(),
+    focus: () => box.focus(),
     /** Send this text as the next message (an idea or Fix with the chat, beside an app). */
     send: (text) => {
       if (st.entry?.running) return;
-      textarea.value = text;
-      autosize();
+      box.value = text;
       submit();
     },
     dispose: () => {
@@ -915,6 +886,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       offFocus();
       offMemory();
       mention.dispose();
+      box.destroy();
       clearTimeout(flashTimer);
       if (frame) cancelAnimationFrame(frame);
     },

@@ -1,5 +1,5 @@
 /** Skills: Settings, Skills (a GitHub link, a folder or a zip; what it holds before installing; the list with
- *  View, Remove and on/off) and the "Learn this skill" card under a chat message with a GitHub skill link. */
+ *  View, Remove and on/off). A chat message with a GitHub skill link gets no card: the model installs from it. */
 
 import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
@@ -56,17 +56,6 @@ const routes = {
 await startPage({ routes, hash: "#/settings/skills" });
 const pane = () => document.querySelector(".spane");
 const rowOf = (name) => [...pane().querySelectorAll(".skill-row")].find((n) => text(n.querySelector(".t")) === name);
-const { skillLinks } = await import(new URL("../static/js/views/skills.js", import.meta.url).href);
-
-await test("skill links are found in a message, other GitHub links are not", () => {
-  assert.deepEqual(skillLinks("See https://github.com/owner/skills/tree/main/pdf-tools."), ["https://github.com/owner/skills/tree/main/pdf-tools"]);
-  assert.deepEqual(skillLinks("https://github.com/owner/repo/blob/main/tools/SKILL.md"), ["https://github.com/owner/repo/blob/main/tools/SKILL.md"]);
-  assert.deepEqual(skillLinks("https://raw.githubusercontent.com/owner/my-skill/main/SKILL.md"), ["https://raw.githubusercontent.com/owner/my-skill/main/SKILL.md"]);
-  assert.deepEqual(skillLinks("https://github.com/owner/agent-skills"), ["https://github.com/owner/agent-skills"]);
-  assert.deepEqual(skillLinks("https://github.com/owner/tools and https://example.com/skill"), []);
-  assert.deepEqual(skillLinks("https://github.com/owner/skills/issues/3"), []);
-});
-
 await test("Skills lists what is installed, where it came from, with View, Remove and a switch", async () => {
   assert.equal(text(pane().querySelector("h1")), "Skills");
   assert.equal(text(pane().querySelector(".lede")), "Instructions for kinds of tasks. Paste a GitHub link here or in chat.");
@@ -192,42 +181,16 @@ await test("Remove asks and deletes the skill", async () => {
   assert.equal(rowOf("Contract review"), undefined);
 });
 
-await test("in chat, a GitHub skill link offers Learn this skill, which shows the skill before installing", async () => {
-  previewAnswer = () => STAGED;
+await test("in chat, a message with a GitHub skill link shows no card: the model installs from it", async () => {
   await goTo("#/chat/s-link");
   await settle(80);
-  const cards = [...document.querySelectorAll(".msg-user .learn-card")];
-  assert.equal(cards.length, 1, "only the skill link gets a card");
-  const card = cards[0];
-  assert.equal(text(card.querySelector(".aicard-title")), "A skill on GitHub");
-  assert.equal(text(card.querySelector(".learn-link")), "github.com/owner/skills/tree/main/contract-review");
-  assert.match(text(card), /You see what it holds before anything is installed\./);
-  const installsBefore = calls.filter((c) => c.path === "/api/skills/install").length;
-  click(byText(".learn-card button", "Learn this skill"));
-  await settle(40);
-  assert.equal(calls.filter((c) => c.path === "/api/skills/install").length, installsBefore, "looking installs nothing");
-  assert.equal(text(card.querySelector(".skill-preview .t")), "Contract review");
-  click(byText(".learn-card button", "Install"));
-  await settle(60);
-  assert.deepEqual(calls.filter((c) => c.path === "/api/skills/install").at(-1).body, { token: "t1", replace: false });
-  assert.equal(text(card.querySelector(".aicard-title")), "Skill learned");
-  assert.equal(text(card.querySelector(".learn-line")), "Learned contract-review. It is on, in Settings, Skills.");
-  // The card keeps its state when the chat repaints.
-  await goTo("#/settings/skills");
-  await goTo("#/chat/s-link");
-  await settle(80);
-  assert.equal(text(document.querySelector(".learn-card .aicard-title")), "Skill learned");
-});
-
-await test("when the answer installs the skills itself, the message has no Learn card", async () => {
+  assert.equal(document.querySelectorAll(".msg-user").length, 2);
+  assert.match(text(document.querySelector(".msg-user .bubble")), /Can you learn https:\/\/github\.com\/owner\/skills\/tree\/main\/contract-review please\?/);
+  assert.equal(document.querySelectorAll(".msg-user .aicard, .learn-card").length, 0);
   await goTo("#/chat/s-asked");
   await settle(80);
-  assert.equal(document.querySelectorAll(".learn-card").length, 0);
+  assert.equal(document.querySelectorAll(".msg-user .aicard").length, 0);
   assert.deepEqual([...document.querySelectorAll(".ai .step")].map(text), ["Found 3 skills at owner/skills", "Installed 2 skills"]);
-  const { handlesSkills } = await import(new URL("../static/js/views/chat.js", import.meta.url).href);
-  assert.equal(handlesSkills({ steps: [], confirm: { tool: "skill_install" } }), true, "while the OK card waits");
-  assert.equal(handlesSkills({ steps: [{ tool: "read_file" }] }), false);
-  assert.equal(handlesSkills(undefined), false);
 });
 
 done();

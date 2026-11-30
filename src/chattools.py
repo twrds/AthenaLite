@@ -86,6 +86,8 @@ class ToolContext:
     extra: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Enabled skills, [{name, description, ...}] (src/skills.py), listed in the system prompt.
     skills: list[dict[str, Any]] = field(default_factory=list)
+    #: Installed skills that are turned off (not listed, but skill_list shows them).
+    skills_off: int = 0
     #: Memory: "chat" (the shared files), "agent" (an agent run) or "off".
     memory: str = "off"
     #: Memory is on in Settings and for this chat; an agent run starts from this.
@@ -805,6 +807,37 @@ async def skill_read(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return Outcome(_cap(text, 60_000), step)
 
 
+@tool("skill_list", "List the skills installed in Athena Lite: each one's name, whether it is turned on, where it came from and "
+      "when it was installed. Check this before saying a skill is or is not installed: skills can be installed in Settings or "
+      "from an earlier chat, and the list in your instructions shows only the ones turned on.",
+      _schema({"query": {"type": "string", "description": "Optional: words to look for in names and descriptions."}}, []), "read")
+async def skill_list(args: dict[str, Any], ctx: ToolContext) -> Outcome:
+    from core import database as dbm
+    from src import skills
+
+    db = dbm.SessionLocal()
+    try:
+        found = skills.listing(db)
+    finally:
+        db.close()
+    query = str(args.get("query") or "").strip().lower()
+    if query:
+        found = [s for s in found if query in f"{s['name']} {s['description']}".lower()]
+    if not found:
+        text = "No skills match that." if query else "No skills are installed."
+        return Outcome(text, "No skills installed" if not query else f"No skills match {query}")
+    lines = []
+    for s in found:
+        at = dt.datetime.fromtimestamp(s["installedAt"] / 1000) if s.get("installedAt") else None
+        when = f"{at:%B} {at.day}, {at.year}" if at else ""
+        facts = ["on" if s["enabled"] else "turned off", f"from {s['origin'] or s['source']}" if s["origin"] or s["source"] else "",
+                 f"installed {when}" if when else ""]
+        lines.append(f"- {s['name']} [{', '.join(f for f in facts if f)}]: {s['description'] or '(no description)'}")
+    off = sum(1 for s in found if not s["enabled"])
+    head = f"{plural(len(found), 'skill')} installed" + (f", {off} turned off (the person can turn them on in Settings, Skills)" if off else "")
+    return Outcome(_cap(f"{head}:\n" + "\n".join(lines)), f"Listed {plural(len(found), 'skill')}")
+
+
 # Installing skills from a GitHub link pasted in chat (src/skills.py).
 
 #: What skill_browse found, by link, so skill_install installs what was shown.
@@ -924,7 +957,9 @@ async def skill_install(args: dict[str, Any], ctx: ToolContext) -> Outcome:
                 done.append(bundle.name)
             except AthenaError as exc:
                 failed.append(f"{name}: {exc.message}")
-        ctx.skills = skills.enabled(db)
+        installed = skills.listing(db)
+        ctx.skills = [s for s in installed if s["enabled"]]
+        ctx.skills_off = len(installed) - len(ctx.skills)
     finally:
         db.close()
     _BROWSED.pop(link, None)

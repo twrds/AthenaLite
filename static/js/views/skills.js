@@ -1,8 +1,8 @@
 /**
  * Skills: Settings, Skills (install from a GitHub link, a folder or a zip;
- * list, view, on and off, remove) and the "Learn this skill" card that chat
- * shows under a message with a GitHub skill link. Nothing is installed until
- * the person has seen what it holds and pressed Install.
+ * list, view, on and off, remove). Nothing is installed until the person has
+ * seen what it holds and pressed Install. In chat, the model installs skills
+ * from a link with skill_browse and skill_install, after the person's OK.
  */
 
 import { api } from "../api.js";
@@ -11,29 +11,6 @@ import { icon } from "../icons.js";
 import { renderMarkdown } from "../markdown.js";
 import * as store from "../store.js";
 import { errorLine, switchEl, toast } from "../ui.js";
-
-const GITHUB_LINK = /\bhttps?:\/\/(?:www\.)?(?:github\.com|raw\.githubusercontent\.com)\/[^\s<>()"'`]+/gi;
-
-/** GitHub links in a text that point at a skill, the same rule as src/skills.py `looks_like_skill_link`. */
-export function skillLinks(text) {
-  const found = [];
-  for (const match of String(text || "").matchAll(GITHUB_LINK)) {
-    const link = match[0].replace(/[.,;:!?]+$/, "");
-    let parts;
-    try {
-      parts = new URL(link).pathname.split("/").filter(Boolean);
-    } catch {
-      continue;
-    }
-    if (parts.length < 2) continue;
-    const raw = /raw\.githubusercontent\.com/i.test(link);
-    const rest = raw ? parts.slice(3) : parts[2] === "tree" || parts[2] === "blob" ? parts.slice(4) : parts.length === 2 ? [] : null;
-    if (rest === null) continue;
-    const words = `${parts[1]}/${rest.join("/")}`.toLowerCase();
-    if ((words.includes("skill") || /skill\.md$/i.test(link)) && !found.includes(link)) found.push(link);
-  }
-  return found;
-}
 
 function originWords(skill) {
   const day = skill.installedAt ? new Date(skill.installedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
@@ -83,58 +60,6 @@ function choicesBlock(found, onPick) {
     h("p", { class: "skill-preview-desc", text: "This link holds several skills. Pick one." }),
     h("div", { class: "skill-choices" }, found.choices.map((c) => h("button", { class: "btn sm", type: "button", title: c.path, text: c.name, onclick: () => onPick(c.link) }))),
     found.more ? h("p", { class: "faint small", text: `And ${found.more} more.` }) : null);
-}
-
-/**
- * The card under a chat message with a GitHub skill link. Kept as one node per
- * link, so the chat can repaint around it without losing what it shows.
- */
-const learnCards = new Map();
-
-export function learnCard(link) {
-  if (learnCards.has(link)) return learnCards.get(link);
-  const st = { phase: "offer", error: "", staged: null, found: null, installed: null, link };
-  const body = h("div", { class: "aicard learn-card" });
-  const look = async (target = st.link) => {
-    st.link = target;
-    st.phase = "looking";
-    st.error = "";
-    render();
-    try {
-      const found = await api.post("/api/skills/preview", { link: target });
-      if (found.choices) {
-        st.found = found;
-        st.phase = "choices";
-      } else {
-        st.staged = found;
-        st.phase = "preview";
-      }
-    } catch (error) {
-      st.error = error.message;
-      st.phase = "offer";
-    }
-    render();
-  };
-  const render = () => mount(body,
-    h("div", { class: "aicard-head" }, icon("spark", { size: 14 }), h("span", { class: "aicard-title", text: st.phase === "done" ? "Skill learned" : "A skill on GitHub" })),
-    h("div", { class: "aicard-body" },
-      st.phase === "done"
-        ? h("p", { class: "learn-line", text: `Learned ${st.installed.name}. It is on, in Settings, Skills.` })
-        : st.phase === "preview" ? previewBlock(st.staged, {
-          onInstalled: (skill) => { st.installed = skill; st.phase = "done"; render(); toast(`Learned ${skill.name}.`); store.emit("skills-changed", skill); },
-          onCancel: () => { st.phase = "offer"; render(); },
-        })
-          : st.phase === "choices" ? choicesBlock(st.found, (target) => look(target))
-            : [
-              h("p", { class: "learn-line" }, h("span", { class: "mono learn-link", title: link, text: link.replace(/^https?:\/\//, "") })),
-              st.error ? errorLine(st.error) : null,
-              h("div", { class: "learn-acts" },
-                h("button", { class: "btn sm", type: "button", disabled: st.phase === "looking" || null, text: st.phase === "looking" ? "Reading it..." : "Learn this skill", onclick: () => look() }),
-                h("span", { class: "faint small", text: "You see what it holds before anything is installed." })),
-            ]));
-  render();
-  learnCards.set(link, body);
-  return body;
 }
 
 /* ---------- Settings, Skills ---------- */

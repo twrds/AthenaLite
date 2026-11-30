@@ -46,6 +46,12 @@ export async function startPage({ routes = {}, hash = "", prefersDark = false, s
   for (const [k, v] of Object.entries(storage)) window.localStorage.setItem(k, v);
   window.eval(readFileSync(join(STATIC, "js", "theme.js"), "utf8"));
 
+  // jsdom has no layout: the note editor asks for rectangles when it scrolls the caret into view.
+  const noRects = function () { return []; };
+  const noBox = function () { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }; };
+  window.Range.prototype.getClientRects ??= noRects;
+  window.Range.prototype.getBoundingClientRect ??= noBox;
+  window.Element.prototype.getClientRects ??= noRects;
   window.EventSource = FakeEventSource;
   window.fetch = async (path, init = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
@@ -83,7 +89,7 @@ export async function startPage({ routes = {}, hash = "", prefersDark = false, s
   };
 
   window.FormData = window.FormData ?? globalThis.FormData;
-  for (const key of ["window", "document", "location", "history", "localStorage", "Node", "HTMLElement", "Event", "EventSource", "fetch", "CustomEvent", "HashChangeEvent", "FormData", "File"]) {
+  for (const key of ["window", "document", "location", "history", "localStorage", "Node", "HTMLElement", "Event", "EventSource", "fetch", "CustomEvent", "HashChangeEvent", "FormData", "File", "DOMParser"]) {
     Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
   }
   Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true, writable: true });

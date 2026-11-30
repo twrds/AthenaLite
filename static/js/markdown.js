@@ -440,11 +440,12 @@ function nested(value) {
  * @param {{streaming?: boolean}} [opts]  streaming: the answer is still arriving
  * @returns {HTMLElement} a div.md
  */
-export function renderMarkdown(text, { streaming = false } = {}) {
+export function renderMarkdown(text, { streaming = false, cards = true } = {}) {
   const source = String(text ?? "").replace(/\r\n?/g, "\n");
   const root = h("div", { class: streaming ? "md is-streaming" : "md" });
   try {
-    root.append(...renderBlocks(source.split("\n"), { streaming: Boolean(streaming), components: true }));
+    // `cards: false` (the person's own messages): a ```ui block shows as code, not as a card.
+    root.append(...renderBlocks(source.split("\n"), { streaming: Boolean(streaming), components: Boolean(cards) }));
   } catch {
     root.replaceChildren(...source.split(/\n{2,}/).filter((p) => p.trim()).map((p) => h("p", null, ...textWithBreaks(p))));
   }

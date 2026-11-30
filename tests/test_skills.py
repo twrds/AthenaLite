@@ -71,9 +71,6 @@ def test_github_links_are_read_as_owner_repo_ref_and_folder() -> None:
     for bad in ("https://gitlab.example/o/r", "https://github.com/o", "https://github.com/o/r/issues/3",
                 "https://github.com/o/r/tree/main/../../etc", "https://github.com/../r"):
         assert parse(bad) is None, bad
-    assert skills.looks_like_skill_link(LINK)
-    assert skills.looks_like_skill_link("https://github.com/o/tools/blob/main/x/SKILL.md")
-    assert not skills.looks_like_skill_link("https://github.com/o/tools")
 
 
 def test_a_skill_folder_on_github_is_read_and_installed_only_when_asked(db, env, github) -> None:
@@ -503,6 +500,46 @@ def test_chat_installs_the_skills_the_model_picked_after_one_ok(db, vault, gh_ch
     assert running[0]["label"] == "Reading the skills at example-owner/skills" and running[0]["tool"] == "skill_browse"
     turn = chat.transcript(db, session.id)[1]
     assert [s["tool"] for s in turn["steps"]][:2] == ["skill_browse", "skill_install"]
+
+
+def test_the_skills_in_the_instructions_are_current_after_an_install_in_the_same_answer(db, vault, gh_chat) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "skill_install", {"link": LINK})], [("text", "Installed.")]])
+    ask_turn(session.id, f"Install {LINK}", fake, answer=True)
+    assert "contract-review" not in fake.requests[0]["body"]["messages"][0]["content"]
+    after = fake.requests[1]["body"]["messages"][0]["content"]
+    assert "1 skill installed." in after and "- contract-review: Checks a contract for risky terms" in after
+
+
+def test_skill_list_shows_every_installed_skill_on_or_off(db, vault, gh_chat, github) -> None:
+    ctx = chat.tool_context(db, chat.create_session(db), web=False, mode="auto")
+    assert "skill_list" in {t["name"] for t in chattools.definitions(ctx)}, "offered with no skills installed too"
+    assert asyncio.run(chattools.run("skill_list", {}, ctx)).content == "No skills are installed."
+    install(db, fetch(db, LINK, github))
+    install(db, skills.from_folder(str(write_skill(vault.parent / "tidy"))))
+    skills.set_enabled(db, "tidy-notes", False)
+    ctx = chat.tool_context(db, chat.create_session(db), web=False, mode="auto")
+    system = chat.system_prompt(ctx)
+    assert "2 skills installed, 1 of them turned off (not listed here). skill_list shows every installed skill" in system
+    assert "- contract-review:" in system and "- tidy-notes:" not in system
+    out = asyncio.run(chattools.run("skill_list", {}, ctx))
+    assert out.content.startswith("2 skills installed, 1 turned off (the person can turn them on in Settings, Skills):")
+    assert "- contract-review [on, from https://github.com/example-owner/skills" in out.content
+    assert "- tidy-notes [turned off" in out.content and "Tidies a note." in out.content
+    assert out.step == "Listed 2 skills"
+    only = asyncio.run(chattools.run("skill_list", {"query": "contract"}, ctx))
+    assert "contract-review" in only.content and "tidy-notes" not in only.content
+    assert chat._running_label("skill_list", {}) == "Looking at the installed skills"
+
+
+def test_past_the_listed_number_the_instructions_say_how_many_more(monkeypatch) -> None:
+    monkeypatch.setattr(skills, "PROMPT_SKILLS", 2)
+    many = [{"name": f"s{i}", "description": f"Skill {i}"} for i in range(5)]
+    block = skills.prompt_block(many)
+    assert block.startswith("5 skills installed; 3 more turned on than listed here. skill_list shows every installed skill")
+    assert "- s1: Skill 1" in block and "- s2:" not in block
+    assert skills.prompt_block([], off=2).startswith("2 skills installed, 2 of them turned off")
+    assert skills.prompt_block([]) == ""
 
 
 def test_a_link_to_one_skill_installs_it_without_naming_it(db, vault, gh_chat) -> None:

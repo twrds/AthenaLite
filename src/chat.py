@@ -215,11 +215,14 @@ def tool_context(db: Session, session: ChatSession, *, web: bool, mode: str) -> 
     folders = [Path(p) for p in _loads(session.folders_json, []) if Path(p).is_dir()]
     # Memory is on in Settings, for this chat, and there is a Vault to keep it in.
     allowed = vault is not None and get_pref(db, "memoryUse", True) is not False and not session.memory_off
+    installed = _installed_skills(db)
+    installed_on = [s for s in installed if s["enabled"]]
+    installed_off = len(installed) - len(installed_on)
     ctx = chattools.ToolContext(
         vault=vault, folders=folders, guard=guard_for(db), mode="ask" if mode == "ask" else "auto", web=web,
         session_id=session.id, search_engine=str(get_pref(db, "searchEngine", "duckduckgo") or "duckduckgo"),
         searxng_url=get_pref(db, "searxngUrl"), brave_key=get_secret(db, "search.braveKey") or None,
-        mail=_has_mail(db), calendar=_has_calendar(db), extra=_connection_tools(db), skills=_skills(db),
+        mail=_has_mail(db), calendar=_has_calendar(db), extra=_connection_tools(db), skills=installed_on, skills_off=installed_off,
         memory_allowed=allowed,
     )
     # An agent run's chat decides for itself (src/agents.py shaper).
@@ -233,10 +236,10 @@ def _connection_tools(db: Session) -> dict[str, Any]:
     return connections.chat_tools(db)
 
 
-def _skills(db: Session) -> list[dict[str, Any]]:
+def _installed_skills(db: Session) -> list[dict[str, Any]]:
     from src import skills
 
-    return skills.enabled(db)
+    return skills.listing(db)
 
 
 def _has_mail(db: Session) -> bool:
@@ -258,12 +261,18 @@ def _cards_prompt() -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
+def skill_block(ctx: chattools.ToolContext) -> str:
+    """The skills part of the system prompt, kept current when a skill is installed mid-answer."""
+    from src import skills
+
+    return skills.prompt_block(ctx.skills, off=ctx.skills_off)
+
+
 def system_prompt(ctx: chattools.ToolContext) -> str:
     template = (PROMPTS / "system.md").read_text(encoding="utf-8")
     folders = ""
     if ctx.folders:
         folders = "Folders attached to this chat (use their full paths): " + "; ".join(str(p) for p in ctx.folders) + "\n"
-    from src import skills
 
     text = template.format(
         today=f"{dt.date.today():%A, %B} {dt.date.today().day}, {dt.date.today().year}",
@@ -273,8 +282,9 @@ def system_prompt(ctx: chattools.ToolContext) -> str:
         cards=_cards_prompt(),
     ).strip()
     extra = []
-    if ctx.skills:
-        extra.append(skills.prompt_block(ctx.skills))
+    block = skill_block(ctx)
+    if block:
+        extra.append(block)
     names = sorted({t["connection"]["name"] for n, t in ctx.extra.items() if ctx.allowed is None or n in ctx.allowed})
     if names:
         extra.append("Connections the person added, with tools named after them: " + ", ".join(names) + ". "
@@ -377,6 +387,8 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
         return f"Using {spec['title']} from {spec['connection']['name']}"
     if name == "skill_read":
         return f"Loading the skill {args.get('name') or ''}".strip()
+    if name == "skill_list":
+        return "Looking at the installed skills"
     target = args.get("path") or args.get("query") or args.get("url") or ""
     if name.startswith("calendar_") and name != "calendar_search":
         target = ""
@@ -499,10 +511,17 @@ async def run_turn(
         saved_lines: list[dict[str, Any]] = []
         last_meta: dict[str, Any] = {}
         last_row: ChatMessage | None = None
+        skills_said = skill_block(ctx)
         for _round in range(MAX_ROUNDS):
             if tools and _round:
                 # A skill installed in this turn can be read in the next round.
                 tools = chattools.definitions(ctx)
+            if _round and skill_block(ctx) != skills_said:
+                # ...and the instructions list it.
+                now = skill_block(ctx)
+                system = system.replace(skills_said, now) if skills_said else f"{system}\n\n{now}"
+                skills_said = now
+                messages[0] = {"role": "system", "content": contextfit.with_summary(system, summary["text"])}
             meta: dict[str, Any] = {"steps": [], "files": [], "sources": [], "notices": []}
             if _round == 0 and recalled.used:
                 meta["memory"] = {"used": recalled.used}
