@@ -44,6 +44,10 @@ from src import chatindex, chatrefs, chattools, contextfit, live, providers, too
 
 log = logging.getLogger("athena.chat")
 
+#: An answer cut off at a length limit goes on in smaller parts this many
+#: times (`_parts_note`), then stops with the notice.
+CUT_RECOVERIES = 2
+CUT_STEP_LABEL = "{what} was more than fits in one step: going on in smaller parts"
 #: A chat answer takes as many rounds of steps as it needs; it stops when the
 #: model is done, the person presses Stop, or it is stuck (`Stuck`). An agent
 #: run may have nobody watching, so it also stops after this many rounds.
@@ -518,7 +522,13 @@ async def run_turn(
         messages = [{"role": "system", "content": contextfit.with_summary(system, summary["text"])}, *history]
         tools = chattools.definitions(ctx)
         model_guard = guard_for(db, endpoint=True)
+        # A model with a small room is told how much fits in one step, so it plans parts from the start.
+        step_room = await contextfit.room(target, guard=model_guard, transport=transport)
+        line = step_line(step_room, contextfit.tokens(messages, tools))
+        if line and messages[-1].get("role") == "user":
+            messages[-1] = {**messages[-1], "content": f"{messages[-1].get('content') or ''}\n\n{line}"}
         stuck = Stuck()
+        recoveries = 0
         most_rounds = AGENT_MAX_ROUNDS if session.kind == "agent" else None
         last_id = user.id
         saved_lines: list[dict[str, Any]] = []
@@ -545,6 +555,9 @@ async def run_turn(
                 yield {"type": "memory", "used": recalled.used}
             # Asked once more, with more room kept for the answer, when the first try ran out of room.
             tight = False
+            #: Set when the answer was cut off at a length limit: (kind, the notice).
+            cut: tuple[str, str] | None = None
+            cut_step = ""
             while True:
                 fitted: dict[str, Any] = {}
                 async for event in _fit_events(db, session, target, messages, tools, meta, system, summary,
@@ -555,6 +568,8 @@ async def run_turn(
                 thought = 0
                 calls: list[dict[str, Any]] = []
                 stop_reason = ""
+                #: Tokens the model wrote, as the server counts them (0 when it does not say).
+                written = 0
                 refused: providers.ContextFull | None = None
                 try:
                     async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport):
@@ -570,6 +585,7 @@ async def run_turn(
                             calls = event["calls"]
                         elif event["type"] == "done":
                             stop_reason = str(event.get("stop") or "")
+                            written = int((event.get("usage") or {}).get("output") or 0)
                 except providers.ContextFull as exc:
                     refused = exc
                 except providers.ImagesUnsupported:
@@ -595,6 +611,7 @@ async def run_turn(
                             calls = event["calls"]
                         elif event["type"] == "done":
                             stop_reason = str(event.get("stop") or "")
+                            written = int((event.get("usage") or {}).get("output") or 0)
                 except providers.ToolsUnsupported:
                     if not tools:
                         raise
@@ -613,6 +630,7 @@ async def run_turn(
                             yield event
                         elif event["type"] == "done":
                             stop_reason = str(event.get("stop") or "")
+                            written = int((event.get("usage") or {}).get("output") or 0)
                 except (asyncio.CancelledError, GeneratorExit):
                     # The page closed the stream (Stop, or the tab went away).
                     meta["stopped"] = True
@@ -628,17 +646,18 @@ async def run_turn(
                 # The server refused the request as too long, or cut the answer off at a length limit.
                 room = room or await contextfit.room(target, guard=model_guard, transport=transport)
                 request = contextfit.tokens(sent, tools)
+                # What the model wrote: its text, its thinking and the step it was writing (the page, the file).
+                step_chars = sum(len(json.dumps(c.get("arguments") or {}, ensure_ascii=False)) for c in calls)
+                wrote = written or contextfit.text_tokens(len(answer) + thought + step_chars)
+                cut_step = _cut_step(calls, step_chars)
                 if refused is not None:
                     contextfit.learn(target, refused.limit or int(request * 0.7))
-                elif contextfit.filled(room, request, len(answer) + thought):
-                    contextfit.learn(target, request + contextfit.text_tokens(len(answer) + thought))
+                elif contextfit.filled(room, request, 0, tokens=wrote):
+                    contextfit.learn(target, request + wrote)
                 else:
                     # The most the model writes at a time, not the end of its room.
-                    note = f"The answer was cut off at the most {target.model} writes at a time. Asking for it in parts works."
-                    meta["notices"].append(note)
-                    row.meta_json = json.dumps(meta, ensure_ascii=False)
-                    db.commit()
-                    yield {"type": "notice", "text": note}
+                    cut = ("most", f"The answer was cut off at the most {target.model} writes at a time. Asking for it in "
+                                   "parts works.")
                     calls = []
                     break
                 room = await contextfit.room(target, guard=model_guard, transport=transport)
@@ -653,13 +672,31 @@ async def run_turn(
                         f"This chat does not fit in {target.model}'s room (about {room.size:,} tokens where it runs), even after "
                         "making room. A larger context length for the model where it runs, or fewer pages or files at a time, gives it more.")
                 # Said, rather than an answer that simply ends mid-sentence.
-                note = (f"The answer was cut off: {target.model} ran out of room (about {room.size:,} tokens where it runs). "
-                        "A larger context length for the model where it runs, or fewer pages or files at a time, gives it more.")
+                cut = ("room", f"The answer was cut off: {target.model} ran out of room (about {room.size:,} tokens where it "
+                               "runs). A larger context length for the model where it runs, or fewer pages or files at a time, "
+                               "gives it more.")
+                calls = []
+                break
+
+            if cut is not None:
+                kind, note = cut
+                if recoveries < CUT_RECOVERIES and session_id not in _STOP:
+                    # Go on in smaller parts rather than end the answer here.
+                    recoveries += 1
+                    row.tool_calls_json = None
+                    step = {"id": uuid.uuid4().hex[:10], "tool": "cutoff", "status": "failed",
+                            "label": CUT_STEP_LABEL.format(what=cut_step or "The answer")}
+                    meta["steps"].append(step)
+                    row.meta_json = json.dumps(meta, ensure_ascii=False)
+                    db.commit()
+                    yield {"type": "step", **step}
+                    messages.append({"role": "assistant", "content": answer or "(cut off)"})
+                    messages.append({"role": "user", "content": _parts_note(kind, cut_step, target.model), "_note": True})
+                    continue
                 meta["notices"].append(note)
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
                 db.commit()
                 yield {"type": "notice", "text": note}
-                calls = []
                 break
 
             if session_id in _STOP:
@@ -741,6 +778,45 @@ async def run_turn(
         db.close()
         # A stopped answer may end after its last save, so the rail hears it here.
         live.publish("chats", {"id": session_id, "running": False})
+
+
+#: Rooms up to this size (tokens) get the line that says how much fits in one step.
+STEP_LINE_ROOM = 131_072
+
+
+def step_line(room: contextfit.Room, request: int) -> str:
+    """How much one step can hold here, for a model with a small room: half
+    of what the request leaves (thinking takes its share), in words and in
+    lines of code. Added to the message being answered, not to the
+    instructions, so the start of the request stays the same."""
+    if not room.known or room.size > STEP_LINE_ROOM:
+        return ""
+    # A request over its share is made smaller before it is sent (src/contextfit.py), leaving the answer's share.
+    free = (room.size - min(request, contextfit.budget(room.size))) // 2
+    words = max(500, round(free * 0.75 / 500) * 500)
+    lines = max(50, round(free / 12 / 50) * 50)
+    return (f"(From Athena Lite: one step of your answer holds about {words:,} words here, or about {lines:,} lines of "
+            "code. Write anything longer in parts, a step each, and do work over many rows of data in run_python.)")
+
+
+def _cut_step(calls: list[dict[str, Any]], chars: int) -> str:
+    """The step an answer was writing when it was cut off, for the line in
+    the chat ("Writing app_page_write"), or "" when it was writing text."""
+    names = [c.get("name") for c in calls if c.get("name")]
+    return f"The step {names[-1]} ({chars:,} characters so far)" if names else ""
+
+
+def _parts_note(kind: str, step: str, model: str) -> str:
+    """What the model is told after it was cut off, as a message of its own."""
+    why = ("ran out of room" if kind == "room" else f"reached the most {model} writes in one answer")
+    what = (f"{step} was cut off before it was complete, so it did not run" if step else
+            "Your answer was cut off before it was complete")
+    return (f"(From Athena Lite, not the person: {what}: it {why}. Go on in smaller parts, each in its own step: "
+            "for an app page, a working first version with app_page_write, then app_page_edit for each further part; "
+            "for a file, write_file then write_file with append; for a workbook, create_spreadsheet with the first rows, "
+            "then edit_spreadsheet with append_rows; for Word, append_markdown; for slides, add_slides. Work over many "
+            "rows of data goes in run_python, which reads the files and saves the result itself. Keep each part well "
+            "under half of what was cut off. For text, go on from where it stopped.)")
 
 
 class Stuck:

@@ -496,6 +496,18 @@ Each stage ends with its tests passing on all three platforms.
    are summarized by the model into notes under the message (`contextfit.WORK_PROMPT`, shown as a step; a newer note
    replaces the older one).
 
+   **0.3.7**: big work in parts. One step had to hold a whole app page, file or sheet, and Claude was asked for at most
+   32,000 tokens (thinking included); it now asks for 128,000, then 64,000, 32,000, 8,192 and 4,096 for older models.
+   A cut-off is measured with the step being written and the server's own count, so the notice says rightly whether
+   the room filled or the most a model writes at a time was reached. An answer cut off goes on: the model is told the
+   step was too long and to do it in smaller parts (`chat._parts_note`, a step in the chat), at most twice, then the
+   notice. A model with a room of 128k or less is told with the message how much one step holds (`chat.step_line`),
+   so it plans parts from the start. `write_file` takes `append`; the instructions send work over many rows to
+   `run_python` and long files, sheets, documents and decks into parts, and the app guide builds a big app as a small
+   working page and then one `app_page_edit` per feature. Updates: the app's own Git calls trust its folder
+   (`-c safe.directory`), so Git no longer refuses a copy Windows lists as another account's; when Git still
+   refuses, Settings says what Git said and the one command that fixes it, instead of "not installed with Git".
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

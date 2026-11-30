@@ -222,11 +222,29 @@ def test_a_server_that_refuses_a_long_request_says_how_much_room_it_has() -> Non
 # In a chat.
 
 
-def test_a_short_chat_asks_the_server_nothing_more(db, vault) -> None:
-    server = Server()
+def test_a_small_room_is_asked_once_and_the_message_says_how_much_fits_in_one_step(db, vault) -> None:
+    server = Server(size=40_000)
     session = chat.create_session(db)
     run(session.id, "Hi", server)
-    assert server.gets == [] and len(server.chats) == 1
+    run(session.id, "Build me a notebook app", server)
+    # The server is asked for its room once (kept for five minutes), not for every message.
+    assert server.gets == ["/api/v0/models/local-model"] and len(server.chats) == 2
+    sent = server.chats[1][-1]["content"]
+    assert sent.startswith("Build me a notebook app\n\n(From Athena Lite: one step of your answer holds about ")
+    assert sent.endswith("Write anything longer in parts, a step each, and do work over many rows of data in run_python.)")
+    # It goes with the message being answered, not into the instructions or the saved chat.
+    assert "one step of your answer" not in server.chats[1][0]["content"]
+    assert "one step" not in server.chats[1][1]["content"]
+    assert chat.transcript(db, session.id)[2]["text"] == "Build me a notebook app"
+
+
+def test_a_large_room_gets_no_step_line() -> None:
+    assert chat.step_line(contextfit.Room(1_000_000, True), 10_000) == ""
+    assert chat.step_line(contextfit.Room(32_768, False), 10_000) == "", "a room the server did not say"
+    line = chat.step_line(contextfit.Room(65_536, True), 15_536)
+    assert "about 19,000 words here, or about 2,100 lines of code" in line
+    # A request too big for the room is made smaller first, so the answer keeps its share (a quarter of the room).
+    assert "about 3,000 words here" in chat.step_line(contextfit.Room(32_000, True), 90_000)
 
 
 def test_a_long_chat_is_summarized_saved_and_the_summary_used_next_time(db, vault) -> None:
@@ -239,7 +257,7 @@ def test_a_long_chat_is_summarized_saved_and_the_summary_used_next_time(db, vaul
     assert [(s["label"], s["status"]) for s in steps] == [(chat.SUMMARIZING, "running"), (chat.SUMMARIZED, "done")]
     sent = server.chats[0]
     assert contextfit.SUMMARY_HEAD in sent[0]["content"] and f"SUMMARY {len(server.summaries)}" in sent[0]["content"]
-    assert "Turn 1." not in words(sent) and "Turn 14." in words(sent) and sent[-1]["content"] == "What now?"
+    assert "Turn 1." not in words(sent) and "Turn 14." in words(sent) and sent[-1]["content"].startswith("What now?\n\n(From Athena Lite")
     assert contextfit.tokens(sent, chat.chattools.definitions(chat.tool_context(db, session, web=True, mode="auto"))) \
         <= contextfit.budget(40_000)
     db.expire_all()
@@ -288,14 +306,48 @@ def test_a_server_that_refuses_it_twice_says_how_much_room_there_is(db, vault) -
                       "A larger context length for the model where it runs, or fewer pages or files at a time, gives it more."]
 
 
-def test_an_answer_cut_off_by_the_most_a_model_writes_is_not_asked_again(db, vault) -> None:
+def test_an_answer_cut_off_by_the_most_a_model_writes_goes_on_in_parts(db, vault) -> None:
     server = Server(size=200_000)
-    server.chat_answers = [sse("x" * 200_000, finish="length")]
+    server.chat_answers = [sse("x" * 20_000, finish="length"), sse("y" * 20_000, finish="length"), sse("The rest.")]
     session = chat.create_session(db)
     events = run(session.id, "Write a lot", server)
-    assert len(server.chats) == 1 and not [e for e in events if e["type"] == "rewind"]
+    # Not asked again with more room (the room was far from full): on in smaller parts instead.
+    assert len(server.chats) == 3 and not [e for e in events if e["type"] == "rewind"]
+    assert not [e for e in events if e["type"] == "notice"]
+    note = server.chats[1][-1]["content"]
+    assert "it reached the most local-model writes in one answer" in note and server.chats[1][-2]["content"] == "x" * 20_000
+    assert "".join(e["text"] for e in events if e["type"] == "text").endswith("The rest.")
+
+
+def test_after_two_parts_a_cut_off_answer_stops_with_the_notice(db, vault) -> None:
+    server = Server(size=200_000)
+    server.chat_answers = [sse("x" * 20_000, finish="length")] * 3
+    session = chat.create_session(db)
+    events = run(session.id, "Write a lot", server)
+    assert len(server.chats) == 3
     assert [e["text"] for e in events if e["type"] == "notice"] == [
         "The answer was cut off at the most local-model writes at a time. Asking for it in parts works."]
+
+
+def test_a_cut_off_step_counts_what_was_written_into_it(db, vault) -> None:
+    """A page written into a tool call is most of what the model wrote: the room filled, not the per-answer limit."""
+    from tests.fakemodel import openai_body
+
+    server = Server(size=24_000)
+    page = "<div>" + "note " * 9_000
+    # Cut off at a length limit; the server counts what was written (about a token for every 4 characters of the page).
+    cut = (openai_body([("call", "app_page_write", {"app": "notebook", "page": page})])
+           .replace(b'"tool_calls"}', b'"length"}').replace(b'"completion_tokens": 5', b'"completion_tokens": 11500'))
+    server.chat_answers = [httpx.Response(200, content=cut, headers={"content-type": "text/event-stream"})] * 2 + [sse("Done.")]
+    session = chat.create_session(db)
+    events = run(session.id, "Build a notebook app", server)
+    # The room was full: asked again with more room first, then on in smaller parts, then done.
+    assert len(server.chats) == 3 and not [e for e in events if e["type"] == "notice"]
+    labels = [e["label"] for e in events if e["type"] == "step" and e.get("tool") == "cutoff"]
+    assert labels and labels[0].startswith("The step app_page_write (") and labels[0].endswith(
+        " characters so far) was more than fits in one step: going on in smaller parts")
+    note = server.chats[-1][-1]["content"]
+    assert "The step app_page_write" in note and "it ran out of room" in note and "app_page_edit for each further part" in note
 
 
 def test_an_answer_that_ran_out_of_room_is_asked_again_with_one_summary_line(db, vault) -> None:

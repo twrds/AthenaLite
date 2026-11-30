@@ -4,6 +4,7 @@ How to write an app page in Athena Lite. An app is one HTML page that runs in a 
 
 - Make the app with app_create. Work out what it needs from the person's files first (run_python for numbers), and save it with app_data_write: a data file per table the page shows, at most 5,000 rows each. Never paste data into the page.
 - Write the page with app_page_write. To change a page later, read it with app_page_read and send only what changes with app_page_edit.
+- Build a big app in parts, a step each: first a small working page with app_page_write (the layout and the main feature), then app_page_edit to add each further feature. A page written in one step can be cut off and lost.
 - After a change, say in one or two lines what the person will see. Every change can be undone in the app.
 
 # The rules

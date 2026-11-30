@@ -297,12 +297,13 @@ def test_anthropic_gets_a_large_cap_and_less_when_a_model_refuses_it() -> None:
             body = json.loads(request.content or b"{}")
             if body.get("max_tokens", 0) > 8192:
                 self.requests.append({"url": str(request.url), "headers": dict(request.headers), "body": body})
-                return httpx.Response(400, text='{"error": {"message": "max_tokens: 32000 > 8192, the maximum for this model"}}')
+                return httpx.Response(400, text='{"error": {"message": "max_tokens: 128000 > 8192, the maximum for this model"}}')
             return super().handler(request)
 
     fake = Older([[("text", "x")], [("text", "Hello")]], dialect="anthropic")
     events = _collect(Target(provider="anthropic", base_url="https://api.anthropic.com", model="claude-x", api_key="k"), fake)
-    assert [r["body"]["max_tokens"] for r in fake.requests] == [32000, 8192]
+    # Current models write up to 128,000 tokens when streamed; older ones get less until one fits.
+    assert [r["body"]["max_tokens"] for r in fake.requests] == [128000, 64000, 32000, 8192]
     assert "".join(e.get("text", "") for e in events if e["type"] == "text") == "Hello"
 
 

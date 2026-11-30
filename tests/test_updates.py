@@ -370,3 +370,38 @@ def test_stopping_ends_the_live_stream() -> None:
     frames = asyncio.run(go())
     assert frames[0] == ": connected\n\n" and "event: updates" in frames[1]
     assert live.subscribers() == 0
+
+
+def test_git_trusts_the_apps_own_folder(repos, monkeypatch) -> None:
+    import subprocess
+
+    seen: list[list[str]] = []
+    real = subprocess.run
+
+    def run(args, **kwargs):
+        seen.append(list(args))
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert updates.local(repos["here"])["git"] is True
+    here = repos["here"].resolve().as_posix()
+    assert seen and all(args[1:3] == ["-c", f"safe.directory={here}"] for args in seen)
+
+
+def test_a_folder_git_refuses_says_why_and_how_to_fix_it(repos, monkeypatch) -> None:
+    def refuse(*args, **kwargs):
+        raise updates.UpdateError("Git stopped: fatal: detected dubious ownership in repository at 'D:/Work/AthenaLite'")
+
+    monkeypatch.setattr(updates, "_git", refuse)
+    here = updates.local(repos["here"])
+    assert here["git"] is False
+    path = repos["here"].resolve().as_posix()
+    assert updates.blocked(here) == ("Git won't work in this folder because the computer lists another account as its owner. "
+                                     "Run this once in a terminal, then restart Athena Lite: git config --global --add "
+                                     f"safe.directory {path}")
+
+    def broken(*args, **kwargs):
+        raise updates.UpdateError("Git stopped: fatal: bad object HEAD")
+
+    monkeypatch.setattr(updates, "_git", broken)
+    assert updates.blocked(updates.local(repos["here"])) == "Git could not read this copy. Git stopped: fatal: bad object HEAD"

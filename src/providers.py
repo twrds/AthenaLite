@@ -62,10 +62,11 @@ ANTHROPIC_VERSION = "2023-06-01"
 #: tool list and the start of a conversation without saying so.
 OLLAMA_NUM_CTX = 16384
 #: Answers have no length cap of their own: a server lets the model write what
-#: fits in its context. Anthropic needs a number, so it gets this, and less
-#: for the older models that refuse it (ANTHROPIC_FALLBACKS).
-ANTHROPIC_MAX_TOKENS = 32000
-ANTHROPIC_FALLBACKS = (8192, 4096)
+#: fits in its context. Anthropic needs a number, so it gets the most current
+#: models write (128,000 when streamed, thinking included), and less for the
+#: older models that refuse it (ANTHROPIC_FALLBACKS).
+ANTHROPIC_MAX_TOKENS = 128000
+ANTHROPIC_FALLBACKS = (64000, 32000, 8192, 4096)
 #: Stop reasons that mean the answer was cut off at a length limit.
 CUT_OFF = frozenset({"length", "max_tokens", "model_context_window_exceeded"})
 

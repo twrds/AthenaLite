@@ -523,7 +523,7 @@ def test_only_a_new_chat_is_named_and_never_an_agents(db, vault, monkeypatch) ->
     assert called == [session.id]
 
 
-def test_an_answer_cut_off_at_a_length_limit_is_asked_again_once_then_says_so(db, vault) -> None:
+def test_an_answer_cut_off_at_a_length_limit_is_asked_again_goes_on_in_parts_then_says_so(db, vault) -> None:
     class Cut(FakeModel):
         def handler(self, request: httpx.Request) -> httpx.Response:
             if request.method == "GET":
@@ -537,14 +537,21 @@ def test_an_answer_cut_off_at_a_length_limit_is_asked_again_once_then_says_so(db
     session = chat.create_session(db)
     fake = Cut([])
     events = run(session.id, "When is VM670 released?", fake)
-    assert len(fake.requests) == 2, "asked once more with more room for the answer"
-    assert [e for e in events if e["type"] == "rewind"] == [{"type": "rewind", "text": 24, "reasoning": 0}], "the page drops the first try"
+    # Each time: asked once more with more room (the page drops the first try), then on in smaller parts, twice.
+    assert len(fake.requests) == 6
+    assert [e for e in events if e["type"] == "rewind"] == [{"type": "rewind", "text": 24, "reasoning": 0}] * 3
+    parts = [e["label"] for e in events if e["type"] == "step" and e.get("tool") == "cutoff"]
+    assert parts == ["The answer was more than fits in one step: going on in smaller parts"] * 2
+    told = fake.requests[2]["body"]["messages"][-1]
+    assert told["role"] == "user" and told["content"].startswith(
+        "(From Athena Lite, not the person: Your answer was cut off before it was complete: it ran out of room. "
+        "Go on in smaller parts, each in its own step:")
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert len(notes) == 1 and re.fullmatch(
         r"The answer was cut off: local-model ran out of room \(about [\d,]+ tokens where it runs\)\. "
         r"A larger context length for the model where it runs, or fewer pages or files at a time, gives it more\.", notes[0])
-    assert chat.transcript(db, session.id)[1]["notices"] == notes
-    assert chat.transcript(db, session.id)[1]["text"] == "VM670 is released in Oct"
+    shown = chat.transcript(db, session.id)
+    assert shown[1]["notices"] == notes and shown[1]["text"].startswith("VM670 is released in Oct")
 
 
 def test_files_keep_their_own_line_endings_when_edited_on_any_system(db, vault) -> None:
@@ -665,3 +672,19 @@ def test_an_agent_run_stops_at_its_most_rounds(db, vault, monkeypatch) -> None:
     events = run(session.id, "Read them", fake)
     assert [e["text"] for e in events if e["type"] == "notice"] == ["Stopped after 4 rounds of steps, the most an agent run takes."]
     assert len(fake.requests) == 4
+
+
+def test_a_long_file_is_written_in_parts(db, vault) -> None:
+    (vault / "Notes" / "crlf.md").write_bytes(b"one\r\n")
+    session = chat.create_session(db)
+    fake = FakeModel([
+        [("call", "write_file", {"path": "Notes/long.md", "content": "# Part 1\n"})],
+        [("call", "write_file", {"path": "Notes/long.md", "content": "# Part 2\n", "append": True})],
+        [("call", "write_file", {"path": "Notes/crlf.md", "content": "two\r\n", "append": True})],
+        [("text", "Written.")],
+    ])
+    run(session.id, "Write it in parts", fake)
+    assert (vault / "Notes" / "long.md").read_text() == "# Part 1\n# Part 2\n"
+    assert (vault / "Notes" / "crlf.md").read_bytes() == b"one\r\ntwo\r\n", "what was written before stays as it was"
+    told = fake.requests[2]["body"]["messages"][-1]["content"]
+    assert told == f"Updated {Path('Vault') / 'Notes' / 'long.md'}. Added 9 characters; it has 18 now."

@@ -563,19 +563,29 @@ def _write_step(ctx: ToolContext, path: Path, existed: bool, summary: str) -> Ou
                    f"{verb} {display(ctx, path)}", files=[_file_card(ctx, path, action, summary)])
 
 
-@tool("write_file", "Create or replace a text file (markdown, csv, code, notes). For Word, Excel or PowerPoint use the create_ tools.",
-      _schema({"path": PATH, "content": {"type": "string", "description": "The whole new file."}}, ["path", "content"]), "write")
+@tool("write_file", "Create or replace a text file (markdown, csv, code, notes). For Word, Excel or PowerPoint use the create_ tools. "
+      "A long file goes in parts: the first with write_file, the rest with append.",
+      _schema({"path": PATH, "content": {"type": "string", "description": "The whole new file, or with append the part to add."},
+               "append": {"type": "boolean", "description": "Add content to the end of the file instead of replacing it."}},
+              ["path", "content"]), "write")
 async def write_file(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     path = resolve(ctx, args.get("path"))
     if path.suffix.lower() in (".docx", ".xlsx", ".pptx", ".pdf"):
         raise ToolError("Use create_word, create_spreadsheet or create_slides for that file type.")
     existed = path.exists()
+    content = str(args.get("content") or "")
+    summary = ""
+    if args.get("append") and existed:
+        # As it is on disk, so a part never changes what was written before it.
+        with path.open(encoding="utf-8", newline="") as handle:
+            content = handle.read() + content
+        summary = f"Added {len(str(args.get('content') or '')):,} characters; it has {len(content):,} now."
     backup(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_text(str(args.get("content") or ""), encoding="utf-8", newline="")
+    tmp.write_text(content, encoding="utf-8", newline="")
     os.replace(tmp, path)
-    return _write_step(ctx, path, existed, "")
+    return _write_step(ctx, path, existed, summary)
 
 
 @tool("edit_file", "Change part of a text file: replace exact text with new text.",
@@ -634,7 +644,9 @@ async def edit_word(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return _write_step(ctx, path, True, result.get("summary", ""))
 
 
-@tool("create_spreadsheet", "Create an Excel workbook (.xlsx). Each sheet has a name and rows (lists of cells). Cells starting with = are formulas.",
+@tool("create_spreadsheet", "Create an Excel workbook (.xlsx). Each sheet has a name and rows (lists of cells). Cells starting with = are formulas. "
+      "Rows worked out from other files are made with run_python instead; more than about 100 rows you write go in parts with "
+      "edit_spreadsheet append_rows.",
       _schema({"path": {**PATH, "description": "Where to save, ending in .xlsx"},
                "sheets": {"type": "array", "items": {"type": "object", "properties": {
                    "name": {"type": "string"}, "rows": {"type": "array", "items": {"type": "array", "items": {}}},
@@ -653,7 +665,8 @@ async def create_spreadsheet(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return _write_step(ctx, path, existed, result.get("summary", ""))
 
 
-@tool("edit_spreadsheet", "Change an Excel workbook: set cells (like {\"B2\": 10}), add rows at the end of a sheet, or add sheets.",
+@tool("edit_spreadsheet", "Change an Excel workbook: set cells (like {\"B2\": 10}), add rows at the end of a sheet (append_rows, also for "
+      "writing a long sheet in parts), or add sheets.",
       _schema({"path": PATH, "sheet": {"type": "string"}, "cells": {"type": "object"},
                "append_rows": {"type": "array", "items": {"type": "array", "items": {}}},
                "add_sheets": {"type": "array", "items": {"type": "object"}}}, ["path"]), "write")

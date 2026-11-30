@@ -166,12 +166,14 @@ def budget(size: int, *, tight: bool = False) -> int:
     return size - min(size // ANSWER_SHARE, MAX_ANSWER_RESERVE)
 
 
-def filled(room_: Room, request: int, answer_chars: int) -> bool:
+def filled(room_: Room, request: int, answer_chars: int, *, tokens: int | None = None) -> bool:
     """Whether an answer cut off at a length limit ran into the end of the
-    context, rather than the most the model writes at a time."""
+    context, rather than the most the model writes at a time. `tokens` is
+    what the model wrote (text, thinking and the step it was writing), when
+    known; otherwise it is guessed from `answer_chars`."""
     if not room_.known:
         return True
-    return request + text_tokens(answer_chars) >= room_.size * 0.6
+    return request + (tokens if tokens is not None else text_tokens(answer_chars)) >= room_.size * 0.6
 
 
 # Shrinking.
@@ -256,7 +258,8 @@ def fit(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, size
     limit = budget(size, tight=tight)
     if tokens(messages, tools) <= limit:
         return Fitted(clean(messages))
-    last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=len(messages))
+    # A note from the app inside the answer (`_note`, after a cut-off) belongs to the turn, not a new one.
+    last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user" and not m.get("_note")), default=len(messages))
     latest = max((i for i, m in enumerate(messages) if m.get("role") == "assistant" and i > last_user), default=len(messages))
     older = [shrink(m, old=True) for m in messages[1:last_user]]
     current = messages[last_user:last_user + 1] + [shrink(m, old=False) for m in messages[last_user + 1:latest]] + messages[latest:]

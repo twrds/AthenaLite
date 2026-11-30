@@ -92,8 +92,13 @@ def _git(*args: str, env: dict[str, str] | None = None, timeout: int = GIT_TIMEO
     if git is None:
         raise UpdateError("Git is not installed on this computer.")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # Git refuses a folder Windows (or the file system) lists as another
+    # account's ("dubious ownership"). This is the app's own folder, and its
+    # code already runs from here, so these calls trust it (Git 2.39 and later
+    # read safe.directory from the command line; `blocked` explains the rest).
+    here = Path(root or ROOT).resolve().as_posix()
     try:
-        done = subprocess.run([git, *args], cwd=root or ROOT, env={**os.environ, **(env or {})}, capture_output=True,
+        done = subprocess.run([git, "-c", f"safe.directory={here}", *args], cwd=root or ROOT, env={**os.environ, **(env or {})}, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=timeout, creationflags=flags,
                               check=False)
     except subprocess.TimeoutExpired as exc:
@@ -125,7 +130,7 @@ def local(root: Path | None = None) -> dict[str, Any]:
         changed = _git("status", "--porcelain", "--untracked-files=no", root=root)
     except UpdateError as exc:
         log.info("reading this copy failed: %s", exc.message)
-        return {"git": False}
+        return {"git": False, "error": exc.message, "path": Path(root).resolve().as_posix()}
     return {
         "git": True, "commit": commit, "short": commit[:7], "branch": "" if branch == "HEAD" else branch,
         "dateMs": int(stamp) * 1000 if stamp.isdigit() else None, "repo": github_repo(remote),
@@ -136,6 +141,11 @@ def local(root: Path | None = None) -> dict[str, Any]:
 
 def blocked(here: dict[str, Any]) -> str | None:
     """Why this copy cannot update itself, or None."""
+    if not here.get("git") and here.get("error"):
+        if "dubious ownership" in here["error"]:
+            return ("Git won't work in this folder because the computer lists another account as its owner. Run this "
+                    f"once in a terminal, then restart Athena Lite: git config --global --add safe.directory {here['path']}")
+        return f"Git could not read this copy. {here['error']}"
     if not here.get("git"):
         return "This copy was not installed with Git. Download it again to update."
     if not here.get("branch"):
