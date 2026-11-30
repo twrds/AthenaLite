@@ -40,7 +40,7 @@ def test_it_runs_only_for_version_tags() -> None:
 def test_tests_come_first_and_the_tag_must_match_the_version() -> None:
     jobs = _workflow()["jobs"]
     test = jobs["test"]
-    assert set(test["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "macos-latest", "windows-latest"}
+    assert set(test["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "macos-15", "windows-latest"}
     runs = _runs(test)
     for command in ("ruff check .", "python -m pytest -q", "python -m core.egress", "node tests/run-browser-tests.mjs"):
         assert command in runs, command
