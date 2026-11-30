@@ -58,6 +58,19 @@ OLD_ANSWER_KEEP = 2_500
 OLD_RESULT_KEEP = 800
 ROUND_RESULT_KEEP = 2_000
 ARG_KEEP = 200
+#: An answer that took many steps: its newest TURN_KEEP_ROUNDS rounds stay as
+#: they are, older ones keep STEP_KEEP characters of each result, and when
+#: that is still too much the oldest are summarized into one note (`fold`).
+TURN_KEEP_ROUNDS = 3
+STEP_KEEP = 400
+WORK_PROMPT = (
+    "You keep notes on an assistant's work on one request, so it can go on after its earlier steps are left out. "
+    "Write the new notes from the notes so far and the steps to add: what the person asked for, what was done, what "
+    "was found (facts, names, numbers, file paths, links), the files and pages made or changed, what failed, and what "
+    "is left to do. Short plain sentences or bullets, at most 400 words, in the language of the request. Answer with "
+    "the notes only."
+)
+WORK_HEAD = "Notes on the work so far on this message (the earlier steps are left out to make room):"
 
 SUMMARY_PROMPT = (
     "You keep a running summary of a chat between a person and an assistant, so the chat can go on after its older "
@@ -227,11 +240,19 @@ class Fitted:
     shrunk: bool = False
     #: True when even this is more than the room.
     over: bool = False
+    #: The earlier steps of the answer in progress to summarize into one note,
+    #: as positions [start, end) in the messages given; (0, 0) for none.
+    fold: tuple[int, int] = (0, 0)
 
 
 def fit(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, size: int, *, tight: bool = False) -> Fitted:
     """`messages` starts with the system message; the last user message is
-    the turn being answered, and what follows it are that turn's rounds."""
+    the turn being answered, and what follows it are that turn's rounds.
+
+    In order: older turns and earlier rounds shrink; an answer that took
+    many steps keeps less of its older steps; older turns are summarized
+    (`summarize`); and when the answer in progress alone is too much, its
+    oldest steps are summarized into one note (`fold`)."""
     limit = budget(size, tight=tight)
     if tokens(messages, tools) <= limit:
         return Fitted(clean(messages))
@@ -242,20 +263,65 @@ def fit(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, size
     shrunk = [messages[0], *older, *current]
     if tokens(shrunk, tools) <= limit:
         return Fitted(clean(shrunk), shrunk=True)
+    # The answer in progress is most of it: its older steps keep a little of each result.
+    if tokens([messages[0], *current], tools) + SUMMARY_TOKENS > limit * KEEP_SHARE:
+        current = _steps_cut(current)
+        shrunk = [messages[0], *older, *current]
+        if tokens(shrunk, tools) <= limit:
+            return Fitted(clean(shrunk), shrunk=True)
     # Keep the newest earlier turns that fit; the rest are summarized.
     starts = [i for i, m in enumerate(older) if m.get("role") == "user"]
-    if not starts:
-        return Fitted(clean(shrunk), shrunk=True, over=True)
     # Of what the instructions, tools and the turn being answered leave, a share, so the next turns fit too.
     room_left = int((limit - tokens([messages[0], *current], tools) - SUMMARY_TOKENS) * KEEP_SHARE)
-    keep = len(older)
-    for start in reversed(starts):
-        if tokens(older[start:]) > room_left:
-            break
-        keep = start
-    if keep == 0:
+    if starts:
+        keep = len(older)
+        for start in reversed(starts):
+            if tokens(older[start:]) > room_left:
+                break
+            keep = start
+        if keep:
+            return Fitted(clean([messages[0], *older[keep:], *current]), summarize=older[:keep], keep_from=1 + keep, shrunk=True)
+    if room_left > 0:
         return Fitted(clean(shrunk), shrunk=True, over=True)
-    return Fitted(clean([messages[0], *older[keep:], *current]), summarize=older[:keep], keep_from=1 + keep, shrunk=True)
+    # The answer in progress does not fit on its own: its oldest steps go into one note.
+    rounds = [j for j, m in enumerate(current) if j > 0 and m.get("role") == "assistant"]
+    bounds = rounds[1:len(rounds) - TURN_KEEP_ROUNDS + 1] if len(rounds) > TURN_KEEP_ROUNDS else []
+    if not bounds:
+        return Fitted(clean(shrunk), shrunk=True, over=True)
+    cut = next((b for b in bounds if tokens([messages[0], current[0], *current[b:]], tools) + SUMMARY_TOKENS <= limit), bounds[-1])
+    over = tokens([messages[0], current[0], *current[cut:]], tools) + SUMMARY_TOKENS > limit
+    # Older turns were summarized on an earlier pass (above), so `current[j]` is `messages[last_user + j]`.
+    return Fitted(clean([messages[0], current[0], *current[cut:]]), shrunk=True, over=over, fold=(last_user + 1, last_user + cut))
+
+
+def _steps_cut(current: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The answer in progress with its rounds before the newest
+    TURN_KEEP_ROUNDS keeping STEP_KEEP characters of each result."""
+    rounds = [j for j, m in enumerate(current) if j > 0 and m.get("role") == "assistant"]
+    if len(rounds) <= TURN_KEEP_ROUNDS:
+        return current
+    edge = rounds[-TURN_KEEP_ROUNDS]
+    out = list(current)
+    for j in range(1, edge):
+        m = out[j]
+        if m.get("role") == "tool" and isinstance(m.get("content"), str):
+            out[j] = {**m, "content": _cut(m["content"], STEP_KEEP)}
+        elif m.get("role") == "assistant" and isinstance(m.get("content"), str):
+            out[j] = {**m, "content": _cut(m["content"], OLD_ANSWER_KEEP)}
+    return out
+
+
+def with_work(user: dict[str, Any], note: str) -> dict[str, Any]:
+    """The message being answered, with the note that stands in for the
+    answer's earlier steps under it (one note: a newer one replaces it)."""
+    base = str(user.get("content") or "").split(f"\n\n{WORK_HEAD}", 1)[0]
+    return {**user, "content": f"{base}\n\n{WORK_HEAD}\n{note.strip()}"}
+
+
+def work_of(user: dict[str, Any]) -> str:
+    """The note under the message being answered, or ""."""
+    parts = str(user.get("content") or "").split(f"\n\n{WORK_HEAD}\n", 1)
+    return parts[1] if len(parts) == 2 else ""
 
 
 def with_summary(system: str, summary: str) -> str:
@@ -283,7 +349,7 @@ def transcript(messages: list[dict[str, Any]]) -> str:
 
 
 async def summarize(previous: str, messages: list[dict[str, Any]], size: int,
-                    ask: Callable[[list[dict[str, Any]]], Awaitable[str]]) -> str:
+                    ask: Callable[[list[dict[str, Any]]], Awaitable[str]], *, prompt: str = SUMMARY_PROMPT) -> str:
     """A summary of `previous` and `messages`, written by the model through
     `ask` (messages in, answer text out). A long stretch goes in parts that
     each fit in the room, the summary carried from one to the next."""
@@ -293,7 +359,7 @@ async def summarize(previous: str, messages: list[dict[str, Any]], size: int,
     for start in range(0, len(text), part):
         chunk = text[start:start + part]
         answer = await ask([
-            {"role": "system", "content": SUMMARY_PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": f"Summary so far:\n{summary or '(none yet)'}\n\nMessages to add:\n{chunk}"},
         ])
         if answer.strip():

@@ -487,6 +487,15 @@ Each stage ends with its tests passing on all three platforms.
    instructions say, in the same words every time, that some tools are put away and `open_tools` gets them. Agent runs
    name their own tools and get no areas; the chat beside an app starts with apps open.
 
+   **0.3.6**: an answer takes as many rounds of steps as it needs. The fixed limit of 16 is gone from chat; an answer
+   stops when the model is done, when the person presses Stop, or when it is stuck (`chat.Stuck`): the same call (tool
+   and arguments) a third time, 5 failed steps in a row, or the same result 4 times from a read, a web step or a
+   failure (a write that says "Saved." each time is progress). Agent runs, which may have nobody watching, also stop
+   after 150 rounds. A long answer fits the model's room: once its steps are most of the request, those before the
+   newest 3 rounds keep 400 characters of each result, and when the answer alone is still too much its oldest steps
+   are summarized by the model into notes under the message (`contextfit.WORK_PROMPT`, shown as a step; a newer note
+   replaces the older one).
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

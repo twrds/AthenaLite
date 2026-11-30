@@ -592,3 +592,76 @@ def test_a_long_spreadsheet_is_read_in_stretches(db, vault) -> None:
     assert "| S21 | 7 |" in second and "| S30 | 10 |" in second and "| S31 |" not in second
     spec = next(t for t in fake.requests[0]["body"]["tools"] if t["function"]["name"] == "read_file")["function"]
     assert set(spec["parameters"]["properties"]) == {"path", "rows", "sheet"}
+
+
+# How long an answer goes on.
+
+
+def _notes(vault: Path, count: int) -> None:
+    for n in range(1, count + 1):
+        (vault / "Notes" / f"step{n}.md").write_text(f"Step {n} of the work.", encoding="utf-8")
+
+
+def test_an_answer_takes_as_many_steps_as_it_needs(db, vault) -> None:
+    _notes(vault, 30)
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "read_file", {"path": f"Notes/step{n}.md"})] for n in range(1, 31)] + [[("text", "All 30 read.")]])
+    events = run(session.id, "Read every step", fake)
+    assert not [e for e in events if e["type"] == "notice"]
+    assert len(fake.requests) == 31
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "All 30 read."
+
+
+def test_the_same_step_a_third_time_stops_the_answer(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "read_file", {"path": "Notes/plan.md"})]])
+    events = run(session.id, "Read it", fake)
+    assert [e["text"] for e in events if e["type"] == "notice"] == ["Stopped: the same step kept repeating."]
+    assert len(fake.requests) == 3
+
+
+def test_five_failed_steps_in_a_row_stop_the_answer(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "read_file", {"path": f"Notes/missing{n}.md"})] for n in range(1, 9)])
+    events = run(session.id, "Read the missing notes", fake)
+    assert [e["text"] for e in events if e["type"] == "notice"] == ["Stopped: the last 5 steps failed."]
+    assert len(fake.requests) == 5
+
+
+def test_a_failed_step_between_good_ones_does_not_count_toward_five(db, vault) -> None:
+    _notes(vault, 6)
+    session = chat.create_session(db)
+    script = []
+    for n in range(1, 7):
+        script += [[("call", "read_file", {"path": f"Notes/gone{n}.md"})], [("call", "read_file", {"path": f"Notes/step{n}.md"})]]
+    fake = FakeModel([*script, [("text", "Done.")]])
+    events = run(session.id, "Try them all", fake)
+    assert not [e for e in events if e["type"] == "notice"]
+
+
+def test_the_same_result_four_times_stops_the_answer(db, vault) -> None:
+    session = chat.create_session(db)
+    paths = ["Notes/plan.md", "Vault/Notes/plan.md", "./Notes/plan.md", "Notes/../Notes/plan.md", "Notes/./plan.md"]
+    fake = FakeModel([[("call", "read_file", {"path": p})] for p in paths])
+    events = run(session.id, "Read it again and again", fake)
+    assert [e["text"] for e in events if e["type"] == "notice"] == ["Stopped: the same result kept coming back."]
+    assert len(fake.requests) == 4
+
+
+def test_the_same_write_result_is_progress(db, vault) -> None:
+    session = chat.create_session(db)
+    fake = FakeModel([[("call", "write_file", {"path": f"Notes/out{n}.md", "content": "x"})] for n in range(1, 7)] + [[("text", "Done.")]])
+    events = run(session.id, "Write six", fake)
+    assert not [e for e in events if e["type"] == "notice"]
+
+
+def test_an_agent_run_stops_at_its_most_rounds(db, vault, monkeypatch) -> None:
+    _notes(vault, 6)
+    monkeypatch.setattr(chat, "AGENT_MAX_ROUNDS", 4)
+    session = chat.create_session(db)
+    session.kind = "agent"
+    db.commit()
+    fake = FakeModel([[("call", "read_file", {"path": f"Notes/step{n}.md"})] for n in range(1, 7)])
+    events = run(session.id, "Read them", fake)
+    assert [e["text"] for e in events if e["type"] == "notice"] == ["Stopped after 4 rounds of steps, the most an agent run takes."]
+    assert len(fake.requests) == 4

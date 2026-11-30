@@ -46,6 +46,7 @@ class Server:
         self.chats: list[list[dict[str, Any]]] = []
         self.chat_answers: list[httpx.Response] = []
         self.summary_fails = False
+        self.notes: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
@@ -55,6 +56,9 @@ class Server:
             return httpx.Response(404)
         body = json.loads(request.content)
         messages = body["messages"]
+        if messages[0]["content"] == contextfit.WORK_PROMPT:
+            self.notes.append(messages[1]["content"])
+            return sse(f"NOTES {len(self.notes)}")
         if messages[0]["content"] == contextfit.SUMMARY_PROMPT:
             if self.summary_fails:
                 return httpx.Response(500, text="broken")
@@ -313,3 +317,55 @@ def test_digits_count_one_token_each_so_a_sheet_of_numbers_is_not_underestimated
     assert contextfit.text_cost("abcdefghi") == 3
     assert contextfit.tokens([msg("user", numbers)]) >= 1_500 + 4
     assert contextfit.tokens([msg("user", prose)]) == 4 + len(prose) // 3
+
+
+def rounds(count: int, size: int = 6_000) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for n in range(1, count + 1):
+        out.append(msg("assistant", f"Step {n}.", tool_calls=[{"id": f"c{n}", "name": "read_file", "arguments": {"path": f"f{n}.md"}}]))
+        out.append(msg("tool", f"Result {n}. " + "word " * (size // 5), tool_call_id=f"c{n}", name="read_file"))
+    return out
+
+
+def test_an_answer_with_many_steps_keeps_less_of_its_older_steps() -> None:
+    messages = [msg("system", "Be brief."), msg("user", "Do the work"), *rounds(12, 3_000)]
+    fitted = contextfit.fit(messages, [], 10_000)
+    assert fitted.shrunk and fitted.fold == (0, 0) and not fitted.summarize
+    results = [m["content"] for m in fitted.messages if m["role"] == "tool"]
+    # The newest three rounds as they are (the last one whole), older ones a little of each.
+    assert len(results[0]) < contextfit.STEP_KEEP + 100 and results[-1] == messages[-1]["content"]
+    assert len(results[-2]) <= contextfit.ROUND_RESULT_KEEP + 100 and len(results[-2]) > contextfit.STEP_KEEP + 100
+
+
+def test_when_the_answer_alone_is_too_much_its_oldest_steps_are_folded() -> None:
+    messages = [msg("system", "Be brief."), msg("user", "Do the work"), *rounds(40, 6_000)]
+    fitted = contextfit.fit(messages, [], 12_000)
+    start, end = fitted.fold
+    assert start == 2 and messages[end]["role"] == "assistant" and end > start
+    kept = [m for m in messages[end:] if m["role"] == "assistant"]
+    assert len(kept) >= contextfit.TURN_KEEP_ROUNDS
+    assert [m["role"] for m in fitted.messages[:3]] == ["system", "user", "assistant"]
+    user = contextfit.with_work(messages[1], "Read f1 to f20.")
+    assert user["content"] == f"Do the work\n\n{contextfit.WORK_HEAD}\nRead f1 to f20."
+    assert contextfit.work_of(user) == "Read f1 to f20."
+    # A newer note replaces the older one.
+    assert contextfit.with_work(user, "Read f1 to f25.")["content"] == f"Do the work\n\n{contextfit.WORK_HEAD}\nRead f1 to f25."
+
+
+def test_a_long_answer_writes_notes_on_its_earlier_steps_and_goes_on(db, vault) -> None:
+    from tests.fakemodel import openai_body
+
+    for n in range(1, 26):
+        (vault / f"part{n}.md").write_text(f"Part {n}. " + "fact " * 4_000, encoding="utf-8")
+    server = Server(size=24_000)
+    server.chat_answers = [httpx.Response(200, content=openai_body([("call", "read_file", {"path": f"part{n}.md"})]),
+                                          headers={"content-type": "text/event-stream"}) for n in range(1, 26)]
+    session = chat.create_session(db)
+    events = run(session.id, "Read all the parts", server)
+    assert not [e for e in events if e["type"] == "notice"]
+    labels = [e["label"] for e in events if e["type"] == "step" and e.get("tool") == "work"]
+    assert labels and labels[-1] == chat.FOLDED
+    assert server.notes and "Part 1." in server.notes[0]
+    last = server.chats[-1]
+    assert last[1]["role"] == "user" and contextfit.WORK_HEAD in last[1]["content"] and "NOTES" in last[1]["content"]
+    assert "".join(e["text"] for e in events if e["type"] == "text").endswith("Done.")

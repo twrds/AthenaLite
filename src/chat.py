@@ -27,6 +27,7 @@ import asyncio
 import datetime as dt
 import json
 import logging
+import sys
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -43,7 +44,10 @@ from src import chatindex, chatrefs, chattools, contextfit, live, providers, too
 
 log = logging.getLogger("athena.chat")
 
-MAX_ROUNDS = 16
+#: A chat answer takes as many rounds of steps as it needs; it stops when the
+#: model is done, the person presses Stop, or it is stuck (`Stuck`). An agent
+#: run may have nobody watching, so it also stops after this many rounds.
+AGENT_MAX_ROUNDS = 150
 HISTORY_MESSAGES = 60
 OLD_TOOL_RESULT_LIMIT = 2_000
 ATTACHMENT_LIMIT = 15_000
@@ -514,13 +518,14 @@ async def run_turn(
         messages = [{"role": "system", "content": contextfit.with_summary(system, summary["text"])}, *history]
         tools = chattools.definitions(ctx)
         model_guard = guard_for(db, endpoint=True)
-        repeats: dict[str, int] = {}
+        stuck = Stuck()
+        most_rounds = AGENT_MAX_ROUNDS if session.kind == "agent" else None
         last_id = user.id
         saved_lines: list[dict[str, Any]] = []
         last_meta: dict[str, Any] = {}
         last_row: ChatMessage | None = None
         skills_said = skill_block(ctx)
-        for _round in range(MAX_ROUNDS):
+        for _round in range(most_rounds or sys.maxsize):
             if tools and _round:
                 # A skill installed in this turn can be read in the next round.
                 tools = chattools.definitions(ctx)
@@ -687,22 +692,21 @@ async def run_turn(
                 db.commit()
                 if session_id in _STOP:
                     break
-                key = call["name"] + json.dumps(call.get("arguments"), sort_keys=True)
-                repeats[key] = repeats.get(key, 0) + 1
+                stuck.saw(call, result, chattools.spec_of(call["name"], ctx))
             if session_id in _STOP:
                 meta["stopped"] = True
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
                 db.commit()
                 break
-            if max(repeats.values(), default=0) >= 3:
-                note = "Stopped: the same step kept repeating."
+            if stuck.reason:
+                note = stuck.reason
                 meta["notices"].append(note)
                 row.meta_json = json.dumps(meta, ensure_ascii=False)
                 db.commit()
                 yield {"type": "notice", "text": note}
                 break
         else:
-            note = f"Stopped after {MAX_ROUNDS} rounds of steps."
+            note = f"Stopped after {AGENT_MAX_ROUNDS} rounds of steps, the most an agent run takes."
             yield {"type": "notice", "text": note}
             _save(db, session_id, "assistant", "", meta={"notices": [note]})
 
@@ -737,6 +741,42 @@ async def run_turn(
         db.close()
         # A stopped answer may end after its last save, so the rail hears it here.
         live.publish("chats", {"id": session_id, "running": False})
+
+
+class Stuck:
+    """Whether an answer is going round in circles, from the steps it took.
+    `reason` is the notice, or "" while it is getting somewhere: the same call
+    (tool and arguments) a third time, FAILS_IN_A_ROW failed steps in a row,
+    or the same result SAME_RESULTS times (a reworded search or read that
+    keeps finding the same thing, or the same error)."""
+
+    SAME_CALLS = 3
+    FAILS_IN_A_ROW = 5
+    SAME_RESULTS = 4
+
+    def __init__(self) -> None:
+        self.calls: dict[str, int] = {}
+        self.results: dict[str, int] = {}
+        self.fails = 0
+        self.reason = ""
+
+    def saw(self, call: dict[str, Any], result: chattools.Outcome, spec: dict[str, Any] | None) -> None:
+        name = call.get("name") or ""
+        key = name + json.dumps(call.get("arguments"), sort_keys=True, ensure_ascii=False, default=str)
+        self.calls[key] = self.calls.get(key, 0) + 1
+        self.fails = 0 if result.ok else self.fails + 1
+        # A write that says "Saved." each time is progress; a read or an error that comes back the same is not.
+        if not result.ok or (spec or {}).get("effect") in ("read", "web"):
+            same = f"{name}\n{result.content}"
+            self.results[same] = self.results.get(same, 0) + 1
+        if self.reason:
+            return
+        if self.calls[key] >= self.SAME_CALLS:
+            self.reason = "Stopped: the same step kept repeating."
+        elif self.fails >= self.FAILS_IN_A_ROW:
+            self.reason = f"Stopped: the last {self.FAILS_IN_A_ROW} steps failed."
+        elif max(self.results.values(), default=0) >= self.SAME_RESULTS:
+            self.reason = "Stopped: the same result kept coming back."
 
 
 # Naming a chat after its first answer.
@@ -869,6 +909,9 @@ def _recall(ctx: chattools.ToolContext, history: list[dict[str, Any]], title: st
 SUMMARIZING = "Summarizing earlier messages to make room"
 SUMMARIZED = "Summarized earlier messages to make room"
 LEFT_OUT = "Left out earlier messages to make room: the summary could not be written"
+FOLDING = "Writing notes on the earlier steps to make room"
+FOLDED = "Wrote notes on the earlier steps to make room"
+FOLD_LEFT_OUT = "Left out earlier steps to make room: the notes could not be written"
 
 
 async def _fit_events(db: Session, session: ChatSession, target: providers.Target, messages: list[dict[str, Any]],
@@ -884,37 +927,65 @@ async def _fit_events(db: Session, session: ChatSession, target: providers.Targe
     room = await contextfit.room(target, guard=guard, transport=transport)
     out["room"] = room
     fitted = contextfit.fit(messages, tools, room.size, tight=tight)
-    if fitted.summarize:
+
+    async def ask(prompt: list[dict[str, Any]]) -> str:
+        text = ""
+        async for event in providers.stream_chat(target, prompt, [], guard=guard, transport=transport):
+            if event["type"] == "text":
+                text += event["text"]
+        return text
+
+    def step_for(tool: str) -> dict[str, Any]:
         # Asked again with more room for the answer, the same line shows the second summary.
-        step = next((s for s in meta["steps"] if s.get("tool") == "summary"), None)
+        step = next((s for s in meta["steps"] if s.get("tool") == tool), None)
         if step is None:
-            step = {"id": uuid.uuid4().hex[:10], "tool": "summary"}
+            step = {"id": uuid.uuid4().hex[:10], "tool": tool}
             meta["steps"].append(step)
-        step.update(label=SUMMARIZING, status="running")
-        yield {"type": "step", **step}
+        return step
 
-        async def ask(prompt: list[dict[str, Any]]) -> str:
-            text = ""
-            async for event in providers.stream_chat(target, prompt, [], guard=guard, transport=transport):
-                if event["type"] == "text":
-                    text += event["text"]
-            return text
-
-        try:
-            text = await contextfit.summarize(summary["text"], fitted.summarize, room.size, ask)
-        except AthenaError as exc:
-            log.info("could not summarize chat %s: %s", session.id, exc.message)
-            text = ""
-        upto = max((m["_seq"] for m in messages[1:fitted.keep_from] if "_seq" in m), default=None)
-        if text and upto is not None:
-            summary.update(text=text, upto=upto)
-            session.summary, session.summary_upto = text, upto
-            db.commit()
-            step.update(label=SUMMARIZED, status="done")
+    # Older turns first, then the earlier steps of this answer: a few passes at most.
+    for _pass in range(3):
+        if fitted.summarize:
+            step = step_for("summary")
+            step.update(label=SUMMARIZING, status="running")
+            yield {"type": "step", **step}
+            try:
+                text = await contextfit.summarize(summary["text"], fitted.summarize, room.size, ask)
+            except AthenaError as exc:
+                log.info("could not summarize chat %s: %s", session.id, exc.message)
+                text = ""
+            upto = max((m["_seq"] for m in messages[1:fitted.keep_from] if "_seq" in m), default=None)
+            if text and upto is not None:
+                summary.update(text=text, upto=upto)
+                session.summary, session.summary_upto = text, upto
+                db.commit()
+                step.update(label=SUMMARIZED, status="done")
+            else:
+                step.update(label=LEFT_OUT, status="failed")
+            yield {"type": "step", **step}
+            messages = [{"role": "system", "content": contextfit.with_summary(system, summary["text"])}, *messages[fitted.keep_from:]]
+        elif fitted.fold != (0, 0):
+            start, end = fitted.fold
+            user = messages[start - 1]
+            step = step_for("work")
+            step.update(label=FOLDING, status="running")
+            yield {"type": "step", **step}
+            try:
+                note = await contextfit.summarize(contextfit.work_of(user), messages[start:end], room.size, ask,
+                                                  prompt=contextfit.WORK_PROMPT)
+            except AthenaError as exc:
+                log.info("could not write work notes in chat %s: %s", session.id, exc.message)
+                note = ""
+            count = sum(len(m.get("tool_calls") or []) for m in messages[start:end])
+            if note:
+                step.update(label=FOLDED, status="done")
+            else:
+                note = "\n".join(filter(None, [contextfit.work_of(user), f"({count} earlier steps were left out to make room.)"]))
+                step.update(label=FOLD_LEFT_OUT, status="failed")
+            yield {"type": "step", **step}
+            messages = [*messages[:start - 1], contextfit.with_work(user, note), *messages[end:]]
         else:
-            step.update(label=LEFT_OUT, status="failed")
-        yield {"type": "step", **step}
-        messages = [{"role": "system", "content": contextfit.with_summary(system, summary["text"])}, *messages[fitted.keep_from:]]
+            break
         fitted = contextfit.fit(messages, tools, room.size, tight=tight)
     out.update(messages=messages, sent=fitted.messages)
 
