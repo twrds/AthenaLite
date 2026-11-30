@@ -1,5 +1,5 @@
 """What the page needs to start: version, whether first run is done, the
-public preferences, the Vault, the model and today's egress count."""
+public preferences, the Vault, the model, today's egress count and the tokens generated."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from core import config, netlog
 from core.database import get_db, get_pref
 from routes.prefs_routes import public_prefs
-from src import firstrun, updates
+from src import firstrun, tokencount, updates
 
 router = APIRouter(tags=["state"])
 
@@ -31,4 +31,11 @@ def state(db: Session = Depends(get_db)) -> dict[str, Any]:
         "model": firstrun.model_info(db),
         "egress": netlog.summary(db),
         "update": updates.summary(),
+        "tokens": tokencount.summary(),
     }
+
+
+@router.get("/tokens")
+def tokens() -> dict[str, Any]:
+    """Tokens the models wrote: `{total, today, week}` (week is the last 7 days)."""
+    return tokencount.summary()

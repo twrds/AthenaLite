@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token counter mockup · Athena Lite</title>
+<!-- The app's own stylesheet and icons. Serve the repo root:
+     python3 -m http.server 8766 --bind 127.0.0.1
+     then open http://127.0.0.1:8766/docs/mockups/tokens.html -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- New (would go in athena.css) ---------- */
+
+/* The counter: a line in the rail's footer, above Settings. */
+.tok-line { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--ink-3); cursor: default; }
+.tok-line:hover { background: var(--hover); color: var(--ink-2); }
+.tok-line svg.i { flex: none; }
+.tok-line.live svg.i { color: var(--ink-2); }
+.tok-line .label { white-space: nowrap; }
+.tok-line { min-width: 0; }
+.tok-line .odo { min-width: 0; }
+
+/* The number: one column per digit, rolled by translateY, like an odometer. */
+.odo { display: inline-flex; align-items: flex-start; height: 1.25em; line-height: 1.25em; font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 500; }
+.odo-digit { display: inline-block; position: relative; height: 1.25em; line-height: 1.25em; overflow: hidden; width: .62em; text-align: center; }
+.odo-strip { display: flex; flex-direction: column; transition: transform .6s cubic-bezier(.16, 1, .3, 1); will-change: transform; }
+.odo-strip span { display: block; height: 1.25em; }
+.odo-sep { display: inline-block; width: .3em; height: 1.25em; line-height: 1.25em; text-align: center; }
+.odo-digit.enter { animation: odo-in .35s cubic-bezier(.16, 1, .3, 1); }
+@keyframes odo-in { from { opacity: 0; width: 0; } to { opacity: 1; width: .62em; } }
+@media (prefers-reduced-motion: reduce) {
+  .odo-strip { transition: none; }
+  .odo-digit.enter { animation: none; }
+}
+
+/* Placement B: on the Settings row, short. */
+.side .nav.with-tok .odo { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--ink-3); }
+
+/* The card on hover. */
+.tok-pop { position: absolute; left: 10px; bottom: 92px; z-index: 30; width: 236px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); font-size: 12.5px; color: var(--ink-2); }
+.tok-pop h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.tok-pop .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.tok-pop .row b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tok-pop p { margin: 8px 0 0; font-size: 11.5px; color: var(--ink-3); line-height: 1.45; }
+
+/* ---------- Mockup chrome only ---------- */
+.mock { flex: 1; overflow: auto; padding: 40px 48px; }
+.mock h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.mock .lede { max-width: 640px; }
+.mock-panel { max-width: 640px; margin-top: 24px; padding: 18px 20px; }
+.mock-panel h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; }
+.mock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.mock-row .faint { font-size: 12.5px; }
+.mock-stream { margin-top: 14px; min-height: 96px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunken); font-size: 13.5px; line-height: 1.6; color: var(--ink-2); white-space: pre-wrap; }
+.side { position: relative; }
+</style>
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="side" id="rail" aria-label="Main">
+    <div class="brand"><i class="mark" aria-hidden="true"></i><span>Athena Lite</span></div>
+    <a class="newchat" href="#"><i data-i="plus"></i>New chat</a>
+    <nav aria-label="Areas">
+      <a class="nav" href="#" aria-current="page"><i data-i="chat"></i>Chat</a>
+      <a class="nav" href="#"><i data-i="mail"></i>Mail</a>
+      <a class="nav" href="#"><i data-i="calendar"></i>Calendar</a>
+      <a class="nav" href="#"><i data-i="pen"></i>Notes</a>
+      <a class="nav" href="#"><i data-i="agents"></i>Agents</a>
+      <a class="nav" href="#"><i data-i="apps"></i>Apps</a>
+      <a class="nav" href="#"><i data-i="folder"></i>Vault</a>
+    </nav>
+    <div class="rail-chats grow">
+      <nav class="recent-list" aria-label="Recent chats">
+        <h6>Recent</h6>
+        <a class="recent on" href="#"><span class="recent-title">Online Retail sales dashboard</span></a>
+        <a class="recent" href="#"><span class="recent-title">Callout summary for Harbor Mill</span></a>
+        <a class="recent" href="#"><span class="recent-title">Week 48 report</span></a>
+      </nav>
+    </div>
+    <div id="tok-a" class="tok-line" tabindex="0" aria-describedby="tok-pop" title="Tokens generated"><span class="odo" id="odo-a"></span><span class="label">tok</span></div>
+    <a class="egress-line" href="#"><i data-i="shield"></i><span>4 requests out today</span></a>
+    <a class="nav" id="settings-row" href="#"><i data-i="settings"></i>Settings</a>
+    <div class="tok-pop" id="tok-pop" role="tooltip" hidden>
+      <h4>Tokens generated</h4>
+      <div class="row"><span>Today</span><b id="pop-today"></b></div>
+      <div class="row"><span>This week</span><b>184,302</b></div>
+      <div class="row"><span>All time</span><b id="pop-all"></b></div>
+      <p>Every token a model wrote for you: chats, agents, apps and titles. Counted on this computer, never sent anywhere.</p>
+    </div>
+  </aside>
+  <main id="main">
+    <div class="mock">
+      <h1>Token counter</h1>
+      <p class="lede">The total of every token the models wrote for you, at the bottom of the sidebar, with "tok" after it so a number in the trillions still fits. While an answer streams, the number rolls up with it, digit by digit, and settles on the exact count when the answer ends. Hover it for today, this week and all time.</p>
+
+      <div class="card mock-panel">
+        <h3>Try it</h3>
+        <div class="mock-row">
+          <button class="btn primary sm" id="go-slow" type="button">Stream an answer (local model, 40 per second)</button>
+          <button class="btn sm" id="go-fast" type="button">Fast cloud model (180 per second)</button>
+          <button class="btn sm ghost" id="go-jump" type="button">Add 1,000,000</button>
+          <button class="btn sm ghost" id="go-trillion" type="button">Jump to trillions</button>
+        </div>
+        <div class="mock-stream" id="stream" aria-live="polite"></div>
+      </div>
+
+      <div class="card mock-panel">
+        <h3>Where it sits</h3>
+        <div class="mock-row">
+          <div class="seg" role="group" aria-label="Placement">
+            <button type="button" id="place-a" aria-pressed="true">Own line above Settings</button>
+            <button type="button" id="place-b" aria-pressed="false">On the Settings row</button>
+          </div>
+        </div>
+        <p class="faint small" style="margin:10px 0 0">The second is quieter: the number sits at the right of Settings, without the words.</p>
+        <div class="mock-row">
+          <div class="seg" role="group" aria-label="Theme">
+            <button type="button" id="th-light" aria-pressed="true">Light</button>
+            <button type="button" id="th-dark" aria-pressed="false">Dark</button>
+          </div>
+          <span class="faint">With "reduce motion" on in the system, the number changes without rolling.</span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+import { icon } from "../../static/js/icons.js?v=0.3.1b";
+
+for (const slot of document.querySelectorAll("i[data-i]")) slot.replaceWith(icon(slot.dataset.i, { size: Number(slot.dataset.s || 16) }));
+
+/* ---------- The odometer ---------- */
+
+/** A rolling number in `el`. Each digit is a column 0 to 9 moved with translateY;
+ *  a new leading digit slides in. `set(n)` rolls to n. */
+function odometer(el) {
+  let shown = "";
+  function strip() {
+    const s = document.createElement("span");
+    s.className = "odo-strip";
+    for (let d = 0; d <= 9; d += 1) {
+      const n = document.createElement("span");
+      n.textContent = String(d);
+      s.append(n);
+    }
+    return s;
+  }
+  return {
+    set(value) {
+      const text = Math.round(value).toLocaleString("en-US");
+      el.setAttribute("aria-label", text);
+      // Rebuild the columns only when the number of digits changes.
+      if (text.length !== shown.length) {
+        const old = shown;
+        el.replaceChildren(...[...text].map((ch, i) => {
+          if (ch === ",") {
+            const sep = document.createElement("span");
+            sep.className = "odo-sep";
+            sep.textContent = ",";
+            return sep;
+          }
+          const box = document.createElement("span");
+          box.className = "odo-digit" + (old && i < text.length - old.length ? " enter" : "");
+          box.append(strip());
+          const start = old ? Number(old[i - (text.length - old.length)] ?? 0) : Number(ch);
+          box.firstChild.style.transform = `translateY(-${(Number.isNaN(start) ? 0 : start) * 10}%)`;
+          return box;
+        }));
+        el.getBoundingClientRect();
+      }
+      [...text].forEach((ch, i) => {
+        if (ch === ",") return;
+        el.children[i]?.firstChild?.style.setProperty("transform", `translateY(-${Number(ch) * 10}%)`);
+      });
+      shown = text;
+    },
+  };
+}
+
+/* ---------- The counter ---------- */
+
+let total = 1_284_519;
+let today = 23_408;
+const odoA = odometer(document.getElementById("odo-a"));
+const bEl = document.createElement("span");
+bEl.className = "odo";
+const odoB = odometer(bEl);
+const short = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n);
+function paint() {
+  odoA.set(total);
+  bEl.textContent = short(total);
+  document.getElementById("pop-today").textContent = today.toLocaleString("en-US");
+  document.getElementById("pop-all").textContent = total.toLocaleString("en-US");
+}
+paint();
+
+/* ---------- A streaming answer ---------- */
+
+const WORDS = ("Revenue peaks every autumn. November 2010 and November 2011 are the two highest months, "
+  + "and the United Kingdom brings in about 85% of the total. Ireland, the Netherlands and Germany follow, "
+  + "each under 4%. The weekday chart shows Thursday as the busiest day and no sales on Saturdays, "
+  + "which fits a shop that shipped to businesses. ").split(" ");
+let timer = 0;
+function stream(rate) {
+  clearInterval(timer);
+  const out = document.getElementById("stream");
+  out.textContent = "";
+  const line = document.getElementById("tok-a");
+  line.classList.add("live");
+  let i = 0;
+  let pending = 0;
+  const target = 120 + Math.floor(Math.random() * 60);
+  // Tokens arrive in small bursts; the number follows a few times a second so it
+  // rolls rather than flickers, and settles on the exact count at the end.
+  timer = setInterval(() => {
+    const burst = Math.max(1, Math.round(rate / 10));
+    for (let k = 0; k < burst && i < target; k += 1, i += 1) {
+      out.textContent += WORDS[i % WORDS.length] + " ";
+      pending += 1;
+    }
+    total += pending;
+    today += pending;
+    pending = 0;
+    paint();
+    if (i >= target) {
+      clearInterval(timer);
+      line.classList.remove("live");
+    }
+  }, 100);
+}
+document.getElementById("go-slow").onclick = () => stream(40);
+document.getElementById("go-fast").onclick = () => stream(180);
+document.getElementById("go-jump").onclick = () => { total += 1_000_000; today += 1_000_000; paint(); };
+document.getElementById("go-trillion").onclick = () => { total = 4_812_337_905_441; paint(); };
+
+/* ---------- Hover card ---------- */
+
+const pop = document.getElementById("tok-pop");
+for (const target of [document.getElementById("tok-a"), document.getElementById("settings-row")]) {
+  target.addEventListener("mouseenter", () => { if (target.id === "tok-a" || target.classList.contains("with-tok")) pop.hidden = false; });
+  target.addEventListener("mouseleave", () => { pop.hidden = true; });
+  target.addEventListener("focus", () => { pop.hidden = false; });
+  target.addEventListener("blur", () => { pop.hidden = true; });
+}
+
+/* ---------- Placement and theme ---------- */
+
+function place(which) {
+  document.getElementById("place-a").setAttribute("aria-pressed", String(which === "a"));
+  document.getElementById("place-b").setAttribute("aria-pressed", String(which === "b"));
+  document.getElementById("tok-a").hidden = which !== "a";
+  const row = document.getElementById("settings-row");
+  row.classList.toggle("with-tok", which === "b");
+  if (which === "b") row.append(bEl);
+  else bEl.remove();
+  pop.style.bottom = which === "a" ? "92px" : "48px";
+}
+document.getElementById("place-a").onclick = () => place("a");
+document.getElementById("place-b").onclick = () => place("b");
+function theme(t) {
+  document.documentElement.dataset.theme = t;
+  document.getElementById("th-light").setAttribute("aria-pressed", String(t === "light"));
+  document.getElementById("th-dark").setAttribute("aria-pressed", String(t === "dark"));
+}
+document.getElementById("th-light").onclick = () => theme("light");
+document.getElementById("th-dark").onclick = () => theme("dark");
+</script>
+</body>
+</html>

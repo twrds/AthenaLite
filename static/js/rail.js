@@ -3,6 +3,7 @@
 import { api } from "./api.js";
 import { dayLabel, h, mount } from "./dom.js";
 import { icon } from "./icons.js";
+import { odometer } from "./odometer.js";
 import * as store from "./store.js";
 
 export const AREAS = [
@@ -41,6 +42,27 @@ export function renderRail(root) {
   const navLink = (area) => h("a", { class: "nav", href: `#/${area.name}`, dataset: { area: area.name } }, icon(area.icon), area.label);
   const egressLabel = h("span", { text: egressText(store.state.boot?.egress?.today) });
   const settings = navLink({ name: "settings", label: "Settings", icon: "settings" });
+  // Tokens generated: the total rolls up while an answer streams (src/tokencount.py).
+  const tokNumber = h("span");
+  const tokCount = odometer(tokNumber);
+  const tokSpoken = h("span", { class: "sr-only" });
+  const tokRows = { today: h("b"), week: h("b"), total: h("b") };
+  const tokLine = h("div", { class: "tok-line", tabindex: "0" },
+    tokNumber, h("span", { class: "tok-unit", "aria-hidden": "true", text: "tok" }), tokSpoken,
+    h("div", { class: "tok-pop", role: "tooltip" },
+      h("h4", { text: "Tokens generated" }),
+      h("div", { class: "row" }, h("span", { text: "Today" }), tokRows.today),
+      h("div", { class: "row" }, h("span", { text: "Last 7 days" }), tokRows.week),
+      h("div", { class: "row" }, h("span", { text: "All time" }), tokRows.total),
+      h("p", { text: "Every token a model wrote for you: chats, agents, apps and titles. Counted on this computer, never sent anywhere." })));
+  const showTokens = (summary) => {
+    if (!summary) return;
+    const total = Number(summary.total) || 0;
+    tokCount.set(total);
+    tokSpoken.textContent = `${total.toLocaleString("en-US")} tokens generated`;
+    for (const key of ["today", "week", "total"]) tokRows[key].textContent = (Number(summary[key]) || 0).toLocaleString("en-US");
+  };
+  showTokens(store.state.boot?.tokens ?? { total: 0, today: 0, week: 0 });
   const recent = h("nav", { class: "recent-list", "aria-label": "Recent chats" });
   const searchInput = h("input", { class: "rail-search-input", type: "text", placeholder: "Search chats", "aria-label": "Search chats",
     autocomplete: "off", spellcheck: "false" });
@@ -162,6 +184,7 @@ export function renderRail(root) {
     h("nav", { "aria-label": "Areas" }, AREAS.map(navLink)),
     chatsBox,
     updateLink,
+    tokLine,
     h("a", { class: "egress-line", href: "#/settings/privacy", title: "Settings, Privacy" }, icon("shield"), egressLabel),
     settings,
   );
@@ -178,5 +201,6 @@ export function renderRail(root) {
   const offChats = store.on("chats", renderRecent);
   const offEgress = store.on("egress", (summary) => { egressLabel.textContent = egressText(summary.today); });
   const offUpdates = store.on("live:updates", (data) => { updateLink.hidden = data?.status !== "available"; });
-  return () => { offRoute(); offEgress(); offChats(); offUpdates(); clearTimeout(searchTimer); };
+  const offTokens = store.on("live:tokens", showTokens);
+  return () => { offRoute(); offEgress(); offChats(); offUpdates(); offTokens(); clearTimeout(searchTimer); };
 }

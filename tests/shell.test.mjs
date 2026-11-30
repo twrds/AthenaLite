@@ -5,7 +5,7 @@ import { baseState, calls, click, done, goTo, settle, sources, startPage, test, 
 
 const { dayLabel } = await import(new URL("../static/js/dom.js", import.meta.url).href);
 
-let state = baseState();
+let state = baseState({ tokens: { total: 1284519, today: 23408, week: 184302 } });
 let summary = { today: 0, blockedToday: 0, keep: "public", keepDays: 7 };
 let prefs = { ...state.prefs };
 
@@ -228,6 +228,33 @@ await test("Escape, or clearing the field, brings Recent back", async () => {
   typeSearch("   ");
   await settle(300);
   assert.equal(searches.filter((q) => !q.trim()).length, 0, "an empty search is not sent");
+});
+
+await test("tokens generated: a rolling number and tok above the requests line, with today, the last 7 days and all time", async () => {
+  const line = document.querySelector(".side .tok-line");
+  assert.ok(line, "the counter is in the sidebar");
+  assert.equal(line.nextElementSibling.classList.contains("egress-line"), true, "right above the requests line");
+  assert.equal(line.querySelector("svg"), null, "no icon: the number and tok");
+  const number = line.querySelector(".odo");
+  assert.equal(number.getAttribute("aria-label"), "1,284,519");
+  const digits = [...number.children].map((c) => (c.classList.contains("odo-sep") ? "," : String(Number(c.firstChild.style.transform.match(/-(\d+)%/)[1]) / 10)));
+  assert.equal(digits.join(""), "1,284,519", "each column rolled to its digit");
+  assert.equal(text(line.querySelector(".tok-unit")), "tok");
+  assert.equal(text(line.querySelector(".sr-only")), "1,284,519 tokens generated", "a screen reader hears the words");
+  assert.deepEqual([...line.querySelectorAll(".tok-pop .row")].map((r) => text(r)), ["Today23,408", "Last 7 days184,302", "All time1,284,519"]);
+  // The live stream rolls it up, a column at a time, without new columns while the width holds.
+  const firstColumn = number.children[0];
+  sources[0].emit("tokens", { total: 1284611, today: 23500, week: 184394 });
+  await settle();
+  assert.equal(number.getAttribute("aria-label"), "1,284,611");
+  assert.equal(number.children[0], firstColumn, "the same columns roll");
+  assert.equal(number.children[6].firstChild.style.transform, "translateY(-60%)");
+  // A digit more: a new column comes in at the front.
+  sources[0].emit("tokens", { total: 10000000, today: 1, week: 1 });
+  await settle();
+  assert.equal(number.getAttribute("aria-label"), "10,000,000");
+  assert.ok(number.children[0].classList.contains("enter"));
+  assert.equal(text(line.querySelector(".tok-pop .row:last-of-type b")), "10,000,000");
 });
 
 done();

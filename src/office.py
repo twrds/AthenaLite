@@ -338,6 +338,10 @@ def _table_rows(table: Any) -> list[list[str]]:
 #: validation lists, some conditional formats). Reading is unaffected;
 #: saving would drop the feature, so `edit_xlsx` writes a copy instead.
 _DROPPED = re.compile(r"^(?P<what>.+?) extension is not supported and will be removed")
+#: openpyxl's notes for a workbook saved without styles (files exported by other
+#: programs or written by a script): it uses its own defaults and reads the values
+#: the same, so the notes are kept off the console.
+ROUTINE_WARNINGS = r"Workbook contains no (default style|stylesheet)"
 
 
 def _load_xlsx(path: Path, **options: Any) -> tuple[Any, list[str]]:
@@ -352,7 +356,7 @@ def _load_xlsx(path: Path, **options: Any) -> tuple[Any, list[str]]:
         match = _DROPPED.match(str(warning.message))
         if match and match.group("what").lower() not in dropped:
             dropped.append(match.group("what").lower())
-        elif not match:
+        elif not match and not re.match(ROUTINE_WARNINGS, str(warning.message)):
             warnings.warn_explicit(warning.message, warning.category, warning.filename, warning.lineno)
     return book, dropped
 

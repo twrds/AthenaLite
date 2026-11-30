@@ -436,6 +436,13 @@ Each stage ends with its tests passing on all three platforms.
    models with a filter past 12; the same menu in Chat, the app chat, New app and an agent's model. **Fixes**: a
    path given as `Vault/...` means the Vault itself.
 
+   **0.3.1**: a tokens generated counter above the requests line in the sidebar (`src/tokencount.py`,
+   `static/js/odometer.js`): every answer is counted where models answer (`providers.stream_chat`), exact when the
+   server gives its count (OpenAI-style servers are asked with `stream_options`, and asked again without it if they
+   refuse) and about 4 characters a token when it does not; the number rolls up digit by digit while an answer
+   streams, and its hover card shows today, the last 7 days and all time, kept on this computer only. A gear for the
+   Settings icon. Excel files without styles no longer print openpyxl's notes on the console.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

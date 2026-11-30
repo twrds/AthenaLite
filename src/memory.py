@@ -909,9 +909,15 @@ def read_table(path: Path) -> list[list[str]]:
             return [line.split("\t") for line in raw.splitlines()]
         return _csv_rows(raw)
     if suffix in (".xlsx", ".xlsm"):
+        import warnings
+
         from openpyxl import load_workbook
 
-        book = load_workbook(path, read_only=True, data_only=True)
+        from src.office import ROUTINE_WARNINGS
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=ROUTINE_WARNINGS, category=UserWarning)
+            book = load_workbook(path, read_only=True, data_only=True)
         try:
             sheet = book.worksheets[0]
             return [[("" if v is None else str(v)) for v in row[:3]] for row in sheet.iter_rows(max_row=5000, values_only=True)]

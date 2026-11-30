@@ -98,6 +98,29 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line-2); border-radius: 4p
 .side .grow { flex: 1; }
 .egress-line, .update-line { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--ink-3); text-decoration: none; }
 .egress-line:hover, .update-line:hover { background: var(--hover); color: var(--ink-2); }
+
+/* Tokens generated, above the requests line: a rolling number and "tok". */
+.tok-line { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--ink-3); cursor: default; }
+.tok-line:hover, .tok-line:focus-visible { background: var(--hover); color: var(--ink-2); }
+.tok-line:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -2px; }
+.tok-unit { flex: none; }
+.odo { display: inline-flex; align-items: flex-start; height: 1.25em; line-height: 1.25em; min-width: 0; overflow: hidden; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.odo-digit { display: inline-block; flex: none; width: .62em; height: 1.25em; overflow: hidden; text-align: center; }
+.odo-strip { display: flex; flex-direction: column; transition: transform .6s cubic-bezier(.16, 1, .3, 1); }
+.odo-strip span { display: block; height: 1.25em; }
+.odo-sep { display: inline-block; flex: none; width: .3em; height: 1.25em; text-align: center; }
+.odo-digit.enter { animation: odo-in .35s cubic-bezier(.16, 1, .3, 1); }
+@keyframes odo-in { from { opacity: 0; width: 0; } to { opacity: 1; width: .62em; } }
+@media (prefers-reduced-motion: reduce) {
+  .odo-strip { transition: none; }
+  .odo-digit.enter { animation: none; }
+}
+.tok-pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; display: none; width: 236px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); font-size: 12.5px; color: var(--ink-2); }
+.tok-line:hover .tok-pop, .tok-line:focus-visible .tok-pop { display: block; }
+.tok-pop h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.tok-pop .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.tok-pop .row b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tok-pop p { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--ink-3); }
 .update-line { color: var(--ink-2); }
 .update-list { margin: 8px 0 0; padding-left: 16px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .update-list li + li { margin-top: 2px; }

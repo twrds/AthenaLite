@@ -21,6 +21,9 @@ Messages and tools are kept in one neutral shape and converted at the edge:
     {"type": "done", "stop", "usage": {"input", "output"}}
 
 Every request goes through the network guard and is logged (core/netlog.py).
+Every answer is counted for the tokens counter (src/tokencount.py): OpenAI-style
+servers are asked for their counts (`stream_options`), and a server that does
+not know that option is asked again without it.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ import httpx
 from core import netlog
 from core.egress import Guard, build_url
 from core.exceptions import AthenaError, BadRequest, NetworkFailure
+from src import tokencount
 
 log = logging.getLogger("athena.providers")
 
@@ -482,7 +486,9 @@ def _request(target: Target, messages: list[dict[str, Any]], tools: list[dict[st
         if temperature is not None:
             body["options"]["temperature"] = temperature
         return "api/chat", headers, body
-    body = {"model": target.model, "messages": openai_messages(messages), "stream": True}
+    body = {"model": target.model, "messages": openai_messages(messages), "stream": True,
+            # The token counts come in a last chunk only when asked for.
+            "stream_options": {"include_usage": True}}
     if max_tokens:
         body["max_tokens"] = max_tokens
     if tools:
@@ -524,38 +530,59 @@ async def stream_chat(
     url = build_url(target.root(), path, guard or Guard(endpoint_enabled=True))
     decode = {"anthropic": _stream_anthropic, "ollama": _stream_ollama}.get(target.dialect, _stream_openai)
     name = target.label or target.provider
-    with netlog.purpose("chat"):
-        for attempt in (1, 2):
-            started = False
-            async with _client(transport=transport) as client:
-                try:
-                    async with client.stream("POST", url, headers=headers, json=body) as response:
-                        if response.status_code >= 400:
-                            text = (await response.aread()).decode("utf-8", "replace")
-                            raise _error_from(response.status_code, text, target)
-                        async for event in decode(response):
-                            started = True
-                            yield event
-                    return
-                except httpx.TimeoutException as exc:
-                    log.warning("model %s timed out: %s: %s", name, type(exc).__name__, exc)
-                    raise NetworkFailure(f"{name} did not answer in time.") from exc
-                except httpx.ConnectError as exc:
-                    log.warning("model %s not reachable: %s", name, exc)
-                    from src.steadyhttp import lookup_failed
+    key = uuid.uuid4().hex
+    retried = False
+    written = 0
+    counted: int | None = None
+    try:
+        with netlog.purpose("chat"):
+            for attempt in (1, 2, 3):
+                started = False
+                async with _client(transport=transport) as client:
+                    try:
+                        async with client.stream("POST", url, headers=headers, json=body) as response:
+                            if response.status_code >= 400:
+                                text = (await response.aread()).decode("utf-8", "replace")
+                                if "stream_options" in body and "stream_options" in text and not started:
+                                    # An older server that does not know the option: ask without it.
+                                    body = {k: v for k, v in body.items() if k != "stream_options"}
+                                    continue
+                                raise _error_from(response.status_code, text, target)
+                            async for event in decode(response):
+                                started = True
+                                kind = event.get("type")
+                                if kind in ("text", "reasoning"):
+                                    written += len(event.get("text") or "")
+                                    tokencount.progress(key, tokencount.estimate(written))
+                                elif kind == "tool_calls":
+                                    written += sum(len(_args_json(c.get("arguments"))) + len(c.get("name") or "") for c in event.get("calls") or [])
+                                elif kind == "done":
+                                    counted = int((event.get("usage") or {}).get("output") or 0) or None
+                                yield event
+                        return
+                    except httpx.TimeoutException as exc:
+                        log.warning("model %s timed out: %s: %s", name, type(exc).__name__, exc)
+                        raise NetworkFailure(f"{name} did not answer in time.") from exc
+                    except httpx.ConnectError as exc:
+                        log.warning("model %s not reachable: %s", name, exc)
+                        from src.steadyhttp import lookup_failed
 
-                    host = urlsplit(target.base_url).hostname or ""
-                    if lookup_failed(exc) and host:
-                        raise NetworkFailure(f"Could not reach {name}: this computer could not look up {host}. "
-                                             "Its IP address in Settings, Models avoids that.") from exc
-                    raise NetworkFailure(f"Could not reach {name} at {target.base_url}.") from exc
-                except httpx.HTTPError as exc:
-                    # The server answered, then the answer broke off. Before
-                    # anything arrived (no text, no tool run) it is asked once more.
-                    log.warning("model %s stream broke off (attempt %d, %s): %s: %s", name, attempt,
-                                "after output" if started else "before output", type(exc).__name__, exc)
-                    if started or attempt == 2:
-                        raise NetworkFailure(f"The connection to {name} broke off while it was answering: {_broke_off(exc)}.") from exc
+                        host = urlsplit(target.base_url).hostname or ""
+                        if lookup_failed(exc) and host:
+                            raise NetworkFailure(f"Could not reach {name}: this computer could not look up {host}. "
+                                                 "Its IP address in Settings, Models avoids that.") from exc
+                        raise NetworkFailure(f"Could not reach {name} at {target.base_url}.") from exc
+                    except httpx.HTTPError as exc:
+                        # The server answered, then the answer broke off. Before
+                        # anything arrived (no text, no tool run) it is asked once more.
+                        log.warning("model %s stream broke off (attempt %d, %s): %s: %s", name, attempt,
+                                    "after output" if started else "before output", type(exc).__name__, exc)
+                        if started or retried:
+                            raise NetworkFailure(f"The connection to {name} broke off while it was answering: {_broke_off(exc)}.") from exc
+                        retried = True
+    finally:
+        # What the model wrote counts, whether the answer finished, failed or was stopped.
+        tokencount.finish(key, counted if counted is not None else tokencount.estimate(written))
 
 
 def _broke_off(exc: httpx.HTTPError) -> str:

@@ -605,3 +605,38 @@ def test_windows_and_old_mac_line_endings_read_as_newlines(tmp_path: Path) -> No
     (tmp_path / "cr.txt").write_bytes(b"one\rtwo\r")
     assert office.read_file(tmp_path / "crlf.md")["text"] == "# Hello\n\nSome notes.\n"
     assert office.read_file(tmp_path / "cr.txt")["text"] == "one\ntwo\n"
+
+
+def _workbook_without_styles(path: Path) -> Path:
+    """An .xlsx whose stylesheet has no cell styles, as some exporters and scripts write them."""
+    import io
+    import zipfile
+
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active.append(["Country", "Revenue"])
+    book.active.append(["Ireland", 700000])
+    buffer = io.BytesIO()
+    book.save(buffer)
+    with zipfile.ZipFile(io.BytesIO(buffer.getvalue())) as source, zipfile.ZipFile(path, "w") as target:
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename == "xl/styles.xml":
+                data = b'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'
+            target.writestr(item, data)
+    return path
+
+
+def test_a_workbook_without_styles_is_read_without_a_console_warning(tmp_path: Path) -> None:
+    import warnings
+
+    from src import memory
+
+    path = _workbook_without_styles(tmp_path / "export.xlsx")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        text = office.read_file(path)["text"]
+        rows = memory.read_table(path)
+    assert "Ireland" in text and rows[1][:2] == ["Ireland", "700000"]
+    assert not [w for w in caught if "style" in str(w.message)], [str(w.message) for w in caught]
