@@ -254,6 +254,9 @@ select.input { padding-right: 28px; }
 /* A row and the status line under it read as one. */
 .srow.srow-pair { border-bottom: 0; padding-bottom: 6px; }
 .srow.srow-sub { padding-top: 6px; }
+.srow.srow-top { align-items: flex-start; }
+.srow .save-folder { flex: none; width: 220px; }
+.srow textarea.input.save-senders { flex: none; width: 260px; height: auto; min-height: 76px; padding: 8px 10px; resize: vertical; line-height: 1.5; }
 .pad { padding: 14px 16px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 table.t { width: 100%; border-collapse: collapse; font-size: 13px; }

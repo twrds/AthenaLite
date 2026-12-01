@@ -471,6 +471,7 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
              "create_word": "Writing", "edit_word": "Editing", "create_spreadsheet": "Writing", "edit_spreadsheet": "Editing",
              "create_slides": "Writing", "edit_slides": "Editing", "move_to_trash": "Moving to the trash", "run_python": "Running Python",
              "vault_search": "Searching the Vault for", "mail_search": "Searching mail for", "mail_read": "Reading an email",
+             "mail_read_attachment": "Reading an attachment", "mail_save_attachments": "Saving attachments",
              "mail_draft": "Writing a draft", "mail_send": "Sending an email", "calendar_agenda": "Reading the calendar",
              "calendar_search": "Searching the calendar for", "calendar_add": "Adding an event", "calendar_edit": "Changing an event",
              "app_list": "Looking at the apps", "app_read": "Reading", "app_write": "Saving in",

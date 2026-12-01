@@ -21,7 +21,6 @@ PC" (`provider` "outlook") every action below is handed to
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -46,7 +45,7 @@ from core.database import (
 )
 from core.egress import HostScope, assert_allowed
 from core.exceptions import AthenaError, BadRequest, EgressDenied, NotFound
-from src import mail, mailcompose, mailhtml, mailindex, mailsend, mailservice, mailsync, outlookbridge, outlookmail
+from src import mail, mailcompose, mailhtml, mailindex, mailsave, mailsend, mailservice, mailsync, outlookbridge, outlookmail
 
 log = logging.getLogger("athena.routes.mail")
 
@@ -128,6 +127,7 @@ def list_accounts(db: Session = Depends(get_db)) -> dict[str, Any]:
             "mailMarkRead": bool(prefs["mailMarkRead"]),
             "mailIndexLimit": mailindex.limit_from(prefs),
             "mailIndex": mailindex.status(db, prefs),
+            "mailSave": mailsave.status(db),
         },
     }
 
@@ -505,27 +505,12 @@ def attachment_text(message_id: str, index: int, db: Session = Depends(get_db)) 
 @router.post("/messages/{message_id}/attachments/{index}/keep")
 def attachment_keep(message_id: str, index: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Save the attachment into the Vault's Attachments folder."""
-    vault_path = get_pref(db, "vaultPath")
-    if not vault_path or not Path(vault_path).is_dir():
-        raise BadRequest("Choose a Vault first, in Settings, General.")
+    vault = mailsave.vault_of(db)
     message, account, keep = _attachment(db, message_id)
-    name, _mime, payload = mailsync.attachment_bytes(db, account, message, index, guard=mailsync.guard_for(db), keep=keep)
-    folder = Path(vault_path) / "Attachments"
-    folder.mkdir(exist_ok=True)
-    target = folder / mailsync.safe_filename(name)
-    stem, suffix, number = target.stem, target.suffix, 2
-    while target.exists():
-        target = folder / f"{stem} {number}{suffix}"
-        number += 1
-    target.write_bytes(payload)
-    rel = f"Attachments/{target.name}"
-    try:
-        from src import vaultservice
-
-        vaultservice.touch(rel)
-    except Exception:  # noqa: BLE001  the index catches up on its next scan
-        pass
-    return {"ok": True, "path": rel, "name": target.name, "display": f"Vault/{rel}", "entry": {"path": rel, "name": target.name}}
+    out = mailsave.save(db, account, message, index, vault / mailsave.DEFAULT_FOLDER, vault=vault, keep=keep,
+                        guard=mailsync.guard_for(db))
+    return {"ok": True, "path": out["path"], "name": out["name"], "display": out["display"],
+            "entry": {"path": out["path"], "name": out["name"]}}
 
 
 @router.post("/messages/{message_id}/refetch")

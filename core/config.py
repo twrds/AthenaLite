@@ -18,7 +18,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "0.3.8"
+VERSION = "0.3.9"
 APP_NAME = "Athena Lite"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7300

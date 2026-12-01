@@ -275,6 +275,8 @@ function mailSection() {
   // Shown only when classic Outlook on this PC can be used.
   let outlook = null;
   let kind = "imap";
+  // What the attachment rule has saved so far (src/mailsave.py status).
+  let saved = null;
 
   const loadOutlook = async () => {
     try {
@@ -288,7 +290,9 @@ function mailSection() {
 
   const load = async () => {
     try {
-      accounts = (await api.get("/api/mail/accounts")).accounts ?? [];
+      const data = await api.get("/api/mail/accounts");
+      accounts = data.accounts ?? [];
+      saved = data.settings?.mailSave ?? null;
       error = "";
     } catch (e) {
       accounts = [];
@@ -382,6 +386,7 @@ function mailSection() {
           h("span", { class: "sp" }),
           switchEl({ on: prefs.mailMarkRead !== false, label: "Mark as read when opened", onChange: (on) => savePrefs({ mailMarkRead: on }) })),
       )),
+      attachmentsGroup(prefs),
       h("div", { class: "group" }, h("h3", { text: "Sending" }), h("div", { class: "card" },
         h("div", { class: "srow" }, h("div", { class: "t", text: "When I press Send" }), h("span", { class: "sp" }), sendSelect))),
       advancedOn() ? h("div", { class: "group" }, h("h3", { text: "Fetching" }), h("div", { class: "card" },
@@ -396,6 +401,40 @@ function mailSection() {
     );
   };
 
+  const savePref = async (change, input) => {
+    try {
+      await savePrefs(change);
+      toast("Saved.");
+      render();
+    } catch (e) {
+      toast(e.message);
+      if (input) input.focus();
+    }
+  };
+
+  const attachmentsGroup = (prefs) => {
+    const choice = prefs.mailSaveAttachments ?? "off";
+    const folder = h("input", { class: "input save-folder", value: prefs.mailSaveFolder ?? "Attachments", "aria-label": "Attachments folder",
+      spellcheck: "false", autocomplete: "off", onchange: (event) => savePref({ mailSaveFolder: event.target.value }, event.target) });
+    const senders = h("textarea", { class: "input save-senders", rows: 3, "aria-label": "Senders", spellcheck: "false",
+      placeholder: "sam@example.com\n@example.com",
+      onchange: (event) => savePref({ mailSaveSenders: event.target.value.split(/[\n,;]/).map((line) => line.trim()).filter(Boolean) }, event.target) });
+    senders.value = (prefs.mailSaveSenders ?? []).join("\n");
+    return h("div", { class: "group" }, h("h3", { text: "Attachments" }), h("div", { class: "card" },
+      h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Save to the Vault automatically" }), h("div", { class: "s", text: saveStatus(choice, saved) })),
+        h("span", { class: "sp" }),
+        seg([{ value: "off", label: "Off" }, { value: "all", label: "Everyone" }, { value: "senders", label: "Some senders" }], choice,
+          (value) => savePref({ mailSaveAttachments: value }), "Save attachments automatically")),
+      choice === "off" ? null : h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Folder" }), h("div", { class: "s", text: "Inside the Vault, made if it is not there." })),
+        h("span", { class: "sp" }), folder),
+      choice === "senders" ? h("div", { class: "srow srow-top" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Senders" }),
+          h("div", { class: "s", text: "One per line. An address, or @example.com for everyone there." })),
+        h("span", { class: "sp" }), senders) : null));
+  };
+
   render();
   load();
   loadOutlook();
@@ -406,6 +445,15 @@ function mailSection() {
     h("p", { class: "lede", text: "Your accounts, and how mail is shown and sent." }), body),
     dispose: () => { offAdv(); offLive(); },
   };
+}
+
+/** The line under "Save to the Vault automatically". */
+export function saveStatus(choice, saved) {
+  if (choice === "off") return "Attachments of new mail go into a Vault folder as they arrive.";
+  const skipped = "Programs, scripts, macro files and small pictures such as logos are left out.";
+  if (!saved?.saved) return `Nothing saved yet. ${skipped}`;
+  const when = saved.lastAt ? new Date(saved.lastAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  return `${saved.saved} ${saved.saved === 1 ? "file" : "files"} saved so far${when ? `, the last on ${when}` : ""}. ${skipped}`;
 }
 
 /* ---------- Calendar ---------- */
@@ -679,6 +727,40 @@ function calendarSection() {
             }
           } }, choices.map((m) => h("option", { value: String(m), selected: m === minutes || null, text: `${m} minutes` })))))) : null,
     );
+  };
+
+  const savePref = async (change, input) => {
+    try {
+      await savePrefs(change);
+      toast("Saved.");
+      render();
+    } catch (e) {
+      toast(e.message);
+      if (input) input.focus();
+    }
+  };
+
+  const attachmentsGroup = (prefs) => {
+    const choice = prefs.mailSaveAttachments ?? "off";
+    const folder = h("input", { class: "input save-folder", value: prefs.mailSaveFolder ?? "Attachments", "aria-label": "Attachments folder",
+      spellcheck: "false", autocomplete: "off", onchange: (event) => savePref({ mailSaveFolder: event.target.value }, event.target) });
+    const senders = h("textarea", { class: "input save-senders", rows: 3, "aria-label": "Senders", spellcheck: "false",
+      placeholder: "sam@example.com\n@example.com",
+      onchange: (event) => savePref({ mailSaveSenders: event.target.value.split(/[\n,;]/).map((line) => line.trim()).filter(Boolean) }, event.target) });
+    senders.value = (prefs.mailSaveSenders ?? []).join("\n");
+    return h("div", { class: "group" }, h("h3", { text: "Attachments" }), h("div", { class: "card" },
+      h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Save to the Vault automatically" }), h("div", { class: "s", text: saveStatus(choice, saved) })),
+        h("span", { class: "sp" }),
+        seg([{ value: "off", label: "Off" }, { value: "all", label: "Everyone" }, { value: "senders", label: "Some senders" }], choice,
+          (value) => savePref({ mailSaveAttachments: value }), "Save attachments automatically")),
+      choice === "off" ? null : h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Folder" }), h("div", { class: "s", text: "Inside the Vault, made if it is not there." })),
+        h("span", { class: "sp" }), folder),
+      choice === "senders" ? h("div", { class: "srow srow-top" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Senders" }),
+          h("div", { class: "s", text: "One per line. An address, or @example.com for everyone there." })),
+        h("span", { class: "sp" }), senders) : null));
   };
 
   render();

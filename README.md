@@ -25,7 +25,8 @@ is listed in Settings, Privacy.
   an email or another chat, and search every chat from the sidebar. Answers come with tables,
   charts and files you can open. Reads and writes Word, Excel, PowerPoint, PDF, CSV, markdown and
   code.
-- **Mail.** A normal inbox for any IMAP account.
+- **Mail.** A normal inbox for any IMAP account. Attachments of new mail can be saved to a Vault folder
+  automatically, from everyone or only the senders you list.
 - **Calendar.** Your CalDAV calendars, calendar links, a local calendar, or your Outlook calendar on
   Windows. Make a meeting note in one click.
 - **Agents.** Agents and workflows that run on a schedule or when you ask. You see what each one is

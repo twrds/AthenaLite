@@ -110,7 +110,9 @@ def tools_for(abilities: dict[str, bool]) -> list[str]:
     if a["python"]:
         tools += ["run_python"]
     if a["mail"]:
-        tools += ["mail_search", "mail_read", "mail_draft"]
+        tools += ["mail_search", "mail_read", "mail_read_attachment", "mail_draft"]
+    if a["mail"] and writes:
+        tools += ["mail_save_attachments"]
     if a["mail_send"]:
         tools += ["mail_send"]
     if a["calendar"]:

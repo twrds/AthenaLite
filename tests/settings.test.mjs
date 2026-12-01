@@ -188,6 +188,43 @@ await test("Mail: images, mark as read, and what Send does", async () => {
   assert.deepEqual(patches().at(-1), { mailMarkRead: false });
 });
 
+await test("Mail: attachments of new mail can be saved to a Vault folder, from everyone or some senders", async () => {
+  const group = () => [...pane().querySelectorAll(".group")].find((g) => text(g.querySelector("h3")) === "Attachments");
+  const choice = () => group().querySelector('[aria-label="Save attachments automatically"]');
+  assert.deepEqual([...choice().querySelectorAll("button")].map(text), ["Off", "Everyone", "Some senders"]);
+  assert.equal(choice().querySelector('[aria-pressed="true"]').textContent, "Off");
+  assert.equal(text(group().querySelector(".srow .s")), "Attachments of new mail go into a Vault folder as they arrive.");
+  assert.equal(group().querySelector('[aria-label="Attachments folder"]'), null, "no folder while it is off");
+  click(byText('.spane [aria-label="Save attachments automatically"] button', "Everyone"));
+  await settle(40);
+  assert.deepEqual(patches().at(-1), { mailSaveAttachments: "all" });
+  assert.equal(text(group().querySelector(".srow .s")),
+    "Nothing saved yet. Programs, scripts, macro files and small pictures such as logos are left out.");
+  const folder = group().querySelector('[aria-label="Attachments folder"]');
+  assert.equal(folder.value, "Attachments");
+  assert.equal(group().querySelector('[aria-label="Senders"]'), null, "senders only for Some senders");
+  folder.value = "Invoices/2026";
+  folder.dispatchEvent(new window.Event("change"));
+  await settle(40);
+  assert.deepEqual(patches().at(-1), { mailSaveFolder: "Invoices/2026" });
+  click(byText('.spane [aria-label="Save attachments automatically"] button', "Some senders"));
+  await settle(40);
+  const senders = group().querySelector('[aria-label="Senders"]');
+  assert.equal(text(senders.closest(".srow").querySelector(".s")), "One per line. An address, or @example.com for everyone there.");
+  senders.value = "accounts@nordlicht-print.example\n@birchwood-studio.example, \n";
+  senders.dispatchEvent(new window.Event("change"));
+  await settle(40);
+  assert.deepEqual(patches().at(-1), { mailSaveSenders: ["accounts@nordlicht-print.example", "@birchwood-studio.example"] });
+  assert.equal(group().querySelector('[aria-label="Senders"]').value, "accounts@nordlicht-print.example\n@birchwood-studio.example");
+});
+
+await test("Mail: the attachments line says how much was saved", async () => {
+  const { saveStatus } = await import("../static/js/views/settings.js");
+  assert.equal(saveStatus("all", { saved: 1, lastAt: Date.UTC(2026, 11, 1, 12) }),
+    "1 file saved so far, the last on Dec 1. Programs, scripts, macro files and small pictures such as logos are left out.");
+  assert.match(saveStatus("senders", { saved: 14, lastAt: null }), /^14 files saved so far\. /);
+});
+
 await test("Mail: an account can be removed", async () => {
   window.confirm = () => true;
   click(pane().querySelector('[aria-label="Remove sara@fastmail.example"]'));

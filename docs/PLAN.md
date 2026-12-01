@@ -526,6 +526,21 @@ Each stage ends with its tests passing on all three platforms.
    - The chat box: a new chat starts on the model used last (the Settings default until one was used), and a new
      chat's text, attachments, mentions, model, web and permission setting stay as they were left until it is sent.
 
+   **0.3.9**: mail attachments go into the Vault, by the model or by a rule (`src/mailsave.py`).
+   - One way to save: `mailsave.save` writes into a folder and adds " 2", " 3" when a name is taken. Mail's
+     "Save to Vault" button, the chat tool and the rule all use it.
+   - Chat (mail area): `mail_read` numbers the attachments, `mail_read_attachment` reads one (PDF, Word, Excel,
+     PowerPoint, CSV, text; rows and sheet as in read_file), `mail_save_attachments` saves one or all into a Vault
+     folder (Attachments unless named). It follows the write rules: outside the Vault asks, Obsidian's folders are
+     refused. Agents with mail get the reader, and the saver too when they may write to the Vault.
+   - The rule (Settings, Mail, Attachments): off, everyone, or some senders (addresses, or @domain, which takes
+     subdomains too), into a Vault folder. It runs on new mail in the inbox after a sync, never on an account's
+     first sync. A failure is logged and never fails the sync. Settings shows how many files were saved.
+   - Never saved by the model or the rule: programs, scripts, shortcuts, disk images, web pages and Office files
+     with macros (`mailsave.RISKY`), since a file the app writes has no "downloaded" mark and Windows and Office
+     would open it without their warning. The rule also leaves out pictures under 30 KB (logos in signatures).
+     The person can still save any file by hand in Mail.
+
 Stages 2, 3, 4 and 6 depend only on 0 and 1 and can be built in parallel.
 
 ## Known limits

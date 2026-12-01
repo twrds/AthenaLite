@@ -36,6 +36,10 @@ DEFAULTS: dict[str, Any] = {
     "mailSendDelay": 300,
     "mailMarkRead": True,
     "mailSyncLimit": 50,
+    # Mail: save attachments of new mail into the Vault (src/mailsave.py): off, all or senders.
+    "mailSaveAttachments": "off",
+    "mailSaveSenders": [],
+    "mailSaveFolder": "Attachments",
     # Calendar: how often calendar links and CalDAV calendars are read again.
     "calendarRefreshMinutes": 15,
     # Calendar: week and month leave out the weekend.
@@ -106,6 +110,18 @@ def _url(value: Any) -> str:
     return text
 
 
+def _save_folder(value: Any) -> str:
+    from src import mailsave
+
+    return mailsave.clean_folder(value)
+
+
+def _senders(value: Any) -> list[str]:
+    from src import mailsave
+
+    return mailsave.clean_senders(value)
+
+
 def _choice(*allowed: str):
     def check(value: Any) -> str:
         if value not in allowed:
@@ -130,6 +146,7 @@ CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "eg
           "mailAutoFetch": _bool, "mailPollSeconds": _int_between(60, 3600), "mailIdle": _bool,
           "mailSendMode": _choice("undo", "confirm", "immediate"), "mailSendDelay": _int_between(0, 600),
           "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500), "updateCheck": _bool,
+          "mailSaveAttachments": _choice("off", "all", "senders"), "mailSaveSenders": _senders, "mailSaveFolder": _save_folder,
           "calendarRefreshMinutes": _int_between(5, 1440), "calendarWeekdays": _bool,
           "memoryUse": _bool, "memoryLearn": _bool, "memoryEvery": _int_between(3, 30)}
 

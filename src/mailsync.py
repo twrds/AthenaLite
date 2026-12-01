@@ -158,6 +158,13 @@ def sync_folder(
     with folder_lock(db, account, folder):
         first = account.last_sync_at is None
         result = _sync_folder(db, account, folder=folder, limit=limit, guard=guard, client=client, keep_files=keep_files)
+    if result.fresh and not first and _is_inbox(account, folder):
+        from src import mailsave
+
+        try:
+            mailsave.auto_save(db, account, result.fresh)
+        except Exception:  # noqa: BLE001  saving attachments never fails a sync
+            log.exception("saving attachments of new mail failed")
     if result.fresh:
         from src import scheduler
 
@@ -166,6 +173,11 @@ def sync_folder(
         except Exception:  # noqa: BLE001  a schedule never fails a sync
             log.exception("handing new mail to the schedules failed")
     return result
+
+
+def _is_inbox(account: MailAccount, folder: str) -> bool:
+    """The folder new mail arrives in: INBOX on IMAP, the Inbox in Outlook."""
+    return str(folder).upper() == "INBOX" or str(folder).split("/")[-1].lower() == "inbox"
 
 
 def _sync_folder(
@@ -350,9 +362,10 @@ def safe_filename(name: str) -> str:
 
 def read_attachment(
     db: Session, account: MailAccount, message: MailMessage, index: int, *, guard: Guard | None = None,
-    keep: str = "new", limit: int = 60_000,
+    keep: str = "new", limit: int = 60_000, hints: bool = False, rows: str | None = None, sheet: str | None = None,
 ) -> dict[str, Any]:
-    """An attachment's text, read with `src/office.py` from a temporary copy."""
+    """An attachment's text, read with `src/office.py` from a temporary copy.
+    `hints`, `rows` and `sheet` are read_file's, for the model."""
     from src import office
 
     name, mime, payload = attachment_bytes(db, account, message, index, guard=guard, keep=keep)
@@ -361,7 +374,7 @@ def read_attachment(
         path = Path(folder) / safe_filename(name)
         path.write_bytes(payload)
         try:
-            read = office.read_file(path, max_chars=max(1, int(limit)))
+            read = office.read_file(path, max_chars=max(1, int(limit)), hints=hints, rows=rows, sheet=sheet)
         except AthenaError as exc:
             return {**out, "kind": "", "text": "", "truncated": False, "note": exc.message, "summary": name}
     return {**out, "kind": read["kind"], "text": read["text"], "truncated": read["truncated"], "summary": name}

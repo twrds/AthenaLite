@@ -85,7 +85,7 @@ def test_tools_follow_the_abilities() -> None:
     assert "create_word" not in agents.tools_for({"office": True, "vault_read": True})
     assert "create_word" in agents.tools_for({"office": True, "vault_write": True})
     mail = agents.tools_for({"mail": True})
-    assert mail == ["mail_search", "mail_read", "mail_draft"]
+    assert mail == ["mail_search", "mail_read", "mail_read_attachment", "mail_draft"]
     assert "mail_send" in agents.tools_for({"mail_send": True})
     assert agents.tools_for({}) == []
 
