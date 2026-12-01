@@ -151,13 +151,13 @@ def test_the_model_saves_attachments_into_a_vault_folder(ready, env) -> None:
     assert (vault / "Invoices" / "2026" / "invoice-2026-114.pdf").read_bytes().startswith(b"%PDF")
     assert b"Flyer A5" in (vault / "Invoices" / "2026" / "items.csv").read_bytes()
     assert (vault / "Attachments" / "items.csv").is_file() and (vault / "Attachments" / "items 2.csv").is_file()
-    first = fake.requests[1]["body"]["messages"][-1]["content"]
+    first = fake.requests[1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert first == "Saved Vault/Invoices/2026/invoice-2026-114.pdf\nSaved Vault/Invoices/2026/items.csv"
     steps = [e for e in events if e["type"] == "step" and e["status"] != "running"]
-    assert [s["label"] for s in steps] == ["Saved 2 attachments to Vault/Invoices/2026", "Saved items.csv to Vault/Attachments",
+    assert [s["label"].replace("\\", "/") for s in steps] == ["Saved 2 attachments to Vault/Invoices/2026", "Saved items.csv to Vault/Attachments",
                                            "Saved items 2.csv to Vault/Attachments"]
     cards = next(e for e in events if e["type"] == "files")["files"]
-    assert [(f["name"], f["display"], f["action"]) for f in cards] == [
+    assert [(f["name"], f["display"].replace("\\", "/"), f["action"]) for f in cards] == [
         ("invoice-2026-114.pdf", "Vault/Invoices/2026/invoice-2026-114.pdf", "created"), ("items.csv", "Vault/Invoices/2026/items.csv", "created")]
 
 
@@ -195,7 +195,7 @@ def test_programs_and_macro_files_are_never_saved_by_the_model(ready, env, mail_
         db.close()
     fake = FakeModel([[("call", "mail_save_attachments", {"id": parcel})], [("text", "Ok.")]])
     run(ready, fake)
-    result = fake.requests[1]["body"]["messages"][-1]["content"]
+    result = fake.requests[1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert result.startswith("Saved Vault/Attachments/tracking.csv\nNot saved: parcel-form.pdf.exe, rates.xlsm. Programs, scripts")
     assert sorted(p.name for p in (env["home"] / "Vault" / "Attachments").iterdir()) == ["tracking.csv"]
 
