@@ -28,7 +28,22 @@ const TOOL_WORDS = {
   list_workflows: "listed workflows", read_workflow: "read a workflow", create_workflow: "proposed a workflow", edit_workflow: "proposed a change to a workflow",
   list_schedules: "listed schedules", read_schedule: "read a schedule", create_schedule: "proposed a schedule", edit_schedule: "proposed a change to a schedule",
   list_apps: "listed apps", read_app: "read an app", create_app: "proposed an app", edit_app: "proposed a change to an app",
+  run_agent: "ran an agent", run_workflow: "ran a workflow", list_runs: "listed runs", read_run: "read a run", stop_run: "stopped a run",
 };
+/** While Claude may run things, what it makes and changes applies at once. */
+const RUN_WORDS = {
+  create_agent: "made an agent", edit_agent: "changed an agent", create_workflow: "made a workflow", edit_workflow: "changed a workflow",
+};
+
+const ADVANCED_KEY = "athena-lite-advanced";
+
+function advancedOn() {
+  try {
+    return localStorage.getItem(ADVANCED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 function when(ms) {
   if (!ms) return "";
@@ -37,9 +52,9 @@ function when(ms) {
 }
 
 /** "Last request today at 09:41: proposed an agent." */
-export function lastWords(last) {
+export function lastWords(last, runs = false) {
   if (!last) return "No requests from Claude yet.";
-  const what = REFUSED[last.what] ?? TOOL_WORDS[last.what] ?? last.what;
+  const what = REFUSED[last.what] ?? (runs ? RUN_WORDS[last.what] : null) ?? TOOL_WORDS[last.what] ?? last.what;
   return `Last request ${when(last.at)}: ${what}.`;
 }
 
@@ -133,6 +148,16 @@ export function claudeSection() {
     render();
   };
 
+  const setRuns = async (on) => {
+    try {
+      st.status = await api.patch("/api/claude", { runs: on });
+    } catch (error) {
+      toast(error.message);
+    }
+    focusAct = "runs";
+    render();
+  };
+
   const onOff = (s) => {
     const sw = switchEl({ on: s.enabled, label: "Let Claude Desktop in", onChange: setOn });
     sw.dataset.act = "switch";
@@ -159,7 +184,7 @@ export function claudeSection() {
             h("div", { class: "s claude-status", text: statusWords(s) })),
           h("span", { class: "sp" }),
           onOff(s)),
-        h("div", { class: "srow srow-sub claude-last" }, h("span", { class: "s", text: lastWords(s.last) })),
+        h("div", { class: "srow srow-sub claude-last" }, h("span", { class: "s", text: lastWords(s.last, s.runs) })),
         s.waiting ? h("div", { class: "srow claude-waiting" },
           h("span", { text: `${s.waiting} ${s.waiting === 1 ? "change waits" : "changes wait"} for you under Needs you.` }),
           h("span", { class: "sp" }),
@@ -178,17 +203,39 @@ export function claudeSection() {
             h("span", { class: "s" }, "The file is ", h("span", { class: "mono", text: st.config.file }), "."),
             h("span", { class: "sp" }),
             h("button", { class: "btn sm", type: "button", onclick: copy }, icon("copy", { size: 14 }), "Copy"))) : null)),
-      h("div", { class: "group" }, h("h3", { text: "Claude can" }), h("div", { class: "card" },
-        can("Create and edit agents and workflows"),
-        can("Create and edit schedules"),
-        can("Create and edit apps", "Their page, name and description. Never what you saved in them."),
-        h("div", { class: "srow claude-can" }, icon("lock"),
-          h("div", { class: "txt" }, h("div", { class: "t", text: "Changes wait for your OK" }),
-            h("div", { class: "s", text: "They show under Needs you in Agents. Claude cannot start runs or turn anything on." })),
-          h("span", { class: "sp" }), h("span", { class: "chip", text: "Always" })))),
+      s.runs
+        ? h("div", { class: "group" }, h("h3", { text: "Claude can" }), h("div", { class: "card" },
+          can("Create and edit agents and workflows", "They are ready to run at once."),
+          can("Run agents and workflows", "And read how each run went: its steps, its answer, the files it made and why it failed."),
+          can("Create and edit schedules"),
+          can("Create and edit apps", "Their page, name and description. Never what you saved in them."),
+          h("div", { class: "srow claude-can" }, icon("lock"),
+            h("div", { class: "txt" }, h("div", { class: "t", text: "Schedules and apps wait for your OK" }),
+              h("div", { class: "s", text: "They show under Needs you in Agents. So does an OK a run needs." })),
+            h("span", { class: "sp" }), h("span", { class: "chip", text: "Always" }))))
+        : h("div", { class: "group" }, h("h3", { text: "Claude can" }), h("div", { class: "card" },
+          can("Create and edit agents and workflows"),
+          can("Create and edit schedules"),
+          can("Create and edit apps", "Their page, name and description. Never what you saved in them."),
+          h("div", { class: "srow claude-can" }, icon("lock"),
+            h("div", { class: "txt" }, h("div", { class: "t", text: "Changes wait for your OK" }),
+              h("div", { class: "s", text: "They show under Needs you in Agents. Claude cannot start runs or turn anything on." })),
+            h("span", { class: "sp" }), h("span", { class: "chip", text: "Always" })))),
       h("div", { class: "group" }, h("h3", { text: "Claude never sees" }), h("div", { class: "card" },
         never("Mail"), never("Calendar"), never("Chats"), never("Files in the Vault"), never("What apps saved"),
-        never("What runs did"), never("Connections, skills and keys"), never("Settings"))),
+        s.runs ? null : never("What runs did"), never("Connections, skills and keys"), never("Settings"),
+        s.runs ? h("div", { class: "srow claude-note" },
+          h("span", { class: "s", text: "A run's steps and answer can show what it read, such as an email or a file. Claude reads them when it checks a run." })) : null)),
+      advancedOn() ? h("div", { class: "group" }, h("h3", { text: "Advanced" }), h("div", { class: "card" },
+        h("div", { class: "srow" },
+          h("div", { class: "txt" }, h("div", { class: "t", text: "Claude can run agents and workflows" }),
+            h("div", { class: "s", text: "Off: everything Claude makes or changes waits under Needs you, and it never sees a run." })),
+          h("span", { class: "sp" }),
+          (() => {
+            const sw = switchEl({ on: s.runs, label: "Claude can run agents and workflows", onChange: setRuns });
+            sw.dataset.act = "runs";
+            return sw;
+          })()))) : null,
       h("div", { class: "group" }, h("h3", { text: "Key" }), h("div", { class: "card" },
         h("div", { class: "srow" }, icon("key"),
           h("div", { class: "txt" },
@@ -213,6 +260,7 @@ export function claudeSection() {
     clearTimeout(timer);
     timer = setTimeout(load, 300);
   });
+  const offAdvanced = store.on("advanced", render);
   const offWaiting = store.on("live:agents", () => {
     clearTimeout(timer);
     timer = setTimeout(load, 300);
@@ -220,6 +268,6 @@ export function claudeSection() {
   return {
     el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "Claude Desktop" }),
       h("p", { class: "lede", text: "Let Claude Desktop build agents, workflows and apps here." }), body),
-    dispose: () => { clearTimeout(timer); offLive?.(); offWaiting?.(); },
+    dispose: () => { clearTimeout(timer); offLive?.(); offWaiting?.(); offAdvanced?.(); },
   };
 }

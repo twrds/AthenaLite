@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from core import database
 from core.database import get_db
-from core.exceptions import AthenaError
+from core.exceptions import AthenaError, BadRequest
 from src import claudeext, claudeserver, proposals
 
 router = APIRouter(prefix="/claude", tags=["claude"])
@@ -64,7 +64,8 @@ def status(db: Session) -> dict[str, Any]:
         "last": claudeserver.last_request(db),
         "url": claudeext.endpoint_url(),
         "configFile": claudeext.config_file_words(),
-        "tools": list(claudeserver.TOOL_NAMES),
+        "tools": claudeserver.tool_names(db),
+        "runs": claudeserver.runs_on(db),
         "waiting": len(proposals.pending(db)),
     }
 
@@ -81,6 +82,10 @@ def change(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -
         if on:
             claudeserver.ensure_key()
         claudeserver.set_on(db, on)
+    if "runs" in payload:
+        if not isinstance(payload["runs"], bool):
+            raise BadRequest("runs is true or false.")
+        claudeserver.set_runs(db, payload["runs"])
     return status(db)
 
 

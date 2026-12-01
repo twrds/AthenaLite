@@ -47,6 +47,10 @@ CODE_LIMIT = 50_000
 #: A Python step's time limit in seconds: the default and the bounds.
 PYTHON_TIMEOUT = 60
 PYTHON_TIMEOUT_RANGE = (5, 600)
+#: Vault folders and files a Python step reads: at most this many, each a path inside the Vault.
+MAX_VAULT_FILES = 20
+#: Where they are in a Python step's folder: vault/<the same path>.
+VAULT_COPY = "vault"
 MAX_SEND_BACK = 9
 DEFAULT_SEND_BACK = 2
 MAX_TASKS = 50
@@ -131,10 +135,42 @@ def _clean_node(raw: Any, position: int) -> dict[str, Any]:
             raise BadRequest(f"{label or node_id}: the time limit is a whole number of seconds.") from exc
         low, high = PYTHON_TIMEOUT_RANGE
         node["timeout"] = max(low, min(high, timeout))
+        reads = clean_vault_files(raw.get("vaultFiles"), label or node_id)
+        if reads:
+            node["vaultFiles"] = reads
     answer = clean_answer(raw.get("answer"), label or node_id)
     if answer:
         node["answer"] = answer
     return node
+
+
+def clean_vault_files(raw: Any, name: str) -> list[str]:
+    """Paths inside the Vault, with forward slashes, once each. Refuses a path
+    that leaves the Vault or names Obsidian's own folders."""
+    if raw in (None, "", []):
+        return []
+    if isinstance(raw, str):
+        raw = raw.splitlines()
+    if not isinstance(raw, list):
+        raise BadRequest(f"{name}: Vault files is a list of folders or files in the Vault.")
+    out: list[str] = []
+    for item in raw:
+        text = str(item or "").strip().replace("\\", "/").strip("/")
+        if text.lower().startswith("vault/"):
+            text = text[6:]
+        parts = [p for p in text.split("/") if p not in ("", ".")]
+        if not parts:
+            continue
+        if text.startswith("~") or ":" in parts[0] or ".." in parts:
+            raise BadRequest(f"{name}: '{item}' is not a path inside the Vault, like Campaigns/Inputs.")
+        if parts[0].lower() in (".obsidian", ".trash"):
+            raise BadRequest(f"{name}: Obsidian's own folders cannot be read.")
+        path = "/".join(parts)[:300]
+        if path not in out:
+            out.append(path)
+    if len(out) > MAX_VAULT_FILES:
+        raise BadRequest(f"{name}: at most {MAX_VAULT_FILES} Vault folders or files.")
+    return out
 
 
 def _clean_when(raw: Any) -> dict[str, Any] | None:

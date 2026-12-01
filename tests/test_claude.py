@@ -48,6 +48,8 @@ PINNED = [
     "list_schedules", "read_schedule", "create_schedule", "edit_schedule",
     "list_apps", "read_app", "create_app", "edit_app",
 ]
+#: And while running is on (the default), these after them.
+PINNED_RUNS = ["run_agent", "run_workflow", "list_runs", "read_run", "stop_run"]
 
 PAGE = """<main class="app"><header class="app-head"><div><h1>Reading list</h1></div></header><div class="list" id="list"></div></main>
 <script>athena.onData(function () { var list = document.getElementById("list"); list.replaceChildren(); });</script>"""
@@ -68,8 +70,9 @@ class Via(httpx.BaseTransport):
 
 @pytest.fixture
 def key(client) -> str:
-    """The connector on, as Install leaves it."""
-    assert client.patch("/api/claude", json={"enabled": True}).status_code == 200
+    """The connector on, as Install leaves it, with running turned off: every
+    change waits under Needs you (the tests of running use `full`)."""
+    assert client.patch("/api/claude", json={"enabled": True, "runs": False}).status_code == 200
     return claudeserver.read_key()
 
 
@@ -127,7 +130,8 @@ def person_agent(db, name: str = "Weekly summary", **extra) -> Agent:
 def test_the_tool_list_is_fixed(client, key) -> None:
     assert [t["name"] for t in claudeserver.tools()] == PINNED
     assert list(claudeserver.TOOL_NAMES) == PINNED
-    assert list(claudeserver.HANDLERS) == PINNED
+    assert list(claudeserver.HANDLERS) == PINNED + PINNED_RUNS
+    assert list(claudeserver.RUN_TOOLS) == PINNED_RUNS
     listed = rpc(client, "tools/list", {}, token=key).json()["result"]["tools"]
     assert [t["name"] for t in listed] == PINNED
     for tool in listed:

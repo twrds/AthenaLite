@@ -19,8 +19,10 @@ feedback, the run folder, today's date and the current task filled in; it
 may read and write in the run folder; and an OK it asks for pauses the
 workflow under Needs you until it is answered. A Python step runs in the
 contained sandbox with the run folder copied in and `workflow.json` beside
-it; files it makes go back into the run folder, and a JSON object it prints
-gives its answer fields.
+it, and the Vault folders and files it lists (`vaultFiles`) copied under
+`vault/` with their Vault paths, to read or import; files it makes go back
+into the run folder (never its copies under vault/), and a JSON object it
+prints gives its answer fields.
 
 Send back: when a checking step's `decision` is "again", the work goes back
 to the step named, with what to fix, and every step between runs again; after
@@ -68,6 +70,12 @@ INPUT_FILE = "workflow.json"
 _live: dict[str, _Walk] = {}
 _ended: dict[str, threading.Event] = {}
 _stopping: set[str] = set()
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether a path, links followed, is inside `root`."""
+    real, top = path.resolve(), root.resolve()
+    return real == top or top in real.parents
 
 
 class _Failed(Exception):
@@ -748,6 +756,17 @@ class _Walk:
             "date": dt.date.today().isoformat(),
         }
         folder = self.folder
+        reads: list[tuple[str, Path]] = []
+        for rel in node.get("vaultFiles") or []:
+            source = (self.vault / rel).resolve()
+            if not _inside(source, self.vault) or not source.exists():
+                error = f"Vault/{rel} is not in the Vault"
+                self.state[node_id].update(status="failed", answer="", fields={}, files=[], error=error)
+                if not any(e["from"] == node_id and (e.get("when") or {}).get("ok") is False for e in self.graph["edges"]):
+                    self.save()
+                    raise _Failed(f"{self.label(node_id)} failed: {error}")
+                return
+            reads.append((rel, source))
 
         def prepare(work: Path) -> None:
             total = 0
@@ -763,6 +782,22 @@ class _Walk:
                 shutil.copy2(path, target)
                 total += size
                 count += 1
+            # The Vault files the step reads, under vault/ with their Vault paths. Hidden files and
+            # Obsidian's folders stay out; the same limits as the run folder apply to all of them.
+            for rel, source in reads:
+                paths = [source] if source.is_file() else sorted(p for p in source.rglob("*") if p.is_file())
+                for path in paths:
+                    inner = path.relative_to(source).parts if path != source else ()
+                    if any(part.startswith(".") for part in inner) or not _inside(path, self.vault):
+                        continue
+                    size = path.stat().st_size
+                    if size > COPY_FILE_LIMIT or total + size > COPY_TOTAL_LIMIT or count >= COPY_COUNT_LIMIT:
+                        continue
+                    target = work / workflows.VAULT_COPY / rel / Path(*inner) if inner else work / workflows.VAULT_COPY / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, target)
+                    total += size
+                    count += 1
             (work / INPUT_FILE).write_text(json.dumps(given, ensure_ascii=False, indent=2), encoding="utf-8")
 
         if self.started_by == "person":
@@ -777,7 +812,8 @@ class _Walk:
         try:
             for path in result["files"]:
                 rel = path.relative_to(result["work"])
-                if rel.as_posix() == INPUT_FILE:
+                # The Vault files it read are copies: a change to one is not saved anywhere.
+                if rel.as_posix() == INPUT_FILE or rel.parts[0] == workflows.VAULT_COPY:
                     continue
                 target = folder / rel
                 target.parent.mkdir(parents=True, exist_ok=True)

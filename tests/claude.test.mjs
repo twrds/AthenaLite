@@ -44,7 +44,7 @@ const routes = {
   "GET /api/egress/summary": () => baseState().egress,
   "GET /api/chat/sessions": () => ({ sessions: [] }),
   "GET /api/claude": () => status,
-  "PATCH /api/claude": (body) => { status = { ...status, enabled: body.enabled }; return status; },
+  "PATCH /api/claude": (body) => { status = { ...status, ...body }; return status; },
   "POST /api/claude/install": () => { status = built(); return { ...status, opened: true }; },
   "POST /api/claude/build": () => { status = built(); return status; },
   "POST /api/claude/config": () => { status = built(); return { ...status, config: { text: SNIPPET, file: status.configFile } }; },
@@ -173,6 +173,40 @@ await test("turning it off and Reset key", async () => {
   assert.ok(lastCall("POST", "/api/claude/reset-key"));
   assert.match(text(pane().querySelector(".claude-status")), /extension not built yet/);
   assert.match(text(document.body), /New key made\. Install the extension again\./);
+});
+
+await test("while Claude may run things, the page says what it can do and what a run can show", async () => {
+  status = { ...status, runs: true, last: { at: NOW, what: "create_agent", ok: true } };
+  await goTo("#/settings/models");
+  await goTo("#/settings/claude");
+  await settle(40);
+  const groups = Object.fromEntries([...pane().querySelectorAll(".group")].filter((g) => g.querySelector("h3")).map((g) => [text(g.querySelector("h3")), g]));
+  assert.deepEqual(Object.keys(groups), ["Claude can", "Claude never sees", "Key"], "the switch is under advanced settings");
+  assert.deepEqual([...groups["Claude can"].querySelectorAll(".srow .t")].map(text),
+    ["Create and edit agents and workflows", "Run agents and workflows", "Create and edit schedules", "Create and edit apps",
+      "Schedules and apps wait for your OK"]);
+  assert.match(text(groups["Claude can"]), /And read how each run went: its steps, its answer, the files it made and why it failed\./);
+  assert.deepEqual([...groups["Claude never sees"].querySelectorAll(".srow:not(.claude-note)")].map(text),
+    ["Mail", "Calendar", "Chats", "Files in the Vault", "What apps saved", "Connections, skills and keys", "Settings"]);
+  assert.equal(text(groups["Claude never sees"].querySelector(".claude-note")),
+    "A run's steps and answer can show what it read, such as an email or a file. Claude reads them when it checks a run.");
+  assert.match(text(pane().querySelector(".claude-last")), /: made an agent\.$/);
+});
+
+await test("the switch for running sits under advanced settings and turns it off", async () => {
+  click(document.querySelector('[aria-label="Show advanced settings"]'));
+  await settle(40);
+  const advanced = [...pane().querySelectorAll(".group")].find((g) => text(g.querySelector("h3")) === "Advanced");
+  assert.ok(advanced, "shown with advanced settings");
+  assert.equal(text(advanced.querySelector(".s")), "Off: everything Claude makes or changes waits under Needs you, and it never sees a run.");
+  const sw = advanced.querySelector('[aria-label="Claude can run agents and workflows"]');
+  assert.equal(sw.getAttribute("aria-checked"), "true");
+  click(sw);
+  await settle(40);
+  assert.deepEqual(lastCall("PATCH", "/api/claude").body, { runs: false });
+  assert.match(text(pane()), /Claude cannot start runs or turn anything on\./);
+  click(document.querySelector('[aria-label="Show advanced settings"]'));
+  await settle(40);
 });
 
 /* ---------- Needs you on Home ---------- */

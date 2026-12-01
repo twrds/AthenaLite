@@ -233,6 +233,11 @@ function pythonStepCard(node, ctx) {
     body.push(field("Name", textBox("Step name", node.label, (v) => ctx.quiet(() => { node.label = v; }), { placeholder: "Python" })));
     body.push(field("Python code", textBox("Python code", node.code, (v) => ctx.quiet(() => { node.code = v; }), { area: true, rows: 9, mono: true }),
       "Runs in a contained folder with the run folder's files and workflow.json. No web, no shell. Files it makes go to the run folder."));
+    body.push(field("Vault files", textBox("Vault files", (node.vaultFiles ?? []).join("\n"), (v) => ctx.quiet(() => {
+      const paths = v.split("\n").map((line) => line.trim()).filter(Boolean);
+      if (paths.length) node.vaultFiles = paths; else delete node.vaultFiles;
+    }), { area: true, rows: 2, mono: true, placeholder: "Campaigns/Inputs" }),
+      "Folders or files it may read, one per line. They are copied in under vault/, like vault/Campaigns/Inputs."));
     const seconds = h("input", { class: "input wf-num", type: "number", min: "5", max: "600", "aria-label": "Time limit in seconds" });
     seconds.value = String(node.timeout ?? 60);
     seconds.addEventListener("change", () => ctx.change(() => { node.timeout = Math.max(5, Math.min(600, Number(seconds.value) || 60)); }));

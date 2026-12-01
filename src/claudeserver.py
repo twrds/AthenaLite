@@ -15,13 +15,23 @@ The door:
 - Only the time and the tool or method name of a request are logged, for
   the status line in Settings. Never its arguments or what was answered.
 
-What Claude can do is `TOOLS`, fixed here and pinned by a test: list, read,
-create and edit agents, workflows, schedules and app definitions (an app's
-name, description and page, never its records). Reading gives definitions
-only. Nothing here can reach mail, the calendar, chats, Vault files, app
-records, connections, skills, keys, settings, run results or traces, and
-nothing can start a run or switch anything on: what Claude makes or changes
-waits under Needs you (src/proposals.py).
+What Claude can do is `TOOL_NAMES`, fixed here and pinned by a test: list,
+read, create and edit agents, workflows, schedules and app definitions (an
+app's name, description and page, never its records). Nothing here reaches
+mail, the calendar, chats, Vault files, app records, connections, skills,
+keys or settings.
+
+**Running** (`RUNS_PREF`, on unless the person turns it off in Settings,
+Claude Desktop, advanced): Claude's agents and workflows are made on and
+ready, its changes to them apply at once, and `RUN_TOOLS` start runs, stop
+them and read how they went: each step, the answer, the files made, and why a
+run failed (a Python step's error output included). A run Claude starts runs
+as an unattended one (`started_by="claude"`): an OK it needs waits for the
+person under Needs you, and its Python runs in Docker when that is ready.
+What a run read can show in its steps and answer, so it reaches Claude.
+Schedules and apps always wait under Needs you, since they act on their own.
+With running off, every change waits under Needs you (src/proposals.py) and
+Claude never sees a run.
 """
 
 from __future__ import annotations
@@ -50,6 +60,16 @@ PATH = "/mcp"
 MARK_HEADER = "X-Athena-Lite"
 MARK_VALUE = "mcp"
 ON_PREF = "claudeDesktopOn"
+#: Claude may make agents and workflows ready, run them and read their runs.
+RUNS_PREF = "claudeDesktopRuns"
+RUNS_OFF = "The person turned running off in Athena Lite (Settings, Claude Desktop, advanced). Changes wait under Needs you."
+STARTED_BY = "claude"
+#: How much of an answer, a step's text and a Python error Claude reads.
+ANSWER_LIMIT = 6_000
+STEP_TEXT_LIMIT = 1_500
+STDERR_LIMIT = 3_000
+WAIT_MOST = 60
+RUN_LIST_MOST = 30
 KEY_FILE = "claude-desktop.key"
 #: Requests kept for the status line.
 LOG_KEEP = 200
@@ -67,6 +87,8 @@ EDIT_WAITS = ("The change waits under Needs you in Athena Lite until the person 
 NEW_STILL = "It is still switched off and waits under Needs you. Your change is in it."
 NEW_APP_STILL = "It is not made yet and waits under Needs you. Your change is in it."
 STATUS_NEW = "proposed by Claude: off until the person turns it on in Athena Lite"
+READY = "It is on and ready: run_agent or run_workflow starts a run, and read_run shows how it went."
+APPLIED = "The change is applied."
 
 
 # The key and the switch.
@@ -127,6 +149,15 @@ def is_on(db: Session) -> bool:
 
 def set_on(db: Session, on: bool) -> None:
     set_pref(db, ON_PREF, bool(on))
+    db.commit()
+
+
+def runs_on(db: Session) -> bool:
+    return get_pref(db, RUNS_PREF, True) is not False
+
+
+def set_runs(db: Session, on: bool) -> None:
+    set_pref(db, RUNS_PREF, bool(on))
     db.commit()
 
 
@@ -247,25 +278,54 @@ def _tool(name: str, title: str, description: str, properties: dict[str, Any] | 
             "annotations": {"title": title, "readOnlyHint": reads, "destructiveHint": False, "idempotentHint": reads, "openWorldHint": False}}
 
 
-def _tools() -> list[dict[str, Any]]:
+_RUN_KIND = {"type": "string", "enum": ["agent", "workflow"]}
+_WAIT = {"type": "integer", "description": f"Seconds to wait for the run to end before answering, 0 to {WAIT_MOST}. 0 answers at once."}
+
+
+def _run_tools() -> list[dict[str, Any]]:
+    return [
+        _tool("run_agent", "Run an agent", "Start a run of an agent on a task, as the person's Run button does. An OK it needs waits for "
+              "the person in Athena Lite. Follow it with read_run.",
+              {"id": _ID, "task": {"type": "string", "description": "What it works on, so it makes sense on its own."}, "wait": _WAIT},
+              ["id", "task"], reads=False),
+        _tool("run_workflow", "Run a workflow", "Start a run of a workflow on a request. Each run gets a folder in the Vault. Follow it "
+              "with read_run.",
+              {"id": _ID, "request": {"type": "string", "description": "What the run works on: the {{request}} of its steps."}, "wait": _WAIT},
+              ["id", "request"], reads=False),
+        _tool("list_runs", "List runs", "The newest runs, newest first: what ran, its status and, for a failed run, why. Leave out kind "
+              "and id for every agent and workflow.",
+              {"kind": _RUN_KIND, "id": {"type": "string", "description": "Only the runs of this agent or workflow."},
+               "limit": {"type": "integer", "description": f"At most {RUN_LIST_MOST}; 10 by default."}}, reads=True),
+        _tool("read_run", "Read a run", "How one run went: its status, each step with what it did, the answer, the files it made, "
+              "and why it failed (a Python step's error output too). wait follows a run that is still working.",
+              {"kind": _RUN_KIND, "id": {"type": "string", "description": "The run's id, from run_agent, run_workflow or list_runs."}, "wait": _WAIT},
+              ["kind", "id"], reads=True),
+        _tool("stop_run", "Stop a run", "Stop a run that is still working.",
+              {"kind": _RUN_KIND, "id": {"type": "string", "description": "The run's id."}}, ["kind", "id"], reads=False),
+    ]
+
+
+def _tools(runs: bool = False) -> list[dict[str, Any]]:
     from src import apps
 
     templates = [k for k in apps.KINDS if k != "custom"]
+    made = ("It is made on and ready to run." if runs else
+            "It is made switched off and waits for the person to turn it on under Needs you in Athena Lite.")
+    changed = "The change applies at once." if runs else "It stays as it is until the person applies the change."
     return [
         _tool("list_agents", "List agents", "The agents in Athena Lite: id, name, description and whether each is on.", reads=True),
         _tool("read_agent", "Read an agent", "One agent's definition: instructions, what it may use, mode and where results go.",
               {"id": _ID}, ["id"], reads=True),
-        _tool("create_agent", "Create an agent", "Propose a new agent. It is made switched off and waits for the person to turn it "
-              "on under Needs you in Athena Lite. The default model runs it.", _agent_props(), ["name"], reads=False),
-        _tool("edit_agent", "Edit an agent", "Propose a change to an agent: only the fields you give change. The agent stays as it is "
-              "until the person applies the change.", {"id": _ID, **_agent_props()}, ["id"], reads=False),
+        _tool("create_agent", "Create an agent", f"Make a new agent. {made} The default model runs it.", _agent_props(), ["name"], reads=False),
+        _tool("edit_agent", "Edit an agent", f"Change an agent: only the fields you give change. {changed}",
+              {"id": _ID, **_agent_props()}, ["id"], reads=False),
         _tool("list_workflows", "List workflows", "The workflows: id, name, description, how many steps, and whether each is on.", reads=True),
         _tool("read_workflow", "Read a workflow", "One workflow's steps and links, and what still stops it from running.",
               {"id": _ID}, ["id"], reads=True),
-        _tool("create_workflow", "Create a workflow", "Propose a new workflow of agent and Python steps. It is made switched off and "
-              "waits for the person to turn it on.", _workflow_props(), ["name"], reads=False),
-        _tool("edit_workflow", "Edit a workflow", "Propose a change to a workflow: only the fields you give change, and a graph "
-              "replaces the whole graph. It stays as it is until the person applies it.", {"id": _ID, **_workflow_props()}, ["id"], reads=False),
+        _tool("create_workflow", "Create a workflow", f"Make a new workflow of agent and Python steps. {made} The workflow guide in "
+              "this server's instructions says how steps work.", _workflow_props(), ["name"], reads=False),
+        _tool("edit_workflow", "Edit a workflow", f"Change a workflow: only the fields you give change, and a graph replaces the whole "
+              f"graph. {changed}", {"id": _ID, **_workflow_props()}, ["id"], reads=False),
         _tool("list_schedules", "List schedules", "What runs on its own: id, name, what it runs, when, and whether each is on.", reads=True),
         _tool("read_schedule", "Read a schedule", "One schedule: what it runs, when, what it works on and where results go.",
               {"id": _ID}, ["id"], reads=True),
@@ -282,16 +342,22 @@ def _tools() -> list[dict[str, Any]]:
               ["name"], reads=False),
         _tool("edit_app", "Edit an app", "Propose a change to an app's name, description or page. The page becomes a new version "
               "only when the person applies it, so Undo puts the old one back.", {"id": _ID, **_app_props()}, ["id"], reads=False),
+        *(_run_tools() if runs else []),
     ]
 
 
 TOOL_NAMES = ("list_agents", "read_agent", "create_agent", "edit_agent", "list_workflows", "read_workflow", "create_workflow",
               "edit_workflow", "list_schedules", "read_schedule", "create_schedule", "edit_schedule", "list_apps", "read_app",
               "create_app", "edit_app")
+RUN_TOOLS = ("run_agent", "run_workflow", "list_runs", "read_run", "stop_run")
 
 
-def tools() -> list[dict[str, Any]]:
-    return _tools()
+def tools(runs: bool = False) -> list[dict[str, Any]]:
+    return _tools(runs)
+
+
+def tool_names(db: Session) -> list[str]:
+    return [*TOOL_NAMES, *(RUN_TOOLS if runs_on(db) else ())]
 
 
 def kit_guide() -> str:
@@ -305,13 +371,64 @@ def kit_guide() -> str:
     return text[start:].strip() if start >= 0 else ""
 
 
-def instructions() -> str:
+WORKFLOW_GUIDE = """# Workflows
+
+A workflow is steps and links. Steps run one at a time, in order. Each run has its own folder in the Vault,
+Workflows/<name>/<date time>/, and every step may read and write files there. The last step's answer is saved
+there as Answer.md.
+
+## Agent steps
+
+An agent step runs one of the agents (agentId) with "What to do" (prompt). The prompt may hold {{request}} (what
+the run was asked), {{previous}} (the answers of the steps linked into it), {{feedback}} (what to fix when sent
+back), {{folder}} (the run folder), {{date}} and {{item}} (the current task inside For each). The agent reads and
+writes the run folder, and the rest of the Vault only as its own abilities allow (vault_read, vault_write).
+
+## Python steps
+
+A Python step's code runs in a folder of its own with no network and no shell. The code must be in the step itself.
+Where it runs decides what it can import:
+
+- a run the person starts: the app's own Python (3.11 or later) with openpyxl, python-docx, python-pptx, pypdf and
+  beautifulsoup4 (no pandas or numpy);
+- a run a schedule or Claude starts: Docker's python:3.12-slim when Docker is ready, which has only the standard
+  library (csv, json, statistics and the rest), else the same as a run the person starts.
+
+So code meant to run on a schedule should use the standard library, such as csv for CSV files. What it finds in its
+folder, the working directory:
+
+- every file of the run folder, at the same paths;
+- workflow.json: request, previous, answers and fields (each step's by its label), feedback, task and date;
+- vault/<path> for each Vault folder or file the step lists in vaultFiles, such as "vaultFiles": ["Campaigns/Inputs",
+  "Scripts/forecast.py"]. These are copies to read: a change to them is not saved. To import a script stored in the
+  Vault, list its folder and add it to the path:  import sys; sys.path.insert(0, "vault/Scripts"); import forecast
+
+Files it makes or changes outside vault/ go into the run folder. Whatever it prints is its answer; a JSON object it
+prints gives its answer fields (declare them in answer.fields). It fails on an exception, a non-zero exit or its
+time limit (timeout, 5 to 600 seconds, 60 by default). A failed Python step goes on only along a link with
+{"ok": false}; without one the run ends as failed, and the run shows its error output.
+"""
+
+
+def instructions(runs: bool = False) -> str:
+    if runs:
+        lead = (
+            "Athena Lite is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
+            "workflows, schedules and apps, run agents and workflows, and read how each run went: its steps, its answer, the "
+            "files it made and why it failed. Agents and workflows you make are on and ready, and your changes to them apply "
+            "at once. Schedules and apps you make or change wait under Needs you in Athena Lite until the person turns them "
+            "on or applies them. You never see mail, calendar, chats, the Vault's files, what apps saved, connections, keys "
+            "or settings, except what a run's steps and answer show. Test what you make with a short run, and read the run "
+            "before you say it works. Read before you edit, and keep names short and plain.\n\n")
+    else:
+        lead = (
+            "Athena Lite is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
+            "workflows, schedules and apps. You only see definitions: never mail, calendar, chats, files, what apps saved, "
+            "connections, keys, settings or what runs did, and you cannot start runs. Everything you create or change waits under "
+            "Needs you in Athena Lite until the person turns it on or applies it; tell them to look there. Read before you edit, "
+            "and keep names short and plain.\n\n")
     return (
-        "Athena Lite is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
-        "workflows, schedules and apps. You only see definitions: never mail, calendar, chats, files, what apps saved, "
-        "connections, keys, settings or what runs did, and you cannot start runs. Everything you create or change waits under "
-        "Needs you in Athena Lite until the person turns it on or applies it; tell them to look there. Read before you edit, "
-        "and keep names short and plain.\n\n"
+        lead + WORKFLOW_GUIDE + "\n"
         "An app page is an HTML body fragment that runs in a sandboxed frame with no network access, built with the app kit. "
         "At most one <style> and exactly one <script> at the end; no <html>, <head> or <body>; no fetch, storage, CDNs, external "
         "images or links; colours only from the CSS variables below.\n\n" + kit_guide()
@@ -570,6 +687,9 @@ def create_agent(db: Session, args: dict[str, Any]) -> Any:
     if not isinstance(args.get("name"), str) or not args["name"].strip():
         raise BadRequest("Give the agent a name.")
     payload = _agent_payload(db, args, base_abilities=agents.clean_abilities(agents.DEFAULT_ABILITIES))
+    if runs_on(db):
+        agent = agents.create(db, {**payload, "enabled": True})
+        return {"agent": _agent_def(db, agent), "note": READY}
     agent = agents.create(db, {**payload, "enabled": False})
     proposals.propose_create(db, "agent", agent.id, agent.name)
     return {"agent": _agent_def(db, agent), "note": NEW_WAITS}
@@ -588,6 +708,9 @@ def edit_agent(db: Session, args: dict[str, Any]) -> Any:
         agents.update(db, agent, payload)
         proposals.touch(db, "agent", agent.id, agent.name)
         return {"agent": _agent_def(db, agent), "note": NEW_STILL}
+    if runs_on(db):
+        agents.update(db, agent, payload)
+        return {"agent": _agent_def(db, agent), "note": APPLIED}
     proposals.propose_edit(db, "agent", agent.id, agent.name, payload)
     return {"agent": _agent_def(db, agent), "note": EDIT_WAITS.format(word="agent")}
 
@@ -614,6 +737,9 @@ def create_workflow(db: Session, args: dict[str, Any]) -> Any:
     if not isinstance(args.get("name"), str) or not args["name"].strip():
         raise BadRequest("Give the workflow a name.")
     payload = _workflow_payload(args)
+    if runs_on(db):
+        flow = workflows.create(db, {**payload, "enabled": True})
+        return {"workflow": _workflow_def(db, flow), "note": READY}
     flow = workflows.create(db, {**payload, "enabled": False})
     proposals.propose_create(db, "workflow", flow.id, flow.name)
     return {"workflow": _workflow_def(db, flow), "note": NEW_WAITS}
@@ -630,6 +756,9 @@ def edit_workflow(db: Session, args: dict[str, Any]) -> Any:
         workflows.update(db, flow, payload)
         proposals.touch(db, "workflow", flow.id, flow.name)
         return {"workflow": _workflow_def(db, flow), "note": NEW_STILL}
+    if runs_on(db):
+        workflows.update(db, flow, payload)
+        return {"workflow": _workflow_def(db, flow), "note": APPLIED}
     proposals.propose_edit(db, "workflow", flow.id, flow.name, payload)
     return {"workflow": _workflow_def(db, flow), "note": EDIT_WAITS.format(word="workflow")}
 
@@ -743,11 +872,273 @@ def edit_app(db: Session, args: dict[str, Any]) -> Any:
     return out
 
 
+# Runs: only while running is on (RUNS_PREF).
+
+
+def _need_runs(db: Session) -> None:
+    if not runs_on(db):
+        raise BadRequest(RUNS_OFF)
+
+
+def _when(ms: Any) -> str | None:
+    import datetime as dt
+
+    return dt.datetime.fromtimestamp(int(ms) / 1000).isoformat(timespec="seconds") if ms else None
+
+
+def _wait_of(args: dict[str, Any]) -> float:
+    raw = args.get("wait", 0)
+    if raw in (None, ""):
+        return 0.0
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise BadRequest(f"wait is a number of seconds, 0 to {WAIT_MOST}.")
+    return float(max(0, min(WAIT_MOST, raw)))
+
+
+def _vault_display(path: Any, vault: str | None) -> str:
+    text = str(path or "")
+    if vault:
+        try:
+            return "Vault/" + Path(text).resolve().relative_to(Path(vault).resolve()).as_posix()
+        except (ValueError, OSError):
+            pass
+    return text if text.startswith("Vault/") else Path(text).name
+
+
+def _files_of(items: Any, vault: str | None) -> list[str]:
+    out: list[str] = []
+    for item in items or []:
+        if isinstance(item, dict):
+            shown = item.get("display") or _vault_display(item.get("path"), vault)
+            if shown and shown not in out:
+                out.append(str(shown).replace("\\", "/"))
+    return out
+
+
+def _agent_steps(db: Session, session_id: str) -> tuple[list[dict[str, Any]], str]:
+    """Each step of an agent run with its status, and for a failed one what
+    the tool said; and the run's last answer."""
+    from core.database import ChatMessage
+    from src import agentrun, chat
+
+    turns = chat.transcript(db, session_id)
+    results: dict[str, list[str]] = {}
+    for row in db.scalars(select(ChatMessage).where(ChatMessage.session_id == session_id, ChatMessage.role == "tool")
+                          .order_by(ChatMessage.seq)):
+        results.setdefault(row.name or "", []).append(row.content or "")
+    seen: dict[str, int] = {}
+    steps: list[dict[str, Any]] = []
+    for turn in turns:
+        if turn.get("role") != "assistant":
+            continue
+        for step in turn.get("steps") or []:
+            tool = str(step.get("tool") or "")
+            index = seen.get(tool, 0)
+            seen[tool] = index + 1
+            item: dict[str, Any] = {"step": step.get("label") or tool, "status": step.get("status") or "", "tool": tool}
+            said = results.get(tool, [])
+            if step.get("status") == "failed" and index < len(said):
+                item["why"] = said[index][:STEP_TEXT_LIMIT]
+            steps.append(item)
+        if turn.get("error"):
+            steps.append({"step": "The model", "status": "failed", "why": str(turn["error"])[:STEP_TEXT_LIMIT]})
+    return steps, agentrun._answer_text(turns)
+
+
+def _agent_run_view(db: Session, run: Any, *, detail: bool) -> dict[str, Any]:
+    from core.database import AgentRun
+
+    data: dict[str, Any] = {"kind": "agent", "id": run.id, "agent": {"id": run.agent_id, "name": run.agent_name},
+                            "task": (run.task or "")[:STEP_TEXT_LIMIT if detail else 200], "status": run.status,
+                            "startedBy": run.started_by or "person", "startedAt": _when(run.created_at), "endedAt": _when(run.ended_at)}
+    if run.error:
+        data["error"] = run.error[:STEP_TEXT_LIMIT]
+    pending = AgentRun.loads(run.pending_json, None)
+    if pending:
+        data["waitingFor"] = "The person's OK in Athena Lite, under Needs you: " + str(pending.get("title") or "a step")[:200]
+    if not detail:
+        return data
+    vault = get_pref(db, "vaultPath")
+    steps, answer = _agent_steps(db, run.session_id)
+    result = AgentRun.loads(run.result_json, {}) or {}
+    data["steps"] = steps
+    if answer:
+        data["answer"] = answer[:ANSWER_LIMIT] + ("\n[cut]" if len(answer) > ANSWER_LIMIT else "")
+    files = _files_of(result.get("files"), vault)
+    if result.get("note"):
+        files += _files_of([result["note"]], vault)
+    if files:
+        data["files"] = files
+    if result.get("draft"):
+        data["draft"] = "Saved as an email draft in Mail."
+    if result.get("problem"):
+        data["problem"] = str(result["problem"])[:STEP_TEXT_LIMIT]
+    return data
+
+
+def _workflow_run_view(db: Session, run: Any, *, detail: bool) -> dict[str, Any]:
+    from src import workflows
+
+    item = workflows.run_dict(run)
+    data: dict[str, Any] = {"kind": "workflow", "id": run.id, "workflow": {"id": run.workflow_id, "name": run.workflow_name},
+                            "request": (run.request or "")[:STEP_TEXT_LIMIT if detail else 200], "status": run.status,
+                            "startedBy": run.started_by or "person", "startedAt": _when(run.created_at), "endedAt": _when(run.ended_at)}
+    if run.error:
+        data["error"] = run.error[:STEP_TEXT_LIMIT]
+    states = item["steps"] or {}
+    waiting = [st.get("label") or n for n, st in states.items() if st.get("status") == "needs_you"]
+    if waiting:
+        data["waitingFor"] = f"The person's OK in Athena Lite, under Needs you, for {', '.join(waiting)}."
+    if not detail:
+        return data
+    vault = get_pref(db, "vaultPath")
+    if item.get("folder"):
+        data["folder"] = item["folder"]["display"]
+    order = workflows.order(item["graph"]) if item.get("graph", {}).get("nodes") else list(states)
+    steps: list[dict[str, Any]] = []
+    for node_id in [n for n in order if n in states] + [n for n in states if n not in order]:
+        st = states[node_id]
+        one: dict[str, Any] = {"step": st.get("label") or node_id, "id": node_id, "kind": st.get("kind") or "", "status": st.get("status") or ""}
+        for key in ("error", "note"):
+            if st.get(key):
+                one[key] = str(st[key])[:STEP_TEXT_LIMIT]
+        if st.get("answer"):
+            one["answer"] = str(st["answer"])[:STEP_TEXT_LIMIT]
+        if st.get("fields"):
+            one["fields"] = st["fields"]
+        if st.get("tries"):
+            one["tries"] = st["tries"]
+        if st.get("runId"):
+            one["agentRunId"] = st["runId"]
+        python = st.get("python") or {}
+        if python:
+            one["python"] = {"exit": python.get("exit"), "timedOut": bool(python.get("timedOut")), "seconds": python.get("seconds"),
+                             "ranIn": python.get("box") or "contained"}
+            if python.get("stderr"):
+                one["python"]["errorOutput"] = str(python["stderr"])[-STDERR_LIMIT:]
+        made = _files_of(st.get("files"), vault)
+        if made:
+            one["files"] = made
+        steps.append(one)
+    data["steps"] = steps
+    result = item.get("result") or {}
+    if result.get("text"):
+        answer = str(result["text"])
+        data["answer"] = answer[:ANSWER_LIMIT] + ("\n[cut]" if len(answer) > ANSWER_LIMIT else "")
+    if result.get("problem"):
+        data["problem"] = str(result["problem"])[:STEP_TEXT_LIMIT]
+    files = _files_of([result["answer"]] if isinstance(result.get("answer"), dict) else [], vault) + _files_of(result.get("files"), vault)
+    if files:
+        data["files"] = files
+    if result.get("notes"):
+        data["notes"] = [str(n)[:300] for n in result["notes"]][:10]
+    return data
+
+
+def _run_row(db: Session, kind: Any, run_id: Any) -> Any:
+    from core.database import AgentRun, WorkflowRun
+
+    if kind not in ("agent", "workflow"):
+        raise BadRequest("kind is agent or workflow.")
+    row = db.get(AgentRun if kind == "agent" else WorkflowRun, run_id) if isinstance(run_id, str) and run_id else None
+    if row is None:
+        raise NotFound("There is no run with that id. list_runs gives them.")
+    return row
+
+
+def _view(db: Session, kind: str, row: Any) -> dict[str, Any]:
+    db.refresh(row)
+    return (_agent_run_view if kind == "agent" else _workflow_run_view)(db, row, detail=True)
+
+
+def _follow(db: Session, kind: str, row: Any, seconds: float) -> dict[str, Any]:
+    from src import agentrun, workflowrun
+
+    if seconds > 0 and row.status == "working":
+        (agentrun if kind == "agent" else workflowrun).wait(row.id, timeout=seconds)
+        db.expire_all()
+    view = _view(db, kind, row)
+    if view["status"] == "working" and not view.get("waitingFor"):
+        view["note"] = "Still working. read_run with wait follows it."
+    return view
+
+
+def run_agent(db: Session, args: dict[str, Any]) -> Any:
+    from src import agentrun
+
+    _need_runs(db)
+    _only(args, ("id", "task", "wait"))
+    agent = _get(db, Agent, args, "agent")
+    seconds = _wait_of(args)
+    run = agentrun.start(db, agent.id, str(args.get("task") or ""), started_by=STARTED_BY)
+    return {"run": _follow(db, "agent", run, seconds)}
+
+
+def run_workflow(db: Session, args: dict[str, Any]) -> Any:
+    from src import workflowrun
+
+    _need_runs(db)
+    _only(args, ("id", "request", "wait"))
+    flow = _get(db, Workflow, args, "workflow")
+    seconds = _wait_of(args)
+    run = workflowrun.start(db, flow.id, str(args.get("request") or ""), started_by=STARTED_BY)
+    return {"run": _follow(db, "workflow", run, seconds)}
+
+
+def list_runs(db: Session, args: dict[str, Any]) -> Any:
+    from core.database import AgentRun, WorkflowRun
+
+    _need_runs(db)
+    _only(args, ("kind", "id", "limit"))
+    kind = args.get("kind")
+    if kind not in (None, "", "agent", "workflow"):
+        raise BadRequest("kind is agent or workflow.")
+    if args.get("id") and not kind:
+        raise BadRequest("Give kind with id: agent or workflow.")
+    raw = args.get("limit", 10)
+    limit = max(1, min(RUN_LIST_MOST, raw if isinstance(raw, int) and not isinstance(raw, bool) else 10))
+    rows: list[tuple[int, dict[str, Any]]] = []
+    if kind in (None, "", "agent"):
+        query = select(AgentRun).where(AgentRun.workflow_run_id.is_(None))
+        if args.get("id"):
+            query = query.where(AgentRun.agent_id == str(args["id"]))
+        for r in db.scalars(query.order_by(AgentRun.created_at.desc()).limit(limit)):
+            rows.append((r.created_at or 0, _agent_run_view(db, r, detail=False)))
+    if kind in (None, "", "workflow"):
+        query = select(WorkflowRun)
+        if args.get("id"):
+            query = query.where(WorkflowRun.workflow_id == str(args["id"]))
+        for r in db.scalars(query.order_by(WorkflowRun.created_at.desc()).limit(limit)):
+            rows.append((r.created_at or 0, _workflow_run_view(db, r, detail=False)))
+    rows.sort(key=lambda pair: pair[0], reverse=True)
+    return {"runs": [view for _at, view in rows[:limit]]}
+
+
+def read_run(db: Session, args: dict[str, Any]) -> Any:
+    _need_runs(db)
+    _only(args, ("kind", "id", "wait"))
+    row = _run_row(db, args.get("kind"), args.get("id"))
+    return _follow(db, args["kind"], row, _wait_of(args))
+
+
+def stop_run(db: Session, args: dict[str, Any]) -> Any:
+    from src import agentrun, workflowrun
+
+    _need_runs(db)
+    _only(args, ("kind", "id"))
+    row = _run_row(db, args.get("kind"), args.get("id"))
+    if row.status not in ("working", "needs_you"):
+        return {"run": _view(db, args["kind"], row), "note": "It was not working."}
+    (agentrun if args["kind"] == "agent" else workflowrun).stop(db, row.id)
+    return {"run": _view(db, args["kind"], row)}
+
+
 HANDLERS = {
     "list_agents": list_agents, "read_agent": read_agent, "create_agent": create_agent, "edit_agent": edit_agent,
     "list_workflows": list_workflows, "read_workflow": read_workflow, "create_workflow": create_workflow, "edit_workflow": edit_workflow,
     "list_schedules": list_schedules, "read_schedule": read_schedule, "create_schedule": create_schedule, "edit_schedule": edit_schedule,
     "list_apps": list_apps, "read_app": read_app, "create_app": create_app, "edit_app": edit_app,
+    "run_agent": run_agent, "run_workflow": run_workflow, "list_runs": list_runs, "read_run": read_run, "stop_run": stop_run,
 }
 
 
@@ -798,16 +1189,16 @@ def answer(db: Session, message: Any) -> dict[str, Any] | None:
             "protocolVersion": wanted if wanted in VERSIONS else VERSIONS[1],
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": SERVER_NAME, "title": config.APP_NAME, "version": config.VERSION},
-            "instructions": instructions(),
+            "instructions": instructions(runs_on(db)),
         }}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
     if method == "tools/list":
         note(db, "tools/list", True)
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": tools()}}
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": tools(runs_on(db))}}
     if method == "tools/call":
         name = params.get("name")
-        if name not in HANDLERS:
+        if name not in HANDLERS or (name in RUN_TOOLS and not runs_on(db)):
             note(db, "(unknown tool)", False)
             return _error(msg_id, -32602, "Unknown tool. tools/list gives the tools.")
         result = call_tool(db, name, params.get("arguments"))

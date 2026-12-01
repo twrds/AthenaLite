@@ -214,7 +214,8 @@ export function homeScreen() {
 
   function runRow(run) {
     const flow = run.kind === "workflow";
-    const kind = `${flow ? "Workflow" : "Agent"}${run.startedBy === "schedule" ? " · on a schedule" : ""}`;
+    const by = { schedule: " · on a schedule", claude: " · started by Claude" }[run.startedBy] ?? "";
+    const kind = `${flow ? "Workflow" : "Agent"}${by}`;
     const now = flow
       ? h("span", { class: "hm-now" }, stepStrip(run.steps), h("span", { class: "hm-now-text", text: stepLine(run) }))
       : h("span", { class: "hm-now" }, h("span", { class: `dot${run.status === "needs_you" ? " hm-dot-wait" : ""}`, "aria-hidden": "true" }),

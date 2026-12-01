@@ -25,7 +25,7 @@ function homeData() {
         title: "Stopped when Athena Lite closed", detail: "Last week", at: NOW },
     ],
     working: [
-      { kind: "workflow", id: "wr1", workflowId: "w1", name: "Weekly report", task: "This week\nand more", status: "working", createdAt: NOW - 134_000, startedBy: "person",
+      { kind: "workflow", id: "wr1", workflowId: "w1", name: "Weekly report", task: "This week\nand more", status: "working", createdAt: NOW - 134_000, startedBy: "claude",
         steps: [{ id: "a", label: "Gather", status: "done" }, { id: "b", label: "Write the report", status: "working" }, { id: "c", label: "Count", status: "waiting" }],
         current: { index: 2, id: "b", label: "Write the report", now: "" } },
       { kind: "agent", id: "r5", agentId: "a1", name: "Weekly summary", task: "Read the plan", status: "working", createdAt: NOW - 48_000, startedBy: "schedule",
@@ -126,6 +126,7 @@ await test("Working now: a workflow shows a strip per step and the step it is on
   assert.deepEqual(rows.map((r) => r.dataset.run), ["wr1", "r5"]);
   const flow = rows[0];
   assert.equal(text(flow.querySelector(".hm-name")), "Weekly report");
+  assert.equal(text(flow.querySelector(".hm-run-name .faint")), "Workflow · started by Claude");
   assert.equal(text(flow.querySelector(".hm-task")), "This week");
   assert.deepEqual([...flow.querySelectorAll(".hm-seg")].map((s) => s.className), ["hm-seg done", "hm-seg working", "hm-seg waiting"]);
   assert.equal(flow.querySelector(".hm-strip").getAttribute("aria-label"), "Step 1, Gather: done. Step 2, Write the report: working. Step 3, Count: not started");

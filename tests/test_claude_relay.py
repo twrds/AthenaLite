@@ -87,6 +87,8 @@ def test_claude_desktop_through_the_relay(server, tmp_path) -> None:
     db = SessionLocal()
     set_pref(db, "vaultPath", str(_vault(tmp_path)))
     claudeserver.set_on(db, True)
+    # Changes waiting under Needs you; running is tested in test_claude_runs.py.
+    claudeserver.set_runs(db, False)
     db.close()
     folder, manifest = unpack(tmp_path)
     assert manifest["server"]["mcp_config"]["env"]["ATHENA_LITE_URL"] == f"http://127.0.0.1:{server}/mcp"

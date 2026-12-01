@@ -381,7 +381,7 @@ export function graphPayload(model) {
   const graph = {
     nodes: model.nodes.map((n) => {
       const out = { ...n };
-      if (out.kind === "python") { delete out.agentId; delete out.prompt; } else { delete out.code; delete out.timeout; }
+      if (out.kind === "python") { delete out.agentId; delete out.prompt; } else { delete out.code; delete out.timeout; delete out.vaultFiles; }
       if (!out.answer || !Object.keys(out.answer.fields ?? {}).length) delete out.answer;
       return out;
     }),

@@ -283,6 +283,43 @@ def test_python_steps_give_fields_make_files_and_go_on_when_they_fail(db, vault)
     assert steps_of(run)["next"]["status"] == "waiting"
 
 
+def test_a_python_step_reads_the_vault_files_it_lists_and_imports_a_script_from_them(db, vault) -> None:
+    (vault / "Campaigns" / "Inputs").mkdir(parents=True)
+    (vault / "Campaigns" / "Inputs" / "q2.csv").write_text("sku,units\nA,3\nB,4\n", encoding="utf-8")
+    (vault / "Campaigns" / "Inputs" / ".hidden.txt").write_text("secret", encoding="utf-8")
+    (vault / "Scripts").mkdir()
+    (vault / "Scripts" / "units.py").write_text("import csv\ndef total(path):\n    return sum(int(r['units']) for r in csv.DictReader(open(path)))\n",
+                                                encoding="utf-8")
+    code = ("import json, os, sys\nsys.path.insert(0, 'vault/Scripts')\nimport units\n"
+            "n = units.total('vault/Campaigns/Inputs/q2.csv')\n"
+            "open('vault/Campaigns/Inputs/q2.csv', 'a').write('C,100\\n')\n"
+            "open('total.txt', 'w').write(str(n))\n"
+            "print(json.dumps({'total': n, 'hidden': os.path.exists('vault/Campaigns/Inputs/.hidden.txt')}))\n")
+    made = flow(db, {"nodes": [py("sum", code, label="Sum", vaultFiles=["Vault/Campaigns/Inputs/", "Scripts\\units.py", "Scripts/units.py"],
+                                  answer={"fields": {"total": "number", "hidden": "boolean"}})], "edges": []}, name="Totals")
+    assert workflows.graph_of(made)["nodes"][0]["vaultFiles"] == ["Campaigns/Inputs", "Scripts/units.py"]
+    run = run_to_end(db, made.id, "Add them up")
+    assert run.status == "done", run.error
+    states = steps_of(run)
+    assert states["sum"]["fields"] == {"total": 7, "hidden": False}
+    assert (vault / run.folder / "total.txt").read_text() == "7"
+    assert [f["name"] for f in states["sum"]["files"]] == ["total.txt"], "the copies it changed are not saved"
+    assert (vault / "Campaigns" / "Inputs" / "q2.csv").read_text() == "sku,units\nA,3\nB,4\n", "the Vault file itself is untouched"
+
+    gone = flow(db, {"nodes": [py("sum", "print(1)", label="Sum", vaultFiles=["Campaigns/Missing"])], "edges": []}, name="Missing")
+    run = run_to_end(db, gone.id, "Go")
+    assert run.status == "failed" and run.error == "Sum failed: Vault/Campaigns/Missing is not in the Vault"
+
+
+def test_vault_files_stay_inside_the_vault(db) -> None:
+    for paths, message in ((["../Desktop"], "is not a path inside the Vault"), (["~/notes"], "is not a path inside the Vault"),
+                           (["C:/Data"], "is not a path inside the Vault"), ([".obsidian/plugins"], "Obsidian's own folders cannot be read."),
+                           ([f"F{n}" for n in range(21)], "at most 20 Vault folders or files.")):
+        with pytest.raises(BadRequest) as caught:
+            workflows.validate({"nodes": [py("p", "print(1)", label="P", vaultFiles=paths)], "edges": []})
+        assert message in caught.value.message, paths
+
+
 def test_a_python_step_has_a_time_limit(db, vault) -> None:
     made = flow(db, {"nodes": [py("slow", "import time\ntime.sleep(30)", label="Slow", timeout=1)], "edges": []})
     started = time.monotonic()

@@ -90,12 +90,14 @@ const stepEl = (id) => document.querySelector(`.wf-step[data-id='${id}']`);
 /* ---------- The model ---------- */
 
 await test("the model reads a workflow, lays out steps without a spot and writes the same graph back", () => {
-  const model = M.fromWorkflow({ id: "x", name: "X", graph: { nodes: [{ id: "a", kind: "agent", agentId: "a1", prompt: "{{request}}" }, { id: "b", kind: "python", code: "x" }],
+  const model = M.fromWorkflow({ id: "x", name: "X", graph: { nodes: [{ id: "a", kind: "agent", agentId: "a1", prompt: "{{request}}", vaultFiles: ["Old"] },
+    { id: "b", kind: "python", code: "x", vaultFiles: ["Campaigns/Inputs"] }],
     edges: [{ from: "a", to: "b" }], layout: { a: { x: 5, y: 6 } } } });
   assert.deepEqual(model.layout.a, { x: 5, y: 6 });
   assert.deepEqual(model.layout.b, { x: 440, y: 120 });
   const graph = M.graphPayload(model);
   assert.deepEqual(graph.nodes[0], { id: "a", kind: "agent", agentId: "a1", prompt: "{{request}}" });
+  assert.deepEqual(graph.nodes[1].vaultFiles, ["Campaigns/Inputs"], "a Python step keeps the Vault files it reads");
   assert.deepEqual(graph.edges, [{ from: "a", to: "b" }]);
   assert.deepEqual(graph.layout, { a: { x: 5, y: 6 }, b: { x: 440, y: 120 } });
   assert.equal(graph.sendBack, undefined);
@@ -448,7 +450,12 @@ await test("Delete removes the selected step and Workflow settings opens its car
   pointer("pointerup", document.querySelector(".wf-canvas"), 900, 200);
   await settle();
   assert.equal(text(document.querySelector(".wf-card .faint")), "Python step");
-  assert.deepEqual([...document.querySelectorAll(".wf-card-body > .field > span:first-child")].map(text), ["Name", "Python code", "Time limit", "It answers with", "Goes next"]);
+  assert.deepEqual([...document.querySelectorAll(".wf-card-body > .field > span:first-child")].map(text),
+    ["Name", "Python code", "Vault files", "Time limit", "It answers with", "Goes next"]);
+  const reads = document.querySelector('.wf-card [aria-label="Vault files"]');
+  assert.equal(reads.getAttribute("placeholder"), "Campaigns/Inputs");
+  assert.equal(text(reads.closest(".field").querySelector(".hint, .s, small, p") ?? reads.closest(".field").lastChild),
+    "Folders or files it may read, one per line. They are copied in under vault/, like vault/Campaigns/Inputs.");
   key(document.body, "Delete");
   await settle();
   assert.equal(stepEl("count"), null);
