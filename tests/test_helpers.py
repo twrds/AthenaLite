@@ -141,7 +141,7 @@ def test_files_it_made_show_in_the_chats_answer(db, vault) -> None:
     assert any(e["type"] == "files" for e in events)
     turn = chat.transcript(db, session.id)[-1]
     assert [f["name"] for f in turn["files"]] == ["plan.md"]
-    result = fake.requests[-1]["body"]["messages"][-1]["content"]
+    result = fake.requests[-1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert result.endswith("Files it made: Vault/Reports/plan.md")
 
 
@@ -181,7 +181,7 @@ def test_the_ninth_helper_in_an_answer_is_turned_away(db, vault, monkeypatch) ->
     fake = FakeModel([*turns[:5], [("text", "All done.")]])
     run(session.id, "Do three parts", fake)
     assert len(helper_sessions(db, session.id)) == 2
-    result = fake.requests[-1]["body"]["messages"][-1]["content"]
+    result = fake.requests[-1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert result == "This answer has started 2 helpers, the most it may. Do the rest yourself."
 
 
@@ -193,7 +193,7 @@ def test_a_helper_stops_at_its_most_rounds(db, vault, monkeypatch) -> None:
     reads = [[("call", "read_file", {"path": f"Notes/step{n}.md"})] for n in range(3)]
     fake = script(*reads, answer="It ran out.")
     events = run(session.id, "Read them all", fake)
-    result = fake.requests[-1]["body"]["messages"][-1]["content"]
+    result = fake.requests[-1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert result.startswith("Helper stopped: stopped after 3 rounds of steps, the most a helper takes.\nWhat it had so far:\n")
     head = [e for e in events if e["type"] == "step" and e.get("tool") == "helper"][-1]
     assert head["status"] == "failed" and head["count"] == 3
@@ -214,7 +214,7 @@ def test_a_helper_that_errors_does_not_fail_the_chat(db, vault) -> None:
 
     fake.handler = handler  # type: ignore[method-assign]
     events = run(session.id, "Try it", httpx.MockTransport(handler))
-    result = fake.requests[-1]["body"]["messages"][-1]["content"]
+    result = fake.requests[-1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert result.startswith("Helper stopped: ") and "What it had so far:\n(nothing yet)" in result
     assert events[-1]["type"] == "done"
     assert not any(e["type"] == "error" for e in events)
@@ -359,7 +359,7 @@ def test_a_long_answer_is_shown_by_reference(db, vault) -> None:
     long = "word " * 4000
     fake = script([("text", long)])
     run(session.id, "Write a lot", fake)
-    result = fake.requests[-1]["body"]["messages"][-1]["content"]
+    result = fake.requests[-1]["body"]["messages"][-1]["content"].replace("\\", "/")
     assert "read it with result_read" in result and len(result) < len(long)
 
 
