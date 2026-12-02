@@ -169,7 +169,8 @@ def test_the_tools_offered_are_only_its_abilities(db, vault) -> None:
     run = run_to_end(db, agent.id, "Write something", fake)
     # Memory: it may look things up (it uses your memory by default), never save.
     # result_read goes with every run: a big step result is shown in part and read on request.
-    assert tool_names(fake.requests[0]) == set(agents.READ_TOOLS + agents.VAULT_TOOLS) | {"memory_search", "result_read"}
+    # helper too: a helper can do only what the agent can (src/helpers.py).
+    assert tool_names(fake.requests[0]) == set(agents.READ_TOOLS + agents.VAULT_TOOLS) | {"memory_search", "result_read", "helper"}
     assert not (vault / "Notes" / "x.md").exists()
     step = chat.transcript(db, run.session_id)[-1]["steps"][0]
     assert step["status"] == "failed" and "may not use write_file" in step["label"]
@@ -178,7 +179,7 @@ def test_the_tools_offered_are_only_its_abilities(db, vault) -> None:
 def test_web_and_python_are_offered_only_when_turned_on(db, vault) -> None:
     fake = FakeModel([[("text", "Ok")]])
     run_to_end(db, make(db, abilities={"web": True, "python": True}).id, "Go", fake)
-    assert tool_names(fake.requests[0]) == {"web_search", "web_fetch", "run_python", "memory_search", "result_read"}
+    assert tool_names(fake.requests[0]) == {"web_search", "web_fetch", "run_python", "memory_search", "result_read", "helper"}
 
 
 def test_an_agent_that_only_reads_the_vault_writes_in_its_folders(db, vault, env) -> None:

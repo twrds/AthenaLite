@@ -543,6 +543,22 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.4.0**: helpers, work handed to a fresh, small context (`src/helpers.py`, plan `docs/PLAN-helpers.md`, mockup
+   `docs/mockups/helpers.html`, choices 1A to 4A).
+   - The `helper` tool takes a self-contained `task`, optional `files` to start from and an optional `answer` shape.
+     A helper is a hidden chat of kind "helper" (`ChatSession.parent_id`, deleted with its chat) run by
+     `chat.run_turn`, so compaction, cut-off recovery, the stuck check, OK cards and Stop work in it. It gets the
+     chat's model and reasoning choice, its tools and permissions (never wider), the open tool areas, memory to look up
+     only, no answer cards (`src/prompts/helper.md`), and 40 rounds. No helper inside a helper; 8 per answer.
+   - The chat reads back "Helper finished (N steps).", the answer and the files it made, or "Helper stopped:" with the
+     reason and what it had so far. A long answer goes by reference like any big result. Files, sources and app
+     changes show in the chat's answer; an OK the helper needs shows in the chat, and in an agent run under Needs you.
+   - In the chat a helper is one step row with its steps beneath it (`parent` on each), folded into one line with a
+     count when done. Agent runs and workflow agent steps get helpers too, within the agent's abilities.
+   - A llama.cpp server with more than one slot (`/props` `total_slots`, `providers.slot_count`) keeps the chat in
+     slot 0 and helpers in the last slot (`id_slot`), from the first helper of an answer on. Not yet checked on a
+     real server.
+
    **0.3.9**: mail attachments go into the Vault, by the model or by a rule (`src/mailsave.py`).
    - One way to save: `mailsave.save` writes into a folder and adds " 2", " 3" when a name is taken. Mail's
      "Save to Vault" button, the chat tool and the rule all use it.

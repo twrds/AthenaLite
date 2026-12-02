@@ -14,6 +14,7 @@ by default, so first run finds it as "LM Studio" with a model named
     "search"   searches the web for "Apache License 2.0" (a real request)
     "python"   runs a little Python
     "slow"     streams a long answer slowly
+    "helper"   hands "list the files" to a helper, which lists the Vault and answers
     "use the connection"  calls the echo tool of an MCP connection (Settings, Connections)
     "add a note"          calls add_note of an MCP connection (it asks first)
     "call the api"        sends GET /items to an API connection
@@ -78,6 +79,10 @@ def plan(messages: list[dict], tools: list[dict] | None = None) -> list[tuple]:
         return [("call", _tool(tools, "_request"), {"method": "GET", "path": "/items"})]
     if "fetch a page" in text and _tool(tools, "__fetch_url"):
         return [("call", _tool(tools, "__fetch_url", last=True), {"url": "http://127.0.0.1:8933/v1/"})]
+    if "helper" in text and _tool(tools, "helper"):
+        return [("text", "Handing that to a helper."),
+                ("call", "helper", {"task": "List the files at the top of the Vault and say how many there are.",
+                                    "answer": "one line with the count"})]
     if "use the skill" in text and _first_skill(messages):
         return [("call", "skill_read", {"name": _first_skill(messages)})]
     if "files" in text:

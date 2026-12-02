@@ -758,4 +758,75 @@ await test("a sent message shows formatted, and a card block or HTML in it stays
   assert.match(text(plain), /line one\s*line two/);
 });
 
+await test("a helper is one row with its steps beneath it, folded into one line when done", async () => {
+  await goTo("#/chat");
+  await settle(60);
+  type("Which note app should we use?");
+  const wait = gate();
+  nextStream = scripted([
+    { type: "start", sessionId: "s-new", messageId: "h1", userMessage: { id: "h1", role: "user", text: "Which note app should we use?", attachments: [] } },
+    { type: "step", id: "r", label: "Read requirements.md", status: "done", tool: "read_file" },
+    { type: "step", id: "hp", label: "Helper: Compare five note apps on price", status: "running", tool: "helper" },
+    { type: "step", id: "i1", label: "Searched the web for note app pricing", status: "done", tool: "web_search", parent: "hp" },
+    { type: "step", id: "i2", label: "Reading Bear pricing", status: "running", tool: "web_fetch", parent: "hp" },
+    { type: "confirm", id: "c9", title: "Read files outside your Vault?", detail: "~/Documents/export.zip", tool: "read_file" },
+    { type: "confirmed", id: "c9", allow: true },
+    { type: "step", id: "i2", label: "Read Bear pricing", status: "done", tool: "web_fetch", parent: "hp" },
+    { type: "step", id: "hp", label: "Helper: Compare five note apps on price", status: "done", tool: "helper", count: 2 },
+    { type: "text", text: "Obsidian fits best." },
+    { type: "done", messageId: "h2" },
+  ], 6, wait);
+  pressEnter();
+  await settle(80);
+  let answer = lastAnswer();
+  let helper = answer.querySelector(".step-helper");
+  assert.equal(helper.dataset.open, "true", "open while it works");
+  assert.equal(helper.querySelector(".helper-head").tagName, "DIV", "nothing to fold while it works");
+  assert.equal(text(helper.querySelector(".helper-head .label")), "Helper: Compare five note apps on price");
+  assert.ok(helper.querySelector(".helper-head .spin"));
+  assert.deepEqual([...helper.querySelectorAll(".helper-steps .step")].map(text),
+    ["Searched the web for note app pricing", "Reading Bear pricing"]);
+  assert.deepEqual([...answer.querySelectorAll(".steps > .step")].map(text), ["Read requirements.md"], "its steps are not the chat's own");
+  assert.equal(text(answer.querySelector(".guard-title")), "Read files outside your Vault?", "an OK it needs shows in the chat");
+  wait.open();
+  await settle(80);
+  answer = lastAnswer();
+  helper = answer.querySelector(".step-helper");
+  assert.equal(helper.dataset.open, "false", "folded when done");
+  const head = helper.querySelector("button.helper-head");
+  assert.equal(head.getAttribute("aria-expanded"), "false");
+  assert.equal(text(head), "Helper: Compare five note apps on price · 2 steps");
+  click(head);
+  assert.equal(helper.dataset.open, "true");
+  assert.equal(head.getAttribute("aria-expanded"), "true");
+  click(head);
+  assert.equal(helper.dataset.open, "false");
+});
+
+await test("a saved helper looks the same after a reload, and a failed one says so", async () => {
+  routes["GET /api/chat/sessions/s-help"] = () => ({
+    session: { id: "s-help", title: "Note apps", createdAt: 8, updatedAt: 8, model: null, folders: [], running: false },
+    messages: [
+      { id: "g1", role: "user", text: "Which note app?", at: Date.now() },
+      { id: "g2", role: "assistant", text: "Obsidian.", files: [], sources: [], notices: [], error: null, at: Date.now(), steps: [
+        { id: "a", label: "Helper: Compare prices", status: "done", tool: "helper", count: 1 },
+        { id: "a1", label: "Read Obsidian pricing", status: "done", tool: "web_fetch", parent: "a" },
+        { id: "b", label: "Helper: Read Bear's page", status: "failed", tool: "helper", count: 1 },
+        { id: "b1", label: "Read Bear pricing failed: the page did not answer", status: "failed", tool: "web_fetch", parent: "b" },
+        { id: "c", label: "Searched the web for Bear price", status: "done", tool: "web_search" },
+      ] },
+    ],
+  });
+  await goTo("#/chat/s-help");
+  await settle(60);
+  const answer = lastAnswer();
+  const [first, second] = answer.querySelectorAll(".step-helper");
+  assert.equal(first.dataset.open, "false");
+  assert.equal(text(first.querySelector(".helper-head")), "Helper: Compare prices · 1 step");
+  assert.ok(second.classList.contains("step-failed"));
+  assert.deepEqual([...answer.querySelectorAll(".steps > .step")].map(text), ["Searched the web for Bear price"]);
+  click(second.querySelector(".helper-head"));
+  assert.equal(text(second.querySelector(".helper-steps")), "Read Bear pricing failed: the page did not answer");
+});
+
 done();

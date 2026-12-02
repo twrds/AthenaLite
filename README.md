@@ -24,7 +24,7 @@ is listed in Settings, Privacy.
 - **Chat.** Ask questions, attach files or folders, search the web. Type @ to bring in a Vault file,
   an email or another chat, and search every chat from the sidebar. Answers come with tables,
   charts and files you can open. Reads and writes Word, Excel, PowerPoint, PDF, CSV, markdown and
-  code.
+  code. Big pieces of work go to a helper with a fresh context, so a local model's chat stays small.
 - **Mail.** A normal inbox for any IMAP account. Attachments of new mail can be saved to a Vault folder
   automatically, from everyone or only the senders you list.
 - **Calendar.** Your CalDAV calendars, calendar links, a local calendar, or your Outlook calendar on

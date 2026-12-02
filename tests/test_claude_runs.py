@@ -134,3 +134,18 @@ def test_a_run_still_working_says_so_and_can_be_stopped(client, full, db, vault)
     assert after["status"] == "stopped"
     bad, error = call(client, full, "read_run", {"kind": "workflow", "id": run["id"], "wait": "long"})
     assert error and bad == "wait is a number of seconds, 0 to 60."
+
+
+def test_a_helpers_steps_are_marked_and_do_not_take_the_runs_own_reasons(client, full, db, vault, monkeypatch) -> None:
+    model(monkeypatch, [[("call", "helper", {"task": "Read Missing/a.md"})],
+                        [("call", "read_file", {"path": "Missing/a.md"})], [("text", "Could not read it.")],
+                        [("call", "read_file", {"path": "Missing/b.md"})], [("text", "Nothing found.")]])
+    made, _ = call(client, full, "create_agent", {"name": "Reader"})
+    started, error = call(client, full, "run_agent", {"id": made["agent"]["id"], "task": "Read both", "wait": 20})
+    assert not error, started
+    steps = started["run"]["steps"]
+    inner = [s for s in steps if s.get("inHelper")]
+    assert [s["tool"] for s in inner] == ["read_file"] and "why" not in inner[0]
+    own = [s for s in steps if s["tool"] == "read_file" and not s.get("inHelper")]
+    assert own[0]["status"] == "failed" and "b.md" in own[0]["why"]
+    assert any(s["tool"] == "helper" for s in steps)

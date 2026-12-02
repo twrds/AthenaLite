@@ -933,9 +933,14 @@ def _agent_steps(db: Session, session_id: str) -> tuple[list[dict[str, Any]], st
             continue
         for step in turn.get("steps") or []:
             tool = str(step.get("tool") or "")
+            item: dict[str, Any] = {"step": step.get("label") or tool, "status": step.get("status") or "", "tool": tool}
+            if step.get("parent"):
+                # A helper's own step (src/helpers.py): its result is in the helper's chat, not this one.
+                item["inHelper"] = True
+                steps.append(item)
+                continue
             index = seen.get(tool, 0)
             seen[tool] = index + 1
-            item: dict[str, Any] = {"step": step.get("label") or tool, "status": step.get("status") or "", "tool": tool}
             said = results.get(tool, [])
             if step.get("status") == "failed" and index < len(said):
                 item["why"] = said[index][:STEP_TEXT_LIMIT]

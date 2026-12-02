@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -503,9 +504,14 @@ async def _stream_ollama(response: httpx.Response) -> AsyncIterator[dict[str, An
 
 
 def _request(target: Target, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
-             max_tokens: int | None, temperature: float | None, reasoning: str | None = None) -> tuple[str, dict[str, str], dict[str, Any]]:
-    """(path, headers, body) for one streamed chat request."""
+             max_tokens: int | None, temperature: float | None, reasoning: str | None = None,
+             slot: int | None = None) -> tuple[str, dict[str, str], dict[str, Any]]:
+    """(path, headers, body) for one streamed chat request. `slot` pins it to
+    one of a llama.cpp server's slots (`slot_count`), so a helper does not
+    push the chat's cached start out of the slot the chat uses."""
     path, headers, body = _request_body(target, messages, tools, max_tokens=max_tokens, temperature=temperature)
+    if slot is not None and target.dialect == "openai":
+        body["id_slot"] = int(slot)
     # How much the model thinks (src/reasoning.py): nothing for auto.
     from src import reasoning as thinking
 
@@ -561,6 +567,7 @@ async def stream_chat(
     temperature: float | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     reasoning: str | None = None,
+    slot: int | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """`max_tokens` None lets the answer be as long as the model's room allows.
     `reasoning` is the person's choice (src/reasoning.py); a server that
@@ -572,7 +579,7 @@ async def stream_chat(
         for cap in (ANTHROPIC_MAX_TOKENS, *ANTHROPIC_FALLBACKS):
             try:
                 async for event in stream_chat(target, messages, tools, guard=guard, max_tokens=cap,
-                                               temperature=temperature, transport=transport, reasoning=reasoning):
+                                               temperature=temperature, transport=transport, reasoning=reasoning, slot=slot):
                     if event.get("type") == "reasoning_refused":
                         reasoning = None
                     yield event
@@ -583,7 +590,7 @@ async def stream_chat(
                 log.info("%s refused max_tokens %d, trying less", target.model, cap)
         return
     path, headers, body = _request(target, messages, tools or [], max_tokens=max_tokens, temperature=temperature,
-                                   reasoning=reasoning)
+                                   reasoning=reasoning, slot=slot)
     from src import reasoning as thinking
 
     sent_reasoning = set(thinking.fields(target.dialect, target.base_url, target.model, reasoning, provider=target.provider))
@@ -758,3 +765,36 @@ async def context_size(target: Target, *, guard: Guard | None = None,
             if found:
                 return found
     return None
+
+
+#: Slots a llama.cpp server said it has, by server: (when asked, how many).
+_slots: dict[str, tuple[float, int]] = {}
+SLOTS_KEEP = 300.0
+
+
+async def slot_count(target: Target, *, guard: Guard | None = None, transport: httpx.AsyncBaseTransport | None = None) -> int:
+    """How many requests the model's server keeps at once, each with its own
+    cache: llama.cpp says it in /props (`total_slots`, set with -np). 1 for
+    every other server, a cloud service, and a server that does not say."""
+    if target.kind == "cloud" or target.dialect != "openai":
+        return 1
+    server = re.sub(r"/v\d+$", "", target.root())
+    held = _slots.get(server)
+    if held and time.monotonic() - held[0] < SLOTS_KEEP:
+        return held[1]
+    headers = dict(target.extra_headers)
+    if target.api_key:
+        headers["Authorization"] = f"Bearer {target.api_key}"
+    count = 1
+    with netlog.purpose("setup"):
+        try:
+            url = build_url(server, "props", guard or Guard(endpoint_enabled=True))
+            async with _client(timeout=5.0, transport=transport) as client:
+                response = await client.get(url, headers=headers)
+            data = response.json() if response.status_code < 400 else {}
+            if isinstance(data, dict):
+                count = max(1, int(data.get("total_slots") or 1))
+        except Exception:  # noqa: BLE001  a server that does not say has one
+            count = 1
+    _slots[server] = (time.monotonic(), count)
+    return count

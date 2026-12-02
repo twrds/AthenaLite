@@ -46,10 +46,49 @@ export async function loadSessions() {
 
 const STEP_ICON = { done: "check", failed: "close", skipped: "dash" };
 
+function stepLead(status) {
+  return status === "running" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(STEP_ICON[status] ?? "check", { size: 14 });
+}
+
 function stepRow(step) {
-  return h("div", { class: `step step-${step.status}` },
-    step.status === "running" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(STEP_ICON[step.status] ?? "check", { size: 14 }),
-    h("span", { text: step.label }));
+  return h("div", { class: `step step-${step.status}` }, stepLead(step.status), h("span", { text: step.label }));
+}
+
+/** Helpers opened by hand, by step id, so they stay open when the answer is drawn again. */
+const openHelpers = new Set();
+
+/**
+ * A helper (src/helpers.py) is one row with its own steps beneath it. While it
+ * works they show as they happen; when it is done they fold into one line with
+ * a count, and a click opens them again.
+ */
+function helperRow(step, inner) {
+  const running = step.status === "running";
+  const open = running || openHelpers.has(step.id);
+  const box = h("div", { class: `step-helper step-${step.status}`, dataset: { open: String(open) } });
+  const count = running || step.count === undefined ? null
+    : h("span", { class: "count", text: ` · ${step.count} ${step.count === 1 ? "step" : "steps"}` });
+  const head = h(running ? "div" : "button", {
+    class: "helper-head", type: running ? null : "button", "aria-expanded": running ? null : String(open),
+    onclick: running ? null : () => {
+      const now = box.dataset.open !== "true";
+      if (now) openHelpers.add(step.id);
+      else openHelpers.delete(step.id);
+      box.dataset.open = String(now);
+      head.setAttribute("aria-expanded", String(now));
+    },
+  }, stepLead(step.status), h("span", { class: "label", text: step.label }), count, running ? null : icon("chevron", { size: 12 }));
+  box.append(head);
+  if (inner.length) box.append(h("div", { class: "helper-steps" }, inner.map(stepRow)));
+  return box;
+}
+
+/** An answer's steps, a helper's own beneath it. */
+export function stepList(steps = []) {
+  const ids = new Set(steps.map((s) => s.id));
+  const top = steps.filter((s) => !s.parent || !ids.has(s.parent));
+  return h("div", { class: "steps" },
+    top.map((s) => (s.tool === "helper" ? helperRow(s, steps.filter((c) => c.parent === s.id)) : stepRow(s))));
 }
 
 function fileCard(file, sessionId) {
@@ -169,7 +208,7 @@ export function appLine(item, { here = "" } = {}) {
 /** One answer. Agent runs show theirs with this too, answering the OK card through `onConfirm`. */
 export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null, appHere = "" } = {}) {
   const el = h("div", { class: "ai", dataset: message.id ? { id: message.id } : null });
-  if (message.steps?.length) el.append(h("div", { class: "steps" }, message.steps.map(stepRow)));
+  if (message.steps?.length) el.append(stepList(message.steps));
   if (message.reasoning) {
     el.append(h("details", { class: "reasoning", open: streaming && !message.text ? true : null },
       h("summary", { text: streaming && !message.text ? "Thinking..." : "Thinking" }),
@@ -259,7 +298,7 @@ function applyEvent(entry, event) {
     case "step": {
       turn.afterTools = true;
       const at = turn.steps.findIndex((s) => s.id === event.id);
-      const step = { id: event.id, label: event.label, status: event.status, tool: event.tool };
+      const step = { id: event.id, label: event.label, status: event.status, tool: event.tool, parent: event.parent, count: event.count };
       if (at >= 0) turn.steps[at] = step;
       else turn.steps.push(step);
       break;

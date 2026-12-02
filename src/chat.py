@@ -6,7 +6,8 @@ routes/chat_routes.py for how they are streamed):
     start      {sessionId, userMessage, messageId}
     text       {text}                       answer text as it arrives
     reasoning  {text}                       the model's thinking, when shown
-    step       {id, label, status}          a tool started (running), finished (done) or failed
+    step       {id, label, status}          a tool started (running), finished (done) or failed;
+                                            a helper's own steps carry `parent` (src/helpers.py)
     files      {files}                      files a tool made or changed
     sources    {sources}                    web pages a tool used
     confirm    {id, title, detail, tool}    waiting for the person's OK
@@ -24,6 +25,7 @@ was already written.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -52,6 +54,8 @@ CUT_STEP_LABEL = "{what} was more than fits in one step: going on in smaller par
 #: model is done, the person presses Stop, or it is stuck (`Stuck`). An agent
 #: run may have nobody watching, so it also stops after this many rounds.
 AGENT_MAX_ROUNDS = 150
+#: A helper (src/helpers.py) stops after this many.
+HELPER_MAX_ROUNDS = 40
 HISTORY_MESSAGES = 60
 OLD_TOOL_RESULT_LIMIT = 2_000
 ATTACHMENT_LIMIT = 15_000
@@ -65,6 +69,8 @@ _PENDING: dict[str, asyncio.Future] = {}
 _STOP: set[str] = set()
 #: Sessions with a turn running.
 _RUNNING: set[str] = set()
+#: Helpers at work, by the chat that started them (src/helpers.py): Stop reaches them too.
+_CHILDREN: dict[str, set[str]] = {}
 
 
 def answer_confirm(confirm_id: str, allow: bool) -> bool:
@@ -76,6 +82,8 @@ def answer_confirm(confirm_id: str, allow: bool) -> bool:
 
 
 def request_stop(session_id: str) -> None:
+    for child in list(_CHILDREN.get(session_id, ())):
+        request_stop(child)
     _STOP.add(session_id)
     for future in list(_PENDING.values()):
         if getattr(future, "session_id", "") == session_id and not future.done():
@@ -84,6 +92,22 @@ def request_stop(session_id: str) -> None:
 
 def is_running(session_id: str) -> bool:
     return session_id in _RUNNING
+
+
+def stop_asked(session_id: str) -> bool:
+    return session_id in _STOP
+
+
+def add_child(session_id: str, child: str) -> None:
+    _CHILDREN.setdefault(session_id, set()).add(child)
+
+
+def drop_child(session_id: str, child: str) -> None:
+    held = _CHILDREN.get(session_id)
+    if held is not None:
+        held.discard(child)
+        if not held:
+            _CHILDREN.pop(session_id, None)
 
 
 # Sessions.
@@ -127,8 +151,14 @@ def list_sessions(db: Session, limit: int = 60, *, app_id: str | None = None) ->
 
 
 def delete_session(db: Session, session_id: str) -> None:
+    """The chat, its messages, and the helpers it started."""
     session = get_session(db, session_id)
-    db.query(ChatMessage).filter(ChatMessage.session_id == session_id).delete()
+    helpers = list(db.scalars(select(ChatSession.id).where(ChatSession.parent_id == session_id)))
+    for child in helpers:
+        request_stop(child)
+    db.query(ChatMessage).filter(ChatMessage.session_id.in_([session_id, *helpers])).delete(synchronize_session=False)
+    if helpers:
+        db.query(ChatSession).filter(ChatSession.id.in_(helpers)).delete(synchronize_session=False)
     db.delete(session)
     db.commit()
 
@@ -278,9 +308,11 @@ def tool_context(db: Session, session: ChatSession, *, web: bool, mode: str) -> 
         searxng_url=get_pref(db, "searxngUrl"), brave_key=get_secret(db, "search.braveKey") or None,
         mail=_has_mail(db), calendar=_has_calendar(db), extra=_connection_tools(db), skills=installed_on, skills_off=installed_off,
         memory_allowed=allowed,
+        # A chat and an agent run may hand work to a helper; a helper may not (src/helpers.py).
+        helpers=session.kind != "helper",
     )
-    # An agent run's chat decides for itself (src/agents.py shaper).
-    ctx.memory = "chat" if allowed and session.kind != "agent" else "off"
+    # An agent run's chat decides for itself (src/agents.py shaper), and so does a helper's (src/helpers.py).
+    ctx.memory = "chat" if allowed and session.kind not in ("agent", "helper") else "off"
     return ctx
 
 
@@ -322,7 +354,9 @@ def skill_block(ctx: chattools.ToolContext) -> str:
     return skills.prompt_block(ctx.skills, off=ctx.skills_off)
 
 
-def system_prompt(ctx: chattools.ToolContext) -> str:
+def system_prompt(ctx: chattools.ToolContext, *, cards: bool = True) -> str:
+    """The instructions. A helper's leave out the answer cards: it writes for
+    the chat that asked, not for the person."""
     template = (PROMPTS / "system.md").read_text(encoding="utf-8")
     folders = ""
     if ctx.folders:
@@ -333,9 +367,13 @@ def system_prompt(ctx: chattools.ToolContext) -> str:
         vault_name=ctx.vault.name if ctx.vault else "(none chosen)",
         folders=folders,
         web_note="" if ctx.web else " (web search is off in this chat)",
-        cards=_cards_prompt(),
+        cards=_cards_prompt() if cards else "",
     ).strip()
     extra = []
+    if ctx.helpers:
+        from src import helpers
+
+        extra.append(helpers.INSTRUCTIONS)
     block = skill_block(ctx)
     if block:
         extra.append(block)
@@ -525,6 +563,7 @@ async def run_turn(
         # How much the model thinks, as the person set it for this model (src/reasoning.py).
         think = reasoning_choice(db, chosen)
         ctx = tool_context(db, session, web=web, mode=mode)
+        helper = session.kind == "helper"
         # A model that once refused a picture is not offered look_at again.
         ctx.vision = _vision_key(target) not in (get_pref(db, "noVision", []) or [])
         if shape is not None:
@@ -555,7 +594,7 @@ async def run_turn(
 
         # Which tool areas this turn carries (src/toolareas.py): what the chat opened, and what this message asks for.
         toolareas.start(db, session, text, ctx)
-        system = system_prompt(ctx) + (f"\n\n{system_extra.strip()}" if system_extra.strip() else "")
+        system = system_prompt(ctx, cards=not helper) + (f"\n\n{system_extra.strip()}" if system_extra.strip() else "")
         if ctx.app_id and ctx.vault is not None:
             from src import appchat
 
@@ -576,12 +615,12 @@ async def run_turn(
         model_guard = guard_for(db, endpoint=True)
         # A model with a small room is told how much fits in one step, so it plans parts from the start.
         step_room = await contextfit.room(target, guard=model_guard, transport=transport)
-        line = step_line(step_room, int(contextfit.tokens(messages, tools) * contextfit.ratio(target)))
+        line = step_line(step_room, int(contextfit.tokens(messages, tools) * contextfit.ratio(target)), helpers=ctx.helpers)
         if line and messages[-1].get("role") == "user":
             messages[-1] = {**messages[-1], "content": f"{messages[-1].get('content') or ''}\n\n{line}"}
         stuck = Stuck()
         recoveries = 0
-        most_rounds = AGENT_MAX_ROUNDS if session.kind == "agent" else None
+        most_rounds = AGENT_MAX_ROUNDS if session.kind == "agent" else HELPER_MAX_ROUNDS if helper else None
         last_id = user.id
         saved_lines: list[dict[str, Any]] = []
         last_meta: dict[str, Any] = {}
@@ -626,7 +665,7 @@ async def run_turn(
                 refused: providers.ContextFull | None = None
                 try:
                     async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport,
-                                                             reasoning=think):
+                                                             reasoning=think, slot=ctx.slot):
                         if session_id in _STOP:
                             break
                         if event["type"] == "reasoning_refused":
@@ -662,7 +701,7 @@ async def run_turn(
                     meta["notices"].append(note)
                     yield {"type": "notice", "text": note}
                     async for event in providers.stream_chat(target, sent, tools, guard=model_guard, transport=transport,
-                                                             reasoning=think):
+                                                             reasoning=think, slot=ctx.slot):
                         if session_id in _STOP:
                             break
                         if event["type"] == "reasoning_refused":
@@ -693,7 +732,7 @@ async def run_turn(
                     meta["notices"].append(note)
                     yield {"type": "notice", "text": note}
                     async for event in providers.stream_chat(target, sent, [], guard=model_guard, transport=transport,
-                                                             reasoning=think):
+                                                             reasoning=think, slot=ctx.slot):
                         if session_id in _STOP:
                             break
                         if event["type"] == "reasoning_refused":
@@ -802,8 +841,11 @@ async def run_turn(
                 if area and ctx.areas is not None and area not in ctx.areas:
                     toolareas.open_areas(ctx, {area})
                 holder: dict[str, Any] = {}
-                async for event in _call_events(call, ctx, meta, session_id, holder, confirm_timeout):
-                    yield event
+                # Closed with the answer, so a helper at work stops with it.
+                async with contextlib.aclosing(_call_events(call, ctx, meta, session_id, holder, confirm_timeout,
+                                                            transport=transport)) as steps:
+                    async for event in steps:
+                        yield event
                 result: chattools.Outcome = holder["result"]
                 saved_lines += [m for m in result.memory if m.get("action") == "saved"]
                 saved = _save(db, session_id, "tool", result.content, tool_call_id=call["id"], name=call["name"])
@@ -832,7 +874,8 @@ async def run_turn(
                 yield {"type": "notice", "text": note}
                 break
         else:
-            note = f"Stopped after {AGENT_MAX_ROUNDS} rounds of steps, the most an agent run takes."
+            note = (f"Stopped after {HELPER_MAX_ROUNDS} rounds of steps, the most a helper takes." if helper else
+                    f"Stopped after {AGENT_MAX_ROUNDS} rounds of steps, the most an agent run takes.")
             yield {"type": "notice", "text": note}
             _save(db, session_id, "assistant", "", meta={"notices": [note]})
 
@@ -854,7 +897,7 @@ async def run_turn(
         session = get_session(db, session_id)
         session.updated_at = now_ms()
         db.commit()
-        if first_title and session.kind != "agent" and session_id not in _STOP and titles_on():
+        if first_title and session.kind not in ("agent", "helper") and session_id not in _STOP and titles_on():
             # The first line stands in until the model has named the chat.
             schedule_title(session_id, first_title, target, text or first_title, transport=transport)
         yield {"type": "done", "messageId": last_id, "title": session.title}
@@ -873,7 +916,7 @@ async def run_turn(
 STEP_LINE_ROOM = 131_072
 
 
-def step_line(room: contextfit.Room, request: int) -> str:
+def step_line(room: contextfit.Room, request: int, *, helpers: bool = False) -> str:
     """How much one step can hold here, for a model with a small room: half
     of what the request leaves (thinking takes its share), in words and in
     lines of code. Added to the message being answered, not to the
@@ -884,8 +927,9 @@ def step_line(room: contextfit.Room, request: int) -> str:
     free = (room.size - min(request, contextfit.budget(room.size))) // 2
     words = max(500, round(free * 0.75 / 500) * 500)
     lines = max(50, round(free / 12 / 50) * 50)
+    helper = ", and hand work that reads a lot to a helper" if helpers else ""
     return (f"(From Athena Lite: one step of your answer holds about {words:,} words here, or about {lines:,} lines of "
-            "code. Write anything longer in parts, a step each, and do work over many rows of data in run_python.)")
+            f"code. Write anything longer in parts, a step each, and do work over many rows of data in run_python{helper}.)")
 
 
 def _cut_step(calls: list[dict[str, Any]], chars: int) -> str:
@@ -1058,7 +1102,7 @@ def _recall(ctx: chattools.ToolContext, history: list[dict[str, Any]], title: st
     """The memory block for this message, and the lines it used."""
     from src import memory
 
-    if ctx.memory == "off":
+    if ctx.memory in ("off", "search"):
         return memory.Recall()
     asked = [m["content"] for m in history if m["role"] == "user" and isinstance(m.get("content"), str)]
     query = "\n".join([*(a[:1000] for a in asked[-2:-1]), *(a[:4000] for a in asked[-1:]), title or ""])
@@ -1159,8 +1203,10 @@ async def _fit_events(db: Session, session: ChatSession, target: providers.Targe
 
 
 async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: dict[str, Any], session_id: str,
-                       out: dict[str, Any], timeout: float | None = CONFIRM_TIMEOUT) -> AsyncIterator[dict[str, Any]]:
-    """Decide, maybe ask, then run one tool call. Puts the Outcome in `out["result"]`."""
+                       out: dict[str, Any], timeout: float | None = CONFIRM_TIMEOUT, *,
+                       transport: Any = None) -> AsyncIterator[dict[str, Any]]:
+    """Decide, maybe ask, then run one tool call. Puts the Outcome in `out["result"]`.
+    A helper runs here rather than in chattools: its steps and OK cards are the chat's events."""
     name, args = call["name"], call.get("arguments") or {}
     step_id = uuid.uuid4().hex[:10]
     decision = chattools.decide(name, args, ctx)
@@ -1193,6 +1239,14 @@ async def _call_events(call: dict[str, Any], ctx: chattools.ToolContext, meta: d
             out["result"] = chattools.Outcome("The person said no. Do not try this again; continue without it.", label, ok=False)
             return
 
+    if name == "helper":
+        from src import helpers
+
+        async with contextlib.aclosing(helpers.events(call, ctx, meta, step_id, out, transport=transport,
+                                                      timeout=timeout)) as work:
+            async for event in work:
+                yield event
+        return
     async for event in _run_step(name, args, ctx, meta, step_id):
         yield event
     out["result"] = meta.pop("_result")

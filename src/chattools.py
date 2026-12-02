@@ -35,6 +35,10 @@ from what a tool returned in this turn (`outside`).
 An agent run narrows this further (src/agents.py): `allowed` names the only
 tools it is offered and may call, and `read_only` lists roots it may read but
 never change. The rules above still apply on top.
+
+Helpers (src/helpers.py): a chat and an agent run may hand a piece of work to
+`helper`, which runs it in a fresh context with the same tools and rules
+(`helpers`). A helper gets no `helper` of its own, and memory only to look up.
 """
 
 from __future__ import annotations
@@ -92,7 +96,7 @@ class ToolContext:
     skills: list[dict[str, Any]] = field(default_factory=list)
     #: Installed skills that are turned off (not listed, but skill_list shows them).
     skills_off: int = 0
-    #: Memory: "chat" (the shared files), "agent" (an agent run) or "off".
+    #: Memory: "chat" (the shared files), "agent" (an agent run), "search" (a helper: look up only) or "off".
     memory: str = "off"
     #: Memory is on in Settings and for this chat; an agent run starts from this.
     memory_allowed: bool = False
@@ -116,6 +120,12 @@ class ToolContext:
     #: The tool areas open in this chat (src/toolareas.py). None: every tool is offered (agents, and any
     #: caller that names its tools another way).
     areas: set[str] | None = None
+    #: Work may be handed to a helper (src/helpers.py): a chat or an agent run, never a helper itself.
+    helpers: bool = False
+    #: Helpers this answer has started (at most helpers.MAX_PER_ANSWER).
+    helpers_used: int = 0
+    #: The llama.cpp slot this answer's requests go to, when its server has several (src/helpers.py).
+    slot: int | None = None
 
     @property
     def roots(self) -> list[Path]:
@@ -260,8 +270,8 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
     names = [n for n, t in TOOLS.items()
              if (ctx.web or t["effect"] != "web") and (ctx.mail or not n.startswith("mail_"))
              and (ctx.calendar or not n.startswith("calendar_")) and (ctx.skills or t["effect"] != "skill")
-             and _memory_offered(n, ctx) and (ctx.vision or n != "look_at")
-             and (ctx.allowed is None or n in ctx.allowed or n.startswith("memory_") or n == "result_read")]
+             and _memory_offered(n, ctx) and (ctx.vision or n != "look_at") and (ctx.helpers or n != "helper")
+             and (ctx.allowed is None or n in ctx.allowed or n.startswith("memory_") or n in ("result_read", "helper"))]
     names = [n for n in names if toolareas.offered(n, ctx)]
     out = [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
     out += [{"name": n, "description": t["description"], "parameters": t["parameters"]} for n, t in ctx.extra.items()
@@ -277,6 +287,9 @@ def _memory_offered(name: str, ctx: ToolContext) -> bool:
         return True
     if ctx.memory == "chat":
         return True
+    if ctx.memory == "search":
+        # A helper only looks things up.
+        return name == "memory_search"
     # An agent looks things up, and writes only when it keeps notes of its own.
     return ctx.memory == "agent" and (name == "memory_search" or ctx.memory_learns)
 
@@ -311,6 +324,10 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
         return Decision("deny", detail=f"There is no tool called {name}.")
     if name.startswith("memory_"):
         return Decision("allow") if _memory_offered(name, ctx) else Decision("deny", detail="Memory is off here.")
+    if name == "helper":
+        from src import helpers
+
+        return helpers.decision(args, ctx)
     if ctx.allowed is not None and name not in ctx.allowed:
         return Decision("deny", detail=f"This agent may not use {name}.")
     effect = spec["effect"]
@@ -1723,7 +1740,7 @@ async def memory_search(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     query = str(args.get("query") or "").strip()
     if not query:
         raise ToolError("Say what to look for.")
-    agent = ctx.memory_agent if ctx.memory == "agent" else ""
+    agent = ctx.memory_agent if ctx.memory in ("agent", "search") else ""
     found = await asyncio.to_thread(memory.search, query, agent=agent)
     if not found:
         return Outcome("Nothing in memory matches that.", "Looked in memory")
@@ -1824,5 +1841,5 @@ def summarize_args(args: dict[str, Any]) -> str:
     return text if len(text) < 200 else text[:200] + "..."
 
 
-# The tools that make and change apps, the note tools and open_tools register themselves on import.
-from src import apptools, notetools, toolareas  # noqa: E402,F401
+# The tools that make and change apps, the note tools, open_tools and helper register themselves on import.
+from src import apptools, helpers, notetools, toolareas  # noqa: E402,F401

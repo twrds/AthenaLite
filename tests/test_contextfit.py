@@ -231,7 +231,8 @@ def test_a_small_room_is_asked_once_and_the_message_says_how_much_fits_in_one_st
     assert server.gets == ["/api/v0/models/local-model"] and len(server.chats) == 2
     sent = server.chats[1][-1]["content"]
     assert sent.startswith("Build me a notebook app\n\n(From Athena Lite: one step of your answer holds about ")
-    assert sent.endswith("Write anything longer in parts, a step each, and do work over many rows of data in run_python.)")
+    assert sent.endswith("Write anything longer in parts, a step each, and do work over many rows of data in run_python, "
+                         "and hand work that reads a lot to a helper.)")
     # It goes with the message being answered, not into the instructions or the saved chat.
     assert "one step of your answer" not in server.chats[1][0]["content"]
     assert "one step" not in server.chats[1][1]["content"]
@@ -287,7 +288,7 @@ def test_when_the_summary_cannot_be_written_the_old_turns_are_left_out_this_time
 def test_a_server_that_refuses_the_request_as_too_long_is_asked_again_with_less(db, vault) -> None:
     server = Server(size=None)
     server.chat_answers = [httpx.Response(400, json={"error": {"message": "This model's maximum context length is 20000 tokens."}})]
-    session = long_chat(db, turns=8)
+    session = long_chat(db, turns=6)
     events = run(session.id, "What now?", server)
     assert len(server.chats) == 2 and [e["type"] for e in events if e["type"] == "error"] == []
     assert contextfit.tokens(server.chats[1]) < contextfit.tokens(server.chats[0])

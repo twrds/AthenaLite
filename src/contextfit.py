@@ -188,6 +188,7 @@ def reset() -> None:
     _told.clear()
     _learned.clear()
     _ratios.clear()
+    providers._slots.clear()
 
 
 def budget(size: int, *, tight: bool = False) -> int:

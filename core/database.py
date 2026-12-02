@@ -128,8 +128,9 @@ class ChatSession(Base):
     model_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Folders attached to this chat: a JSON list of absolute paths.
     folders_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    #: None for a chat. "agent" for the chat behind an agent run, which is
-    #: kept out of Recent chats, chat search and @ mentions.
+    #: None for a chat. "agent" for the chat behind an agent run and "helper"
+    #: for a helper's (src/helpers.py), both kept out of Recent chats, chat
+    #: search and @ mentions.
     kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: True when this chat does not use memory ("Don't use memory in this chat").
     memory_off: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
@@ -143,6 +144,9 @@ class ChatSession(Base):
     summary_upto: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #: The tool areas this chat has opened (src/toolareas.py), a JSON list; they stay open.
     open_areas_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: For a helper (kind "helper", src/helpers.py): the chat or agent run's chat that asked for it.
+    #: Deleting that chat deletes its helpers.
+    parent_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
 
 class ChatMessage(Base):

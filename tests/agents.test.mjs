@@ -194,13 +194,16 @@ await test("Run asks what to work on and opens the run, which streams live", asy
     { type: "start", sessionId: "s5", messageId: "u1", userMessage: { id: "u1", role: "user", text: "Sum up this week", at: NOW } },
     { type: "step", id: "a", label: "Reading plan.md", status: "running" },
     { type: "step", id: "a", label: "Read plan.md", status: "done" },
+    { type: "step", id: "h", label: "Helper: Read the week's notes", status: "running", tool: "helper" },
+    { type: "step", id: "h1", label: "Read Monday.md", status: "done", tool: "read_file", parent: "h" },
+    { type: "step", id: "h", label: "Helper: Read the week's notes", status: "done", tool: "helper", count: 1 },
     { type: "text", text: "Working on the **summary**." },
     { type: "confirm", id: "c1", title: "Change files outside your Vault?", detail: "~/Elsewhere/x.md", tool: "write_file" },
     { type: "confirmed", id: "c1", allow: true },
     { type: "text", text: "All done." },
     { type: "done", messageId: "m2" },
     { type: "end", status: "done" },
-  ], 5, held);
+  ], 8, held);
   click(byText(".ag-acts button", "Run"));
   const pop = document.querySelector(".ag-pop");
   assert.equal(text(pop.querySelector(".ag-pop-title")), "What should it work on?");
@@ -218,6 +221,11 @@ await test("Run asks what to work on and opens the run, which streams live", asy
   assert.equal(text(document.querySelector(".msg-user .bubble")), "Sum up this week");
   const answer = document.querySelector(".thread .ai");
   assert.match(text(answer.querySelector(".steps")), /Read plan\.md/);
+  // A helper's steps sit beneath it, folded once it is done.
+  const helper = answer.querySelector(".step-helper");
+  assert.equal(text(helper.querySelector(".helper-head")), "Helper: Read the week's notes · 1 step");
+  assert.equal(helper.dataset.open, "false");
+  assert.equal(text(helper.querySelector(".helper-steps")), "Read Monday.md");
   assert.match(text(answer), /Working on the summary\./);
   const card = answer.querySelector(".guard");
   assert.equal(text(card.querySelector(".guard-title")), "Change files outside your Vault?");

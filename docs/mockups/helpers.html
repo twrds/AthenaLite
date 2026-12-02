@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helpers mockup · Athena Lite</title>
+<!-- Uses the app's own stylesheet and icons. Serve the repo root:
+     python3 -m http.server 8766 --bind 127.0.0.1
+     then open http://127.0.0.1:8766/docs/mockups/helpers.html (add ?theme=dark) -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- New (would go in athena.css) ---------- */
+
+/* A helper is one step row; its own steps sit beneath it, indented on a hairline. */
+.step-helper { display: flex; flex-direction: column; gap: 2px; }
+.step-helper > .helper-head { display: flex; align-items: center; gap: 8px; width: max-content; max-width: 100%; padding: 0; border: 0;
+  background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.step-helper > .helper-head:hover { color: var(--ink-2); }
+.step-helper > .helper-head:focus-visible { outline: 2px solid var(--ink-3); outline-offset: 2px; }
+.step-helper > .helper-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-helper > .helper-head > .count { flex: none; overflow: visible; color: var(--ink-3); }
+.step-helper > .helper-head > svg.i:last-child { flex: none; transition: transform .15s var(--ease); }
+.step-helper[data-open="true"] > .helper-head > svg.i:last-child { transform: rotate(90deg); }
+.helper-steps { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px 6px; padding-left: 14px; border-left: 1px solid var(--line-2); }
+.step-helper[data-open="false"] > .helper-steps { display: none; }
+.helper-steps .step span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Mockup chrome only ---------- */
+body { overflow: auto; }
+.mock { max-width: 1180px; margin: 0 auto; padding: 36px 32px 80px; }
+.mock h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.mock .lede { max-width: 760px; margin: 0; color: var(--ink-2); line-height: 1.6; }
+.mock-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.mock h2 { margin: 36px 0 4px; font-size: 16px; font-weight: 600; }
+.mock h2 + p { margin: 0 0 16px; max-width: 760px; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; }
+.mock-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.mock-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.mock-card header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.mock-card h3 { margin: 0 0 3px; font-size: 14px; font-weight: 600; }
+.mock-card header p { margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; }
+.mock-card .pane { padding: 20px 20px 8px; }
+.mock-card .ai { margin-bottom: 12px; }
+.mock-card .ai p { margin: 0 0 8px; line-height: 1.6; }
+.mock-card .sent { margin: 0 16px 14px; padding-top: 10px; border-top: 1px solid var(--line); font: 11.5px/1.5 var(--mono);
+  color: var(--ink-3); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main class="mock">
+  <div class="mock-top">
+    <div>
+      <h1>Helpers: work handed to a fresh, small context</h1>
+      <p class="lede">The model hands a self-contained piece of work to a helper. The helper reads and works in a context of its
+        own and sends back a short answer, so the chat stays small. In the chat it is one step row with its own steps beneath
+        it. Click a finished helper to open or fold its steps. The grey line under each card shows what the chat's model gets back.</p>
+    </div>
+    <button class="btn" id="theme" type="button">Dark</button>
+  </div>
+
+  <h2>Choice 3A: one row, its steps beneath (recommended)</h2>
+  <p>While it works, its steps show as they happen. When it is done, they fold into one line with a count.</p>
+  <div class="mock-grid" id="option-a"></div>
+
+  <h2>Choice 3B: in the chat's own list</h2>
+  <p>No grouping: each of the helper's steps is a row of its own with "Helper:" in front. Simpler, but a helper of a dozen
+    steps pushes the chat's own steps out of sight.</p>
+  <div class="mock-grid" id="option-b"></div>
+</main>
+<script type="module">
+import { h } from "../../static/js/dom.js";
+import { icon } from "../../static/js/icons.js";
+
+const STEP_ICON = { done: "check", failed: "close", skipped: "dash" };
+const TASK = "Compare five note apps on price, limits and export";
+const INNER = [
+  ["done", "Searched the web for note app pricing 2026"],
+  ["done", "Read Obsidian pricing"],
+  ["done", "Read Notion pricing"],
+  ["done", "Read Bear pricing"],
+  ["done", "Read Logseq: features"],
+  ["done", "Read Joplin: features"],
+  ["done", "Read Notes/Research/note-apps.md"],
+  ["done", "Ran Python: built the comparison table"],
+  ["done", "Saved Research/note-apps-2026.xlsx"],
+];
+
+function stepRow(status, label) {
+  return h("div", { class: `step step-${status}` },
+    status === "running" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(STEP_ICON[status] ?? "check", { size: 14 }),
+    h("span", { text: label }));
+}
+
+function helperRow(status, steps, { open = false, foldable = true } = {}) {
+  const box = h("div", { class: "step-helper", dataset: { open: String(open) } });
+  const lead = status === "running" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(STEP_ICON[status] ?? "check", { size: 14 });
+  const count = status === "running" ? "" : ` · ${steps.length} steps`;
+  const head = h(foldable ? "button" : "div", {
+    class: "helper-head", type: foldable ? "button" : null, "aria-expanded": foldable ? String(open) : null,
+    onclick: foldable ? () => { const now = box.dataset.open !== "true"; box.dataset.open = String(now); head.setAttribute("aria-expanded", String(now)); } : null,
+  }, lead, h("span", { text: `Helper: ${TASK}` }), count ? h("span", { class: "count", text: count }) : null,
+  foldable ? icon("chevron", { size: 12 }) : null);
+  box.append(head, h("div", { class: "helper-steps" }, steps.map(([s, l]) => stepRow(s, l))));
+  return box;
+}
+
+function guard(title, detail) {
+  return h("div", { class: "guard", role: "group", "aria-label": title },
+    h("div", { class: "guard-title" }, icon("shield"), h("span", { text: title })),
+    h("div", { class: "guard-detail", text: detail }),
+    h("div", { class: "acts" },
+      h("button", { class: "btn primary sm", type: "button", text: "Allow" }),
+      h("button", { class: "btn sm", type: "button", text: "Don't allow" })));
+}
+
+function fileCard(name, where) {
+  return h("div", { class: "aicard file-card" },
+    h("span", { class: "fileicon", text: "XLSX" }),
+    h("div", { class: "file-meta" }, h("div", { class: "file-name", text: name }), h("div", { class: "faint small", text: where })),
+    h("button", { class: "btn sm", type: "button", text: "Open" }),
+    h("button", { class: "btn sm ghost", type: "button", text: "Show in folder" }));
+}
+
+function card(title, about, body, sent) {
+  return h("div", { class: "mock-card" },
+    h("header", {}, h("h3", { text: title }), h("p", { text: about })),
+    h("div", { class: "pane" },
+      h("div", { class: "msg-user" }, h("div", { class: "bubble", text: "Which note app should our team use? Look at price, limits and how we'd get our notes out again." })),
+      body),
+    h("p", { class: "sent", text: sent }));
+}
+
+const DONE_ANSWER = "Helper finished (9 steps).\n| App | Price per person | Free tier | Export |\n| ... |\nFiles it made: Research/note-apps-2026.xlsx";
+
+function optionA() {
+  const running = h("div", { class: "ai" }, h("div", { class: "steps" },
+    stepRow("done", "Read Notes/Team/requirements.md"),
+    helperRow("running", [...INNER.slice(0, 4), ["running", "Reading Bear pricing"]], { open: true, foldable: false })));
+
+  const done = h("div", { class: "ai" },
+    h("div", { class: "steps" },
+      stepRow("done", "Read Notes/Team/requirements.md"),
+      helperRow("done", INNER)),
+    h("p", { text: "Obsidian fits best: it is free for the team, has no note limit, and your notes stay plain Markdown files. Notion is the strongest for shared pages but costs $12 a person each month, and its export loses some layout." }),
+    fileCard("note-apps-2026.xlsx", "Vault/Research · Made by the helper"));
+
+  const asking = h("div", { class: "ai" },
+    h("div", { class: "steps" },
+      stepRow("done", "Read Notes/Team/requirements.md"),
+      helperRow("running", [...INNER.slice(0, 2), ["running", "Waiting for your OK"]], { open: true, foldable: false })),
+    guard("Read files outside your Vault?", "~/Documents/Team/notion-export.zip"));
+
+  const failed = h("div", { class: "ai" },
+    h("div", { class: "steps" },
+      stepRow("done", "Read Notes/Team/requirements.md"),
+      helperRow("failed", [...INNER.slice(0, 3), ["failed", "Read Bear pricing failed: the page did not answer"],
+        ["failed", "Read Bear pricing failed: the page did not answer"]]),
+      stepRow("done", "Searched the web for Bear app price per user")),
+    h("p", { text: "The helper got three of the five prices before Bear's page stopped answering, so I looked that one up myself..." }));
+
+  const grid = document.getElementById("option-a");
+  grid.append(
+    card("Working", "The helper's steps appear beneath it as they happen. Its text is not streamed into the chat.", running,
+      "(nothing yet: the chat's model waits for the helper)"),
+    card("Done, folded", "One line with a count. Click it to see the nine steps. The file it made shows as the chat's own.", done, DONE_ANSWER),
+    card("Asking for an OK", "A step inside the helper that needs an OK shows the usual card in the chat. In an agent run, the run goes to Needs you.", asking,
+      "(nothing yet: the helper waits for the answer)"),
+    card("Failed partway", "The chat's model is told why and gets what the helper had found, and goes on.", failed,
+      "Helper stopped: the last steps failed (Bear's page did not answer).\nWhat it had so far:\n| Obsidian | ... |\n| Notion | ... |"));
+}
+
+function optionB() {
+  const done = h("div", { class: "ai" },
+    h("div", { class: "steps" },
+      stepRow("done", "Read Notes/Team/requirements.md"),
+      stepRow("done", `Helper: ${TASK}`),
+      ...INNER.map(([s, l]) => stepRow(s, `Helper: ${l}`))),
+    h("p", { text: "Obsidian fits best: it is free for the team, has no note limit, and your notes stay plain Markdown files..." }));
+  const grid = document.getElementById("option-b");
+  grid.append(card("Done", "Eleven rows before the answer starts.", done, DONE_ANSWER));
+}
+
+optionA();
+optionB();
+
+const theme = document.getElementById("theme");
+const setTheme = (dark) => {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  theme.textContent = dark ? "Light" : "Dark";
+};
+if (new URLSearchParams(location.search).get("theme") === "dark") setTheme(true);
+theme.addEventListener("click", () => setTheme(document.documentElement.dataset.theme !== "dark"));
+</script>
+</body>
+</html>

@@ -207,7 +207,7 @@ export function runThread(runId, { onRun = () => {} } = {}) {
       case "step": {
         turn.afterTools = true;
         const at = turn.steps.findIndex((s) => s.id === event.id);
-        const step = { id: event.id, label: event.label, status: event.status };
+        const step = { id: event.id, label: event.label, status: event.status, tool: event.tool, parent: event.parent, count: event.count };
         if (at >= 0) turn.steps[at] = step;
         else turn.steps.push(step);
         break;
