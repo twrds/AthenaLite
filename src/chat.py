@@ -198,6 +198,8 @@ def transcript(db: Session, session_id: str) -> list[dict[str, Any]]:
         turn["memory"]["saved"] += [{**s, "messageId": row.id} for s in mem.get("saved", [])]
         if meta.get("error"):
             turn["error"] = meta["error"]
+        if meta.get("workflowRun"):
+            turn["workflowRun"] = meta["workflowRun"]
         if meta.get("stopped"):
             turn["stopped"] = True
     return out
@@ -396,6 +398,76 @@ def _last_user(db: Session, session_id: str) -> ChatMessage:
     return row
 
 
+async def _run_workflow(db: Session, session: ChatSession, ref: dict[str, Any], text: str, attachments: list[dict[str, Any]],
+                        resolved: list[dict[str, Any]], *, transport: Any = None) -> AsyncIterator[dict[str, Any]]:
+    """Start the workflow a message names, as the person's own run, linked
+    to the chat. The answer is a card that follows the run (static/js/views/
+    flowrun.js); the turn ends at once and the run goes on by itself."""
+    from src import workflowrun, workflows
+
+    if ref.get("missing"):
+        raise NotFound("That workflow no longer exists.")
+    run = workflowrun.start(db, ref["id"], workflow_request(text, attachments, resolved), transport=transport,
+                            started_by="person", chat_id=session.id)
+    row = _save(db, session.id, "assistant", "", meta={"workflowRun": run.id})
+    session.updated_at = now_ms()
+    db.commit()
+    yield {"type": "workflow", "run": workflows.run_dict(run), "messageId": row.id}
+    yield {"type": "done", "messageId": row.id, "title": session.title}
+
+
+def _names_workflow(db: Session, session_id: str, references: list[dict[str, Any]] | None, retry: bool) -> bool:
+    """Whether this message names a workflow: its references, or on a retry the last message's."""
+    if retry:
+        try:
+            references = _loads(_last_user(db, session_id).meta_json, {}).get("references") or []
+        except BadRequest:
+            return False
+    return any(r.get("kind") == "workflow" for r in references or [])
+
+
+def workflow_request(text: str, attachments: list[dict[str, Any]], resolved: list[dict[str, Any]]) -> str:
+    """The run's request: the message, then what else it carried by name."""
+    named = [str(a.get("display") or a.get("path") or a.get("name") or "") for a in attachments]
+    for ref in resolved:
+        if ref.get("kind") == "file" and not ref.get("missing"):
+            named.append(str(ref.get("detail") or ref.get("id") or ""))
+        elif ref.get("kind") in ("mail", "chat") and not ref.get("missing"):
+            named.append(f"{'The email' if ref['kind'] == 'mail' else 'The chat'} {ref.get('label') or ''}".strip())
+    named = [n for n in named if n]
+    return text + (f"\n\nFiles and items named with it: {'; '.join(named)}" if named else "")
+
+
+#: Characters of a workflow's answer that the chat's model reads back.
+WORKFLOW_ANSWER_LIMIT = 6_000
+
+
+def workflow_history(db: Session, run_id: str) -> str:
+    """What the chat's model reads for an answer that ran a workflow."""
+    from core.database import WorkflowRun
+
+    run = db.get(WorkflowRun, run_id)
+    if run is None:
+        return "(A workflow ran here. Its run was deleted.)"
+    result = _loads(run.result_json, {})
+    words = {"working": "still running", "needs_you": "waiting for the person's OK", "done": "done", "failed": "failed",
+             "stopped": "stopped", "interrupted": "stopped when the app closed"}.get(run.status, run.status)
+    parts = [f"Ran the workflow {run.workflow_name} ({words})."]
+    if run.error:
+        parts.append(f"Why: {run.error}")
+    answer = str(result.get("text") or "").strip()
+    if answer:
+        if len(answer) > WORKFLOW_ANSWER_LIMIT:
+            answer = answer[:WORKFLOW_ANSWER_LIMIT].rstrip() + "\n\n[Cut here: the answer is longer, in its Answer.md.]"
+        parts.append(f"Its answer:\n{answer}")
+    files = [str(f.get("display") or f.get("rel") or "") for f in result.get("files") or [] if isinstance(f, dict)]
+    if result.get("answer", {}).get("display"):
+        files.insert(0, result["answer"]["display"])
+    if files:
+        parts.append(f"Files it made: {', '.join(dict.fromkeys(f for f in files if f))}")
+    return "\n".join(parts)
+
+
 def _history(db: Session, session_id: str, *, before_seq: int | None = None, after_seq: int | None = None) -> list[dict[str, Any]]:
     """The chat's recent messages for the model, each with its `_seq`
     (src/contextfit.py uses it and leaves it out of what is sent). Messages up
@@ -422,6 +494,9 @@ def _history(db: Session, session_id: str, *, before_seq: int | None = None, aft
         elif row.role == "assistant":
             calls = _loads(row.tool_calls_json, [])
             message: dict[str, Any] = {"role": "assistant", "content": row.content, "_seq": row.seq}
+            flow_run = _loads(row.meta_json, {}).get("workflowRun")
+            if flow_run:
+                message["content"] = workflow_history(db, str(flow_run))
             if calls:
                 message["tool_calls"] = calls
             out.append(message)
@@ -552,6 +627,8 @@ async def run_turn(
     text = (text or "").strip()
     if not retry and not text and not attachments and not references:
         raise BadRequest("Write a message first.")
+    if sum(1 for r in references or [] if r.get("kind") == "workflow") > 1:
+        raise BadRequest("One workflow per message.")
     dbm.engine()
     db = dbm.SessionLocal()
     _RUNNING.add(session_id)
@@ -559,13 +636,17 @@ async def run_turn(
     try:
         session = get_session(db, session_id)
         chosen = _loads(session.model_json, None) or default_model(db)
-        target = target_for(db, chosen)
+        try:
+            target: providers.Target | None = target_for(db, chosen)
+        except BadRequest:
+            # A message that names a workflow runs it without the chat's model, so it needs none.
+            if not _names_workflow(db, session_id, references, retry):
+                raise
+            target = None
         # How much the model thinks, as the person set it for this model (src/reasoning.py).
         think = reasoning_choice(db, chosen)
         ctx = tool_context(db, session, web=web, mode=mode)
         helper = session.kind == "helper"
-        # A model that once refused a picture is not offered look_at again.
-        ctx.vision = _vision_key(target) not in (get_pref(db, "noVision", []) or [])
         if shape is not None:
             shape(ctx)
         ctx.app_id = session.app_id or ""
@@ -591,6 +672,17 @@ async def run_turn(
         yield {"type": "start", "sessionId": session_id, "messageId": user.id, "title": session.title, "retry": retry,
                "userMessage": {"id": user.id, "role": "user", "text": text, "attachments": attachments or [],
                                "references": chatrefs.shown(resolved), "at": user.created_at}}
+
+        # A message that names a workflow runs it, with the message as its request. The model is not asked.
+        flow_ref = next((r for r in resolved if r.get("kind") == "workflow"), None)
+        if flow_ref is not None and session.kind in (None, "chat"):
+            async for event in _run_workflow(db, session, flow_ref, text, attachments or [], resolved, transport=transport):
+                yield event
+            return
+        if target is None:
+            target = target_for(db, chosen)
+        # A model that once refused a picture is not offered look_at again.
+        ctx.vision = _vision_key(target) not in (get_pref(db, "noVision", []) or [])
 
         # Which tool areas this turn carries (src/toolareas.py): what the chat opened, and what this message asks for.
         toolareas.start(db, session, text, ctx)

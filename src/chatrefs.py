@@ -1,4 +1,4 @@
-"""@ mentions: a Vault file, an email or another chat, named in a message.
+"""@ mentions: a Vault file, an email, another chat or a workflow, named in a message.
 
 The composer's palette asks `suggest()` for matches. A message sends its
 picks as `references: [{kind, id}]`; `resolve()` turns each into what the
@@ -9,6 +9,9 @@ nothing is copied. `context()` writes the block the model sees.
 
 Everything is read on this computer and goes only to the chat's own model,
 as the tools' results do. Mail is marked as written by others.
+
+A workflow is not read into the message: a message that names one runs it,
+with the message as its request (`chat.run_turn`). One per message.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from sqlalchemy.orm import Session
 from core.database import ChatMessage, ChatSession, get_pref
 from core.exceptions import AthenaError
 
-KINDS = ("file", "mail", "chat")
+KINDS = ("file", "mail", "chat", "workflow")
 MAX_REFERENCES = 10
 #: Characters of one reference the model gets, at most.
 REFERENCE_LIMIT = 20_000
@@ -126,7 +129,33 @@ def resolve(db: Session, references: list[dict[str, str]], *, session_id: str | 
                               .order_by(ChatMessage.seq))
             lines = [f"{'Person' if r.role == 'user' else 'Assistant'}: {r.content.strip()}" for r in rows if (r.content or "").strip()]
             out.append({**entry, "label": other.title, "text": _cut("\n\n".join(lines) or "(This chat is empty.)", "the chat is longer.")})
+        elif kind == "workflow":
+            from core.database import Workflow
+
+            flow = db.get(Workflow, ref_id)
+            if flow is None:
+                out.append({"kind": kind, "id": ref_id, "label": "A workflow", "missing": True})
+                continue
+            out.append({"kind": kind, "id": ref_id, "label": flow.name, "detail": _steps_words(flow)})
     return out
+
+
+def _steps_words(flow: Any) -> str:
+    from src import workflows
+
+    count = len(workflows.graph_of(flow).get("nodes") or [])
+    return f"{count} {'step' if count == 1 else 'steps'}"
+
+
+def workflow_blocked(db: Session, flow: Any, known: dict[str, Any] | None = None) -> str:
+    """Why a workflow cannot run from a chat now, in a few words, or ""."""
+    from src import workflows
+
+    if flow.enabled is False:
+        return "Off"
+    if workflows.problems(workflows.graph_of(flow), known if known is not None else workflows.agents_by_id(db)):
+        return "A step needs a fix"
+    return ""
 
 
 def context(references: list[dict[str, Any]] | None, vault: Path | None) -> str:
@@ -137,7 +166,8 @@ def context(references: list[dict[str, Any]] | None, vault: Path | None) -> str:
     parts: list[str] = []
     budget = REFERENCES_TOTAL
     for ref in references or []:
-        if not isinstance(ref, dict) or ref.get("kind") not in KINDS:
+        # A workflow is run, not read: its request is the message itself.
+        if not isinstance(ref, dict) or ref.get("kind") not in KINDS or ref.get("kind") == "workflow":
             continue
         kind, label = ref["kind"], str(ref.get("label") or "")
         if kind == "file":
@@ -176,13 +206,17 @@ def context(references: list[dict[str, Any]] | None, vault: Path | None) -> str:
 
 
 def suggest(db: Session, q: str, *, session_id: str | None = None) -> dict[str, Any]:
-    """Matches for the @ palette, by kind: Vault files (names first), mail
-    when an account exists, and other chats (titles, then what was said)."""
+    """Matches for the @ palette, by kind: workflows, Vault files (names
+    first), mail when an account exists, and other chats (titles, then what
+    was said). A workflow that cannot run now comes with `off`, its reason."""
     from src import chatindex
 
     q = (q or "").strip()
     groups: list[dict[str, Any]] = []
     reading = False
+    flows = _suggest_workflows(db, q)
+    if flows:
+        groups.append({"kind": "workflow", "label": "Workflows", "items": flows})
     if q:
         files = _suggest_files(db, q)
         if files:
@@ -225,6 +259,21 @@ def _vault_reading(db: Session) -> bool:
         return False
     idx = vaultservice.index()
     return idx is not None and idx.stats().get("lastScan") is None
+
+
+def _suggest_workflows(db: Session, q: str) -> list[dict[str, Any]]:
+    """Workflows whose name has every word typed; with nothing typed, the
+    ones run most recently. The workflows' own order otherwise."""
+    from core.database import Workflow
+    from src import chatindex, workflows
+
+    rows = list(db.scalars(select(Workflow)))
+    words = chatindex.words(q) if q else []
+    rows = [f for f in rows if all(w in f.name.lower() for w in words)]
+    rows.sort(key=lambda f: (not f.starred, -(f.last_run_at or 0), -(f.created_at or 0), f.name.lower()))
+    known = workflows.agents_by_id(db)
+    return [{"kind": "workflow", "id": f.id, "label": f.name, "detail": _steps_words(f), "at": f.last_run_at,
+             "off": workflow_blocked(db, f, known)} for f in rows[:SUGGEST_EACH]]
 
 
 def _suggest_files(db: Session, q: str) -> list[dict[str, Any]]:

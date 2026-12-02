@@ -48,6 +48,8 @@ function svg(tag, attrs) {
  *   onLink(kind, from, to), onMoved(before), onBox(ids), onToolUsed()
  *   snapshot()              the model before a move, for undo
  *   inset()                 how much of the right edge a card covers, for Fit
+ *   painted(layer)          after each paint, with the steps drawn (a chat card marks them for its animations)
+ *   pageWheel               a plain wheel scrolls the page, not the canvas; ctrl or pinch still zooms (a chat card)
  */
 export function createCanvas(o) {
   const view = { pan: { x: 40, y: 20 }, zoom: 1, linkFrom: "", picked: new Set() };
@@ -183,6 +185,7 @@ export function createCanvas(o) {
     layer.replaceChildren(...items);
     el.dataset.tool = tool;
     paintZoom();
+    o.painted?.(layer);
   }
 
   function paintZoom() {
@@ -332,6 +335,7 @@ export function createCanvas(o) {
   el.addEventListener("pointercancel", finish);
   el.addEventListener("wheel", (event) => {
     if (event.target.closest?.(".wf-pop")) return;
+    if (o.pageWheel && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     if (event.ctrlKey || event.metaKey) {
       const r = el.getBoundingClientRect();

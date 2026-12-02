@@ -25,7 +25,8 @@ is listed in Settings, Privacy.
   an email or another chat, and search every chat from the sidebar. Answers come with tables,
   charts and files you can open. Reads and writes Word, Excel, PowerPoint, PDF, CSV, markdown and
   code. Big pieces of work go to a helper with a fresh context, so a local model's chat stays small.
-  With the web on, chat saves files from download links into the Vault.
+  With the web on, chat saves files from download links into the Vault. Type @ and pick a workflow
+  to run it with your message as its request, and watch its steps in the chat.
 - **Mail.** A normal inbox for any IMAP account. Attachments of new mail can be saved to a Vault folder
   automatically, from everyone or only the senders you list.
 - **Calendar.** Your CalDAV calendars, calendar links, a local calendar, or your Outlook calendar on

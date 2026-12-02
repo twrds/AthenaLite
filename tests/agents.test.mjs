@@ -444,4 +444,35 @@ await test("New, From a skill makes an agent that follows the skill", async () =
   assert.equal(window.location.hash, "#/agents/a5/edit");
 });
 
+await test("a refresh while a run card is still loading opens one stream, and its words show once", async () => {
+  const { runThread } = await import(new URL("../static/js/views/agents.js", import.meta.url).href);
+  const loadGate = gate();
+  routes["GET /api/agents/runs/r7"] = async () => {
+    await loadGate.promise;
+    return { run: { ...runs.a1[0], id: "r7", task: "Find the sheet", status: "working", endedAt: null, result: {} }, messages: [], live: true };
+  };
+  const streamGate = gate();
+  routes["GET /api/agents/runs/r7/events"] = () => ({ sse: scripted([
+    { type: "start", userMessage: { text: "Find the sheet" } },
+    { type: "text", text: "I'll start by" },
+    { type: "text", text: " locating the G" },
+    { type: "text", text: "rist document." },
+    { type: "end", status: "working" },
+  ], 4, streamGate) });
+  const view = runThread("r7");
+  document.body.append(view.el);
+  // The run page refreshes the card on every live update, while it still loads.
+  view.refresh();
+  view.refresh();
+  loadGate.open();
+  await settle(80);
+  assert.equal(calls.filter((c) => c.path === "/api/agents/runs/r7").length, 1);
+  assert.equal(calls.filter((c) => c.path === "/api/agents/runs/r7/events").length, 1);
+  assert.match(text(view.el.querySelector(".ai")), /I'll start by locating the Grist document\./);
+  assert.doesNotMatch(text(view.el), /start start|GG|G Grist/);
+  view.dispose();
+  streamGate.open();
+  view.el.remove();
+});
+
 done();

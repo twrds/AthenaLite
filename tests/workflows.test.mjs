@@ -283,6 +283,7 @@ await test("the run view shows each step's state and the working step's agent ru
   assert.equal(byText("a", "Open the agent run", card).getAttribute("href"), "#/agents/a2/run/r1");
   assert.equal(document.querySelector(".wf-canvas").classList.contains("read"), true);
   assert.equal(document.querySelector(".wf-tools"), null);
+  assert.equal(byText(".wf-run-head p", "Started from a chat"), null, "a run started here has no chat to go back to");
 });
 
 await test("picking another step shows what it answered; Stop asks the server", async () => {
@@ -309,6 +310,15 @@ await test("a live update repaints the states and the run's answer", async () =>
   click(document.querySelector(".wf-card [aria-label='Close the card']"));
   assert.equal(text(document.querySelector(".wf-card-title")), "This run");
   assert.match(text(document.querySelector(".wf-answer")), /All fine\./);
+});
+
+await test("a run started from a chat links back to it", async () => {
+  runDetail = { ...runDetail, run: { ...runDetail.run, chatId: "s-chat" } };
+  sources[0].emit("agents", { count: 1 });
+  await settle(320);
+  const line = byText(".wf-run-head p", "Started from a chat");
+  assert.equal(text(line), "Started from a chat. Open the chat");
+  assert.equal(line.querySelector("a").getAttribute("href"), "#/chat/s-chat");
 });
 
 /* ---------- The editor ---------- */

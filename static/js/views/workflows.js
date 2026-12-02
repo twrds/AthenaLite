@@ -9,21 +9,21 @@
  * A run is drawn on the canvas, read-only, with each step's state; the card
  * on the right is the selected step: what it answered, its Python output, or
  * its agent run, live, with the agents' own run view (agents.js runThread).
+ * The canvas and that card are flowrun.js, shared with a chat that ran the
+ * workflow with an @ mention.
  * The `agents` live topic tells the page when to look again.
  */
 
 import { api } from "../api.js";
 import { fullDateTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
-import { renderMarkdown } from "../markdown.js";
 import { errorLine, toast } from "../ui.js";
-import { kindSwitch, runThread, statusChip, took, whenShort } from "./agents.js";
-import { STEP_WORDS, createCanvas } from "./flowcanvas.js";
+import { kindSwitch, statusChip, took, whenShort } from "./agents.js";
+import { LIVE, loadAgents, runView } from "./flowrun.js";
 import { editorScreen, workflowHash } from "./flowedit.js";
 import { fromWorkflow, labelOf, layers, whenWords } from "./flowmodel.js";
 import { vaultHash } from "./vault.js";
 
-const LIVE = new Set(["working", "needs_you"]);
 
 /** "1 working now. 1 needs you." */
 export function workflowLine(flows, needs) {
@@ -117,13 +117,6 @@ export function workflowScreen(parts, shared) {
   return libraryScreen(id, shared);
 }
 
-async function loadAgents(shared) {
-  try {
-    shared.agents = (await api.get("/api/agents")).agents ?? [];
-  } catch {
-    shared.agents = shared.agents ?? [];
-  }
-}
 
 /* ---------- Library ---------- */
 
@@ -443,43 +436,30 @@ function libraryScreen(selectedId, shared) {
 /* ---------- A run ---------- */
 
 function runScreen(flowId, runId, shared) {
-  const st = { run: null, stepRuns: [], live: false, sel: null, error: "", picked: false };
   const title = h("h1", { id: "view-title", text: "Run" });
   const chipHolder = h("span");
   const actions = h("span", { class: "ag-acts" });
   const head = h("div", { class: "wf-run-head" });
-  const cardSlot = h("div", { class: "wf-card-slot" });
-  let model = null;
-  let thread = null;
-  let threadFor = "";
-  const canvas = createCanvas({
-    model: () => model,
-    agents: () => shared.agents ?? [],
-    readOnly: true,
-    sel: () => st.sel,
-    select: (sel) => { st.sel = sel?.type === "node" ? sel : null; st.picked = true; paint(); },
-    status: (id) => st.run?.steps?.[id] ?? null,
-    inset: () => 456,
-  });
-  const stage = h("div", { class: "wf-stage has-card" }, canvas.el, cardSlot);
+  // The canvas and the step's card are shared with a chat that ran the workflow (flowrun.js).
+  let view = null;
+  view = runView(runId, { shared, onRun: (run) => paintHead(run) });
   const node = h("div", { class: "ag-screen wf-runview" },
     h("header", { class: "bar" },
       h("a", { class: "icon-btn", href: workflowHash(flowId), title: "Back to the workflow", "aria-label": "Back to the workflow" }, icon("back")),
       title, chipHolder, h("span", { class: "sp" }), actions),
-    head, stage);
+    head, view.el);
 
-  function paint() {
-    const run = st.run;
+  function paintHead(run) {
     if (!run) {
-      mount(head, st.error ? errorLine(st.error) : h("p", { class: "faint small", text: "Loading..." }));
+      mount(head, view?.st.error ? errorLine(view.st.error) : h("p", { class: "faint small", text: "Loading..." }));
       return;
     }
     title.textContent = run.workflowName;
     mount(chipHolder, statusChip(run.status));
     mount(actions, LIVE.has(run.status)
-      ? h("button", { class: "btn sm", type: "button", onclick: stop }, icon("stop", { size: 14 }), "Stop")
-      : h("button", { class: "btn sm", type: "button", onclick: again }, icon("refresh", { size: 14 }), "Run again"));
-    const ids = model.nodes.map((n) => n.id);
+      ? h("button", { class: "btn sm", type: "button", onclick: () => view.stop() }, icon("stop", { size: 14 }), "Stop")
+      : h("button", { class: "btn sm", type: "button", onclick: () => view.again() }, icon("refresh", { size: 14 }), "Run again"));
+    const ids = Object.keys(run.steps ?? {});
     const done = ids.filter((id) => run.steps[id]?.status === "done").length;
     const result = run.result ?? {};
     mount(head,
@@ -489,132 +469,11 @@ function runScreen(flowId, runId, shared) {
         run.endedAt ? `took ${took(run.endedAt - run.createdAt)}` : `started ${whenShort(run.createdAt)}`,
         run.folder ? run.folder.display : "",
       ].filter(Boolean).join(" · ") }),
+      run.chatId ? h("p", { class: "faint small" }, "Started from a chat. ", h("a", { href: `#/chat/${encodeURIComponent(run.chatId)}`, text: "Open the chat" })) : null,
       run.error ? errorLine(run.error) : null,
       (result.notes ?? []).map((text) => h("p", { class: "notice", text })),
       result.answer ? h("div", { class: "wf-run-acts" }, h("a", { class: "btn sm", href: vaultHash(result.answer.rel) }, icon("file", { size: 14 }), "Open the answer")) : null);
-    canvas.paint();
-    paintCard();
   }
 
-  function paintCard() {
-    const run = st.run;
-    const id = st.sel?.id;
-    const state = id ? run.steps[id] : null;
-    if (!state) {
-      thread?.dispose();
-      thread = null;
-      threadFor = "";
-      mount(cardSlot, summaryCard(run));
-      return;
-    }
-    const python = state.kind === "python";
-    const parts = [];
-    if (state.task) parts.push(h("p", { class: "wf-note", text: `Task ${state.task.index} of ${state.task.total}: ${state.task.title}` }));
-    if (state.note) parts.push(h("p", { class: "wf-note", text: state.note }));
-    if (state.error) parts.push(errorLine(state.error));
-    if (state.tries > 1) parts.push(h("p", { class: "faint small", text: `Ran ${state.tries} times. This shows the last.` }));
-    if (python) {
-      if (state.answer) parts.push(h("div", { class: "field wf-field" }, h("span", { text: "Output" }), h("pre", { class: "wf-out", text: state.answer })));
-      if (state.python?.stderr) parts.push(h("div", { class: "field wf-field" }, h("span", { text: "Errors" }), h("pre", { class: "wf-out", text: state.python.stderr })));
-      if (Object.keys(state.fields ?? {}).length) parts.push(fieldsList(state.fields));
-      if (state.files?.length) parts.push(filesList(state.files));
-      if (!state.answer && !state.error && !state.files?.length) parts.push(h("p", { class: "faint small", text: STEP_WORDS[state.status] === "Not started" ? "It has not run yet." : "Nothing yet." }));
-    } else if (state.runId) {
-      if (threadFor !== state.runId) {
-        thread?.dispose();
-        thread = runThread(state.runId);
-        threadFor = state.runId;
-      }
-      parts.push(h("div", { class: "wf-step-thread" }, thread.el));
-      if (Object.keys(state.fields ?? {}).length) parts.push(fieldsList(state.fields));
-      const stepRun = st.stepRuns.find((r) => r.id === state.runId);
-      if (stepRun) parts.push(h("a", { class: "btn sm ghost", href: `#/agents/${encodeURIComponent(stepRun.agentId)}/run/${encodeURIComponent(stepRun.id)}`, text: "Open the agent run" }));
-    } else {
-      thread?.dispose();
-      thread = null;
-      threadFor = "";
-      parts.push(h("p", { class: "faint small", text: state.status === "skipped" ? "It did not run in this run." : "It has not run yet." }));
-    }
-    const wordsOf = state.status === "skipped" && state.note ? state.note : STEP_WORDS[state.status] ?? state.status;
-    mount(cardSlot, h("aside", { class: "wf-card", "aria-label": state.label },
-      h("div", { class: "wf-card-head" },
-        h("div", { class: "wf-card-titles" }, h("h3", { class: "wf-card-title", text: state.label }),
-          h("span", { class: "wf-card-state" }, h("span", { class: `wf-dot d-${state.status}`, "aria-hidden": "true" }), h("span", { class: "faint small", text: `${python ? "Python step" : "Agent step"} · ${wordsOf}` }))),
-        h("button", { class: "icon-btn", type: "button", "aria-label": "Close the card", title: "Close", onclick: () => { st.sel = null; st.picked = true; paint(); } }, icon("close", { size: 14 }))),
-      h("div", { class: "wf-card-body" }, parts)));
-  }
-
-  function fieldsList(fields) {
-    return h("div", { class: "field wf-field" }, h("span", { text: "Answer fields" }),
-      h("dl", { class: "wf-fields" }, Object.entries(fields).map(([k, v]) => h("div", null, h("dt", { text: k.replace(/_/g, " ") }),
-        h("dd", { text: typeof v === "string" ? v : JSON.stringify(v) })))));
-  }
-
-  function filesList(files) {
-    return h("div", { class: "field wf-field" }, h("span", { text: "Files it made" }),
-      h("ul", { class: "wf-links" }, files.map((f) => h("li", null, f.rel ? h("a", { href: vaultHash(f.rel), text: f.name }) : h("span", { text: f.name })))));
-  }
-
-  function summaryCard(run) {
-    const result = run.result ?? {};
-    const parts = [];
-    if (run.tasks?.length) {
-      parts.push(h("div", { class: "field wf-field" }, h("span", { text: "Tasks" }),
-        h("ol", { class: "wf-tasks" }, run.tasks.map((t) => h("li", { class: `t-${t.status}` }, h("span", { text: t.title }), h("span", { class: "faint small", text: STEP_WORDS[t.status] ?? t.status }))))));
-    }
-    if (result.text) parts.push(h("div", { class: "field wf-field" }, h("span", { text: "The answer" }), h("div", { class: "ai wf-answer" }, renderMarkdown(result.text))));
-    if (result.files?.length) parts.push(filesList(result.files));
-    if (!parts.length) parts.push(h("p", { class: "faint small", text: LIVE.has(run.status) ? "Pick a step to see what it is doing." : "Pick a step to see what it did." }));
-    return h("aside", { class: "wf-card", "aria-label": "This run" },
-      h("div", { class: "wf-card-head" }, h("div", { class: "wf-card-titles" }, h("h3", { class: "wf-card-title", text: "This run" }),
-        h("span", { class: "faint small", text: run.createdAt ? fullDateTime(run.createdAt) : "" }))),
-      h("div", { class: "wf-card-body" }, parts));
-  }
-
-  async function load() {
-    try {
-      if (!shared.agents) await loadAgents(shared);
-      const payload = await api.get(`/api/workflows/runs/${encodeURIComponent(runId)}`);
-      st.run = payload.run;
-      st.stepRuns = payload.stepRuns ?? [];
-      st.live = payload.live;
-      st.error = "";
-      model = fromWorkflow({ id: flowId, name: payload.run.workflowName, graph: payload.run.graph });
-      if (!st.picked) {
-        const steps = payload.run.steps ?? {};
-        const busy = Object.keys(steps).find((k) => steps[k].status === "needs_you") ?? Object.keys(steps).find((k) => steps[k].status === "working");
-        st.sel = busy ? { type: "node", id: busy } : st.sel;
-      }
-    } catch (error) {
-      st.error = error.message;
-    }
-    if (!disposed) paint();
-  }
-
-  async function stop() {
-    try {
-      await api.post(`/api/workflows/runs/${encodeURIComponent(runId)}/stop`, {});
-      toast("Stopping...");
-    } catch (error) {
-      toast(error.message);
-    }
-  }
-
-  async function again() {
-    try {
-      const { run } = await api.post(`/api/workflows/runs/${encodeURIComponent(runId)}/again`, {});
-      location.hash = workflowHash(run.workflowId, "run", run.id);
-    } catch (error) {
-      toast(error.message);
-    }
-  }
-
-  let disposed = false;
-  paint();
-  load().then(() => { if (canvas.el.clientWidth) canvas.fit(); });
-  return {
-    el: node,
-    refresh: async () => { if (!disposed) await load(); thread?.refresh(); },
-    dispose: () => { disposed = true; thread?.dispose(); },
-  };
+  return { el: node, refresh: () => view.refresh(), dispose: () => view.dispose() };
 }

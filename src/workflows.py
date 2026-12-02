@@ -911,6 +911,7 @@ def run_dict(run: WorkflowRun) -> dict[str, Any]:
         "tasks": _loads(run.tasks_json, []),
         "result": _loads(run.result_json, {}),
         "startedBy": run.started_by or "person",
+        "chatId": run.chat_id or "",
     }
 
 

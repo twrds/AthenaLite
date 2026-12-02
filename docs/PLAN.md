@@ -543,6 +543,20 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.4.2**: workflows in chat (plan `docs/PLAN-workflow-chat.md`, mockup `docs/mockups/workflow-chat.html`,
+   choices 1A to 4A).
+   - Fix: a step's agent text showed twice ("start start by by") when the run page refreshed while the step's card was
+     still loading. `runThread` reuses a load under way and closes its old stream before it opens one.
+   - @ lists workflows (`chatrefs` kind "workflow"). One that is off or has a step to fix is greyed with the reason;
+     one workflow per message. A message that names one runs it at once with the message as its request, started by
+     the person, without the chat's model (none needs to be chosen). `WorkflowRun.chat_id` links the run to the chat,
+     and the run page links back.
+   - The answer is the run as a card: the run page's canvas and step card (`static/js/views/flowrun.js`, shared with
+     the run page), live, with Stop, Run again and Open. The start and finish animate only when seen live; reduced
+     motion fades.
+   - The next message's model reads the run as text: its status, its answer (cut at 6,000 characters) and its files.
+     Deleting the chat keeps the run and its folder.
+
    **0.4.1**: `web_download`, a file from a link saved in the Vault (`chattools.web_download`, `reader.fetch_file`).
    - Fetched through the network guard like `web_fetch`, any type, up to 100 MB. A path is the file; a folder (ending
      in /) keeps the server's name (Content-Disposition, else the address) with " 2" when taken. It follows the write

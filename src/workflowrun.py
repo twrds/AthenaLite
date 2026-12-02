@@ -275,9 +275,11 @@ def run_folder(vault: Path, name: str, when: dt.datetime) -> Path:
     return target
 
 
-def start(db: Session, flow_id: str, request: str, *, transport: Any = None, started_by: str = "person") -> WorkflowRun:
+def start(db: Session, flow_id: str, request: str, *, transport: Any = None, started_by: str = "person",
+          chat_id: str | None = None) -> WorkflowRun:
     """Start a run. `started_by` is "person" for Run; stage 5c passes its own
-    word for schedules and event triggers."""
+    word for schedules and event triggers. `chat_id` is the chat whose
+    message named the workflow (src/chat.py)."""
     flow = workflows.get(db, flow_id)
     if flow.enabled is False:
         raise BadRequest("Turn this workflow on to run it.")
@@ -298,7 +300,8 @@ def start(db: Session, flow_id: str, request: str, *, transport: Any = None, sta
              for n in graph["nodes"]}
     run = WorkflowRun(id=new_id(), workflow_id=flow.id, workflow_name=flow.name, request=request, status="working", created_at=now_ms(),
                       folder=folder.relative_to(vault).as_posix(), graph_json=json.dumps(graph, ensure_ascii=False),
-                      steps_json=json.dumps(steps, ensure_ascii=False), tasks_json="[]", result_json="{}", started_by=started_by)
+                      steps_json=json.dumps(steps, ensure_ascii=False), tasks_json="[]", result_json="{}", started_by=started_by,
+                      chat_id=chat_id)
     flow.last_run_at = run.created_at
     db.add(run)
     db.commit()

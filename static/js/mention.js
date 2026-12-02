@@ -1,6 +1,8 @@
 /**
- * The @ palette in the chat composer: one search over Vault files, mail and
- * other chats, grouped by kind. The search field is a combobox and the list
+ * The @ palette in the chat composer: one search over workflows, Vault files,
+ * mail and other chats, grouped by kind. A workflow that cannot run now (off,
+ * a step to fix, or one already named in this message) is shown greyed with
+ * its reason and cannot be picked. The search field is a combobox and the list
  * a listbox; arrow keys move, Enter picks, Escape closes, and the caret goes
  * back where it was in the message.
  */
@@ -9,16 +11,17 @@ import { api } from "./api.js";
 import { dayLabel, h, mount } from "./dom.js";
 import { icon } from "./icons.js";
 
-const KIND_ICON = { file: "file", mail: "mail", chat: "chat" };
+const KIND_ICON = { file: "file", mail: "mail", chat: "chat", workflow: "branch" };
+const SEARCH_WORDS = "Search files, mail, chats and workflows";
 const DEBOUNCE_MS = 150;
 const READ_AGAIN_MS = 1500;
 let uid = 0;
 
-export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
+export function mentionPalette({ sessionId, onPick, onClose, textarea, hasWorkflow = () => false }) {
   const listId = `mention-list-${++uid}`;
   const input = h("input", {
     class: "input mention-input", type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": listId,
-    "aria-autocomplete": "list", "aria-label": "Search files, mail and chats", placeholder: "Search files, mail and chats",
+    "aria-autocomplete": "list", "aria-label": SEARCH_WORDS, placeholder: SEARCH_WORDS,
     autocomplete: "off", spellcheck: "false",
   });
   const list = h("div", { class: "mention-list", id: listId, role: "listbox", "aria-label": "Matches" });
@@ -31,7 +34,14 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
   let asked = 0;
   let open = false;
 
+  /** Why a workflow cannot be picked now, or "". */
+  function blocked(item) {
+    if (item.kind !== "workflow") return "";
+    return item.off || (hasWorkflow() ? "One workflow per message" : "");
+  }
+
   function detail(item) {
+    if (item.kind === "workflow") return blocked(item) || [item.detail, item.at ? `last run ${dayLabel(item.at)}` : ""].filter(Boolean).join(" · ");
     if (item.kind === "chat") return item.detail ? item.detail : item.at ? dayLabel(item.at) : "";
     if (item.kind === "mail") return [item.detail, item.date ? dayLabel(Date.parse(item.date)) : ""].filter(Boolean).join(" · ");
     return item.detail ?? "";
@@ -47,6 +57,7 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
           const index = items.push(item) - 1;
           return h("div", {
             class: "mention-item", id: `${listId}-o${index}`, role: "option", "aria-selected": "false",
+            "aria-disabled": blocked(item) ? "true" : null,
             dataset: { kind: item.kind },
             // Keep the focus in the search field while the mouse picks.
             onmousedown: (event) => event.preventDefault(),
@@ -57,7 +68,7 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
         }));
     });
     mount(list, nodes.length ? nodes : h("div", { class: "menu-note", text: note || "Nothing found." }));
-    setActive(items.length ? 0 : -1);
+    setActive(items.findIndex((item) => !blocked(item)));
   }
 
   function setActive(index) {
@@ -86,7 +97,7 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
         timer = setTimeout(search, READ_AGAIN_MS);
         return;
       }
-      render(groups, q ? "Nothing found." : "Type to search files, mail and chats.");
+      render(groups, q ? "Nothing found." : "Type to search files, mail, chats and workflows.");
     } catch (error) {
       if (mine !== asked || !open) return;
       render([], error.message);
@@ -95,7 +106,7 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
 
   function pick(index) {
     const item = items[index];
-    if (!item) return;
+    if (!item || blocked(item)) return;
     onPick(item);
     close();
   }
@@ -133,7 +144,13 @@ export function mentionPalette({ sessionId, onPick, onClose, textarea }) {
       event.preventDefault();
       if (!items.length) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((active + step + items.length) % items.length);
+      // Greyed workflows are passed over.
+      let next = active;
+      for (let i = 0; i < items.length; i++) {
+        next = (next + step + items.length) % items.length;
+        if (!blocked(items[next])) break;
+      }
+      setActive(next);
     } else if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
       if (active >= 0) pick(active);

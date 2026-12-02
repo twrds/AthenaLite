@@ -293,7 +293,15 @@ export function runThread(runId, { onRun = () => {} } = {}) {
     }
   }
 
-  async function load() {
+  // One load at a time: a refresh while the first load is under way reuses
+  // it, so the card never opens a second stream to the same run.
+  let loading = null;
+  function load() {
+    loading ??= loadNow().finally(() => { loading = null; });
+    return loading;
+  }
+
+  async function loadNow() {
     let payload;
     try {
       payload = await api.get(`/api/agents/runs/${encodeURIComponent(runId)}`);
@@ -331,20 +339,25 @@ export function runThread(runId, { onRun = () => {} } = {}) {
     st.user = { text: st.run.task, at: st.run.createdAt };
     st.turn = blankTurn();
     paint();
-    st.stream = streamSSE(`/api/agents/runs/${encodeURIComponent(runId)}/events`, null, {
+    // The server sends a new stream the whole run so far: an older stream
+    // left open would add every word a second time.
+    st.stream?.abort();
+    const stream = streamSSE(`/api/agents/runs/${encodeURIComponent(runId)}/events`, null, {
       method: "GET",
       onEvent: (event) => {
-        if (event.type === "end") return;
+        if (event.type === "end" || st.stream !== stream) return;
         apply(event);
         schedule();
       },
       onClose: () => {
+        if (st.stream !== stream) return;
         st.stream = null;
         if (disposed) return;
         st.live = false;
         load();
       },
     });
+    st.stream = stream;
   }
 
   paint();

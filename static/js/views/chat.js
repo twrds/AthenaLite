@@ -17,6 +17,7 @@ import { icon } from "../icons.js";
 import { composerBox } from "../composerbox.js";
 import { renderMarkdown } from "../markdown.js";
 import { mentionPalette } from "../mention.js";
+import { workflowCard } from "./flowrun.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
 import { modelMenu, modelName, recentModels, rememberModel } from "../modelmenu.js";
@@ -151,10 +152,10 @@ function dayDivider(ms) {
 }
 
 /** The icon for what an @ mention names. */
-const REF_ICON = { file: "file", mail: "mail", chat: "chat" };
+const REF_ICON = { file: "file", mail: "mail", chat: "chat", workflow: "branch" };
 
 function refChip(ref, onRemove = null) {
-  return h("span", { class: `chip ref-chip${ref.missing ? " gone" : ""}`, title: ref.missing ? `${ref.label}, no longer there` : (ref.detail || ref.label) },
+  return h("span", { class: `chip ref-chip${ref.kind === "workflow" ? " ref-workflow" : ""}${ref.missing ? " gone" : ""}`, title: ref.missing ? `${ref.label}, no longer there` : (ref.detail || ref.label) },
     icon(REF_ICON[ref.kind] ?? "file", { size: 13 }), h("span", { class: "chip-label", text: ref.label }),
     onRemove ? h("button", { type: "button", "aria-label": `Remove ${ref.label}`, onclick: onRemove }, icon("close", { size: 11 })) : null);
 }
@@ -206,8 +207,11 @@ export function appLine(item, { here = "" } = {}) {
 }
 
 /** One answer. Agent runs show theirs with this too, answering the OK card through `onConfirm`. */
-export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null, appHere = "" } = {}) {
+export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null, appHere = "", workflowCard = null } = {}) {
   const el = h("div", { class: "ai", dataset: message.id ? { id: message.id } : null });
+  // A message that named a workflow: its run, as a card that follows it (flowrun.js).
+  const flowCard = message.workflowRun && workflowCard ? workflowCard(message) : null;
+  if (flowCard) el.append(flowCard);
   if (message.steps?.length) el.append(stepList(message.steps));
   if (message.reasoning) {
     el.append(h("details", { class: "reasoning", open: streaming && !message.text ? true : null },
@@ -216,7 +220,7 @@ export function renderAssistant(message, sessionId, { streaming = false, onRetry
   }
   for (const notice of message.notices ?? []) el.append(h("p", { class: "notice", text: notice }));
   if (message.text) el.append(renderMarkdown(message.text, { streaming }));
-  else if (streaming && !message.steps?.length && !message.reasoning && !message.confirm) el.append(h("div", { class: "typing", "aria-label": "Answering" }, h("span"), h("span"), h("span")));
+  else if (streaming && !flowCard && !message.steps?.length && !message.reasoning && !message.confirm) el.append(h("div", { class: "typing", "aria-label": "Answering" }, h("span"), h("span"), h("span")));
   for (const file of message.files ?? []) el.append(fileCard(file, sessionId));
   for (const item of message.apps ?? []) el.append(appLine(item, { here: appHere }));
   if (message.sources?.length) el.append(sourceChips(message.sources));
@@ -333,6 +337,11 @@ function applyEvent(entry, event) {
       turn.memory ??= { used: [], saved: [] };
       if (event.used) turn.memory.used = event.used;
       if (event.saved) turn.memory.saved.push(...event.saved);
+      break;
+    case "workflow":
+      // The message named a workflow and it started: the card plays its start.
+      turn.workflowRun = event.run.id;
+      turn.workflowFresh = true;
       break;
     case "error":
       turn.error = event.message;
@@ -490,7 +499,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   const hint = h("div", { class: "hint" });
   const menu = h("div", { class: "menu", hidden: true, role: "menu" });
   const plusBtn = h("button", { class: "icon-btn", type: "button", title: "Add files or a folder", "aria-label": "Add files or a folder", "aria-haspopup": "menu" }, icon("plus"));
-  const atBtn = h("button", { class: "icon-btn at-btn", type: "button", title: "Mention a file, email or chat", "aria-label": "Mention a file, email or chat", "aria-haspopup": "listbox", "aria-expanded": "false" }, icon("at"));
+  const atBtn = h("button", { class: "icon-btn at-btn", type: "button", title: "Mention a file, email, chat or workflow", "aria-label": "Mention a file, email, chat or workflow", "aria-haspopup": "listbox", "aria-expanded": "false" }, icon("at"));
   const mention = mentionPalette({
     sessionId: () => st.id,
     onPick: (item) => {
@@ -502,6 +511,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     },
     onClose: () => atBtn.setAttribute("aria-expanded", "false"),
     textarea: box,
+    hasWorkflow: () => st.references.some((r) => r.kind === "workflow"),
   });
   const more = h("button", { class: "icon-btn", type: "button", title: "More", "aria-label": "Chat options", hidden: true }, icon("more"));
   const moreMenu = h("div", { class: "menu right", hidden: true, role: "menu" });
@@ -552,8 +562,9 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     reasonPill.hidden = docked || !kind;
     reasonPill.dataset.level = reasoning.chosen(model);
     reasonPill.querySelector("span").textContent = reasoning.chosen(model) === "auto" ? "Reasoning" : reasoning.labelOf(model);
-    hint.textContent = !model ? "Choose a model in Settings, Models."
-      : `${whereItRuns(model)}${st.session?.memory === false ? " Memory is off in this chat." : ""}`;
+    hint.textContent = st.references.some((r) => r.kind === "workflow") ? "Runs the workflow with this message as its request."
+      : !model ? "Choose a model in Settings, Models."
+        : `${whereItRuns(model)}${st.session?.memory === false ? " Memory is off in this chat." : ""}`;
     const running = Boolean(st.entry?.running);
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
@@ -616,6 +627,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       }
       const node = m.role === "user" ? renderUser(m) : renderAssistant(m, st.id, {
         appHere: appId || "",
+        workflowCard: (message) => flowCardFor(message, messages[i - 1]),
         streaming: i === last && st.entry.running,
         onRetry: i === last && !st.entry.running && failed(m) ? () => retry(st.entry, { web: st.web, mode: st.mode }) : null,
       });
@@ -623,6 +635,54 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       nodes.push(node);
     });
     mount(column, nodes);
+  }
+
+  // A card grows after it is drawn (its run loads, a step opens, the answer comes): a chat read at the bottom stays at the bottom.
+  // Only the person's own scrolling moves them off the bottom: the thread's own jumps land after a card has grown.
+  let atBottom = true;
+  let touched = 0;
+  const SCROLL_KEYS = new Set(["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End", " "]);
+  const touch = () => { touched = Date.now(); };
+  thread.addEventListener("wheel", touch, { passive: true });
+  thread.addEventListener("touchmove", touch, { passive: true });
+  thread.addEventListener("keydown", (event) => { if (SCROLL_KEYS.has(event.key)) touch(); });
+  // The scroll bar is the thread itself; a click on a button in it is not a scroll.
+  thread.addEventListener("pointerdown", (event) => { if (event.target === thread) touch(); });
+  thread.addEventListener("scroll", () => {
+    if (thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120) atBottom = true;
+    else if (Date.now() - touched < 1000) atBottom = false;
+  });
+  const cardSizes = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => { if (atBottom) thread.scrollTop = thread.scrollHeight; })
+    : null;
+
+  /**
+   * One card per workflow run, kept while the chat is open: the thread is
+   * drawn again on every change, and the card keeps its canvas, its picked
+   * step and its animations across those redraws.
+   */
+  const flowCards = new Map();
+  function flowCardFor(message, asked) {
+    let card = flowCards.get(message.workflowRun);
+    if (!card) {
+      card = workflowCard(message.workflowRun, {
+        fresh: Boolean(message.workflowFresh),
+        onAgain: asked?.role === "user" ? () => sendAgain(asked) : null,
+      });
+      flowCards.set(message.workflowRun, card);
+      cardSizes?.observe(card.el);
+    }
+    return card.el;
+  }
+
+  /** Run again: the message that ran the workflow, sent once more. */
+  async function sendAgain(asked) {
+    if (st.entry?.running) return;
+    const references = asked.references ?? [];
+    send(st.entry, { text: asked.text ?? "", attachments: asked.attachments ?? [], references: references.map(({ kind, id }) => ({ kind, id })),
+      web: st.web, mode: st.mode }, references);
+    renderPills();
+    thread.scrollTop = thread.scrollHeight;
   }
 
   /** Scroll to a message and mark it for a moment (a search result was picked). */
@@ -1013,6 +1073,9 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
       offNamed();
       offFocus();
       offMemory();
+      cardSizes?.disconnect();
+      for (const card of flowCards.values()) card.dispose();
+      flowCards.clear();
       mention.dispose();
       box.destroy();
       clearTimeout(flashTimer);

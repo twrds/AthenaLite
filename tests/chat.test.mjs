@@ -448,7 +448,7 @@ await test("typing @ at the start of a word opens the palette instead of typing 
   assert.equal(chatBox().value, "Compare");
   assert.deepEqual(asked.at(-1), { q: "", session: "s-days" });
   assert.deepEqual(options().map(text).map((t) => t.split(" ")[0]), ["Q3"]);
-  assert.equal(composer().querySelector('[aria-label="Mention a file, email or chat"]').getAttribute("aria-expanded"), "true");
+  assert.equal(composer().querySelector('[aria-label="Mention a file, email, chat or workflow"]').getAttribute("aria-expanded"), "true");
 });
 
 await test("the palette searches files, mail and chats in one list, grouped by kind", async () => {
@@ -462,7 +462,7 @@ await test("the palette searches files, mail and chats in one list, grouped by k
   const input = paletteInput();
   const list = palette().querySelector('[role="listbox"]');
   assert.equal(input.getAttribute("aria-controls"), list.id);
-  assert.equal(input.getAttribute("aria-label"), "Search files, mail and chats");
+  assert.equal(input.getAttribute("aria-label"), "Search files, mail, chats and workflows");
   const groups = [...list.querySelectorAll('[role="group"]')];
   assert.deepEqual(groups.map((g) => text(g.querySelector(".menu-label"))), ["Files", "Mail", "Chats"]);
   assert.equal(groups[0].getAttribute("aria-labelledby"), groups[0].querySelector(".menu-label").id);
@@ -536,7 +536,7 @@ await test("an @ that arrives without a key press (an on-screen keyboard) opens 
 });
 
 await test("the @ button opens it too, Escape closes it, and a click picks", async () => {
-  const at = composer().querySelector('[aria-label="Mention a file, email or chat"]');
+  const at = composer().querySelector('[aria-label="Mention a file, email, chat or workflow"]');
   click(at);
   await settle(40);
   assert.equal(palette().hidden, false);
@@ -590,7 +590,7 @@ await test("sending carries the mentions as references, and the message shows th
 });
 
 await test("a message can be only mentions", async () => {
-  const at = composer().querySelector('[aria-label="Mention a file, email or chat"]');
+  const at = composer().querySelector('[aria-label="Mention a file, email, chat or workflow"]');
   click(at);
   paletteInput().value = "plan";
   paletteInput().dispatchEvent(new window.Event("input"));

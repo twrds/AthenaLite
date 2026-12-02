@@ -847,6 +847,8 @@ class WorkflowRun(Base, JSONMixin):
     dismissed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     #: The schedule that started it, if one did.
     schedule_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    #: The chat whose message started it with an @ mention (src/chat.py), if one did.
+    chat_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
 
 
 class Schedule(Base, JSONMixin):

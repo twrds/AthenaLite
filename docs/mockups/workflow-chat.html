@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflows in chat mockup · Athena Lite</title>
+<!-- Uses the app's own stylesheet, icons and workflow canvas. Serve the repo root:
+     python3 -m http.server 8766 --bind 127.0.0.1
+     then open http://127.0.0.1:8766/docs/mockups/workflow-chat.html (add ?theme=dark) -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- New (would go in athena.css) ---------- */
+
+/* The workflow card in a chat answer. */
+.wfc { position: relative; margin: 0 0 28px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.wfc-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; }
+.wfc-mark { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--sunken); border: 1px solid var(--line-2); color: var(--ink-2); }
+.wfc-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wfc-title { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 600; }
+.wfc-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+.wfc-head .sp { flex: 1; }
+.wfc-acts { display: flex; gap: 6px; }
+.wfc-request { margin: 0; padding: 0 14px 10px; font-size: 13px; color: var(--ink-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wfc-request .faint { margin-right: 4px; }
+/* How far it is: a hairline that fills as steps finish. */
+.wfc-bar { height: 2px; background: var(--line); }
+.wfc-bar > span { display: block; height: 100%; width: 0; background: var(--ink); transition: width .6s var(--ease); }
+.wfc .wf-stage { height: 300px; flex: none; border-bottom: 1px solid var(--line); }
+.wfc .wf-step { width: 200px; }
+.wfc-step { padding: 12px 14px 4px; border-bottom: 1px solid var(--line); }
+.wfc-step-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.wfc-step-head b { font-size: 13.5px; font-weight: 600; }
+.wfc-step-head .sp { flex: 1; }
+.wfc-step .thread-mini { max-height: 260px; overflow: auto; padding-right: 4px; }
+.wfc-step .thread-mini .msg-user { margin-bottom: 12px; }
+.wfc-step .thread-mini .bubble { max-width: 100%; font-size: 13px; }
+.wfc-step .thread-mini .ai { margin-bottom: 12px; font-size: 13.5px; }
+.wfc-step .thread-mini .ai p { margin: 0 0 8px; line-height: 1.6; }
+.wfc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px 12px; }
+.wfc-facts { font: 12px var(--mono); color: var(--ink-3); }
+.wfc-foot .sp { flex: 1; }
+.wfc-answer { padding: 12px 14px 4px; border-bottom: 1px solid var(--line); }
+.wfc-answer .ai { margin: 0 0 8px; }
+.wfc-answer .ai p { margin: 0 0 8px; line-height: 1.6; }
+.wfc-label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--ink-3); }
+
+/* A workflow named in the composer and in a sent message. */
+.ref-chip.ref-workflow { border-color: var(--ink-3); color: var(--ink); }
+
+/* ----- Starting: the card unfolds, the steps arrive in order, the Request line traces in. ----- */
+@media (prefers-reduced-motion: no-preference) {
+  .wfc.enter { animation: wfc-unfold .6s var(--ease) both; transform-origin: top center; }
+  .wfc.enter .wf-step { animation: wfc-land .55s cubic-bezier(.2, .9, .3, 1.15) both; animation-delay: calc(450ms + var(--i, 0) * 320ms); }
+  .wfc.enter .wf-request { animation: wfc-arrive .4s var(--ease) both; animation-delay: 250ms; }
+  .wfc.enter .wf-ln { stroke-dasharray: 600; stroke-dashoffset: 600; animation: wfc-draw .35s var(--ease) forwards; animation-delay: calc(700ms + var(--i, 0) * 320ms); }
+  .wfc.enter .wf-ln-request { stroke-dasharray: 3 4; stroke-dashoffset: 0; animation: wfc-march .8s linear 3; }
+  /* The first step it starts gets one soft ring. */
+  .wfc.enter .wf-step.st-working { animation: wfc-land .55s cubic-bezier(.2, .9, .3, 1.15) both, wfc-ring 1.4s var(--ease) 1; animation-delay: calc(450ms + var(--i, 0) * 320ms), calc(2s + var(--i, 0) * 320ms); }
+
+  /* ----- Finishing: each done step ticks in order, the bar fills, one ring around the card. ----- */
+  .wfc.finish .wf-step.st-done { animation: wfc-tick .62s var(--ease) both; animation-delay: calc(var(--i, 0) * 120ms); }
+  .wfc.finish .wf-step.st-done .wf-dot { animation: wfc-pop .56s var(--ease) both; animation-delay: calc(var(--i, 0) * 120ms + 160ms); }
+  .wfc.finish { animation: wfc-glow 1.7s var(--ease) .45s 1; }
+  .wfc.finish .wfc-mark svg { animation: wfc-pop .6s var(--ease) both .25s; }
+  .wfc.failed-now .wf-step.st-failed { animation: wfc-nudge .5s var(--ease) 1; }
+
+  /* A step that has just started working while the card is on screen. */
+  .wfc .wf-step.just { animation: wfc-ring 1.2s var(--ease) 1; }
+}
+@keyframes wfc-unfold { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes wfc-land { 0% { opacity: 0; transform: translateY(-18px) scale(.94); } 55% { opacity: 1; transform: translateY(3px) scale(1.015); box-shadow: 0 6px 0 -4px var(--line-2); } 100% { opacity: 1; transform: none; box-shadow: none; } }
+@keyframes wfc-arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes wfc-draw { to { stroke-dashoffset: 0; } }
+@keyframes wfc-march { to { stroke-dashoffset: -14; } }
+@keyframes wfc-ring { 0% { box-shadow: 0 0 0 0 var(--ink-3); } 100% { box-shadow: 0 0 0 10px transparent; } }
+@keyframes wfc-tick { 0% { transform: none; } 40% { transform: translateY(-2px); border-color: var(--ink); } 100% { transform: none; } }
+@keyframes wfc-pop { 0% { transform: scale(.4); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
+@keyframes wfc-glow { 0% { box-shadow: 0 0 0 0 var(--ink-3); } 100% { box-shadow: 0 0 0 12px transparent; } }
+@keyframes wfc-nudge { 0%, 100% { transform: none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+
+/* ---------- Mockup chrome only ---------- */
+body { overflow: auto; }
+.mock { max-width: 1180px; margin: 0 auto; padding: 36px 32px 80px; }
+.mock h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.mock .lede { max-width: 780px; margin: 0; color: var(--ink-2); line-height: 1.6; }
+.mock-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.mock h2 { margin: 40px 0 4px; font-size: 16px; font-weight: 600; }
+.mock h2 + p { margin: 0 0 16px; max-width: 780px; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; }
+.mock-frame { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; }
+.mock-frame .thread { max-height: none; overflow: visible; }
+.mock-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.mock-ctl .faint { margin-left: 4px; }
+.mock-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.mock-note { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.mock-note b { color: var(--ink); font-weight: 600; }
+.mock-note pre { margin: 8px 0 0; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; color: var(--ink); }
+.mock-composer { position: relative; padding: 8px 24px 16px; }
+.mock-composer .mention { position: static; width: min(440px, 100%); margin: 0 0 8px; }
+.typed .at { padding: 1px 6px; border-radius: 6px; background: var(--press); font-weight: 500; }
+</style>
+</head>
+<body>
+<main class="mock">
+  <div class="mock-top">
+    <div>
+      <h1>Workflows in chat</h1>
+      <p class="lede">Name a workflow with @ in a chat message and it runs with your message as its request. The answer is a big
+        card with the same canvas as the Workflows run page: every step, which one is working, and what each did. A card animates
+        once when the run starts and once when it finishes. First section: the doubled text in a step's card, and its fix.</p>
+    </div>
+    <button class="btn" id="theme" type="button">Dark</button>
+  </div>
+
+  <h2>1. The doubled text in a step's card (bug)</h2>
+  <p>The step card listens to the agent run's live stream. A refresh that arrives while the card is still loading opens a second
+    stream to the same run. The server sends every stream the whole run so far, and both feed the same answer, so each word
+    shows twice. The fix keeps one stream per card: a load already under way is reused, and opening a stream closes any older
+    one.</p>
+  <div class="mock-grid">
+    <div class="mock-note"><b>Now</b><pre>I'I'll start start by by locating locating the the G Gristrist document document..</pre></div>
+    <div class="mock-note"><b>After the fix</b><pre>I'll start by locating the Grist document.</pre></div>
+  </div>
+
+  <h2>2. Naming a workflow with @</h2>
+  <p>The @ palette gets a Workflows group. Only workflows that are on and have no problems can be picked; the others show
+    greyed with the reason. The chip sits with the other picks above the message, as files and mail do now. One workflow per
+    message: the palette greys the Workflows group once one is picked.</p>
+  <div class="mock-frame"><div class="mock-composer" id="composer"></div></div>
+
+  <h2>3. The card in the chat</h2>
+  <p>The run starts as soon as the message is sent; the chat's model is not asked. The card is as wide as the chat column. Pick
+    a step on the canvas to see what it is doing beneath it, the same as the step card on the run page, with OK cards you
+    answer there. "Open" takes you to the full run page. Use the buttons to play a run or jump to a state.</p>
+  <div class="mock-ctl" id="ctl"></div>
+  <div class="mock-frame"><div class="thread"><div class="col" id="chat"></div></div></div>
+
+  <h2>4. After the run</h2>
+  <p>The chat goes on as normal. The workflow's answer is in the chat's history, so the next message can ask about it ("Which
+    campaign spent the most?") and the model reads it like any earlier answer. Reloading the chat shows the card as it ended,
+    without the animations.</p>
+  <div class="mock-frame"><div class="thread"><div class="col" id="after"></div></div></div>
+</main>
+
+<script type="module">
+import { h, mount } from "../../static/js/dom.js";
+import { icon } from "../../static/js/icons.js";
+import { createCanvas, STEP_WORDS } from "../../static/js/views/flowcanvas.js";
+import { fromWorkflow } from "../../static/js/views/flowmodel.js";
+
+/* ---------- The workflow ---------- */
+
+const AGENTS = [{ id: "fetch", name: "Fetcher" }, { id: "write", name: "Writer" }];
+const FLOW = fromWorkflow({
+  id: "w1", name: "Weekly campaign report",
+  graph: {
+    nodes: [
+      { id: "check", kind: "python", label: "Check today" },
+      { id: "get", kind: "agent", agentId: "fetch", label: "Get the sheet" },
+      { id: "build", kind: "python", label: "Build the report" },
+      { id: "write", kind: "agent", agentId: "write", label: "Write the summary" },
+    ],
+    edges: [{ from: "check", to: "get" }, { from: "get", to: "build" }, { from: "build", to: "write" }],
+  },
+});
+const ORDER = FLOW.nodes.map((n) => n.id);
+const LABEL = Object.fromEntries(FLOW.nodes.map((n) => [n.id, n.label]));
+const REQUEST = "Make this week's report from the Campaign Planner and send me the three biggest changes.";
+
+const THREADS = {
+  check: { kind: "python", out: '{"need": true, "have": "2026-11-25", "today": "2026-12-02"}' },
+  get: {
+    task: "Download the Output table of the Campaign Planner as CSV into Campaigns/Inputs, named Output 20261202.csv.",
+    steps: [["done", "Used List Documents"], ["done", "Used Get Table Download URL"], ["done", "Downloaded Campaigns/Inputs/Output 20261202.csv from grist.example.com"]],
+    text: "I'll start by locating the Grist document. Found Campaign Planner 2025 and saved its Output table as CSV.",
+  },
+  build: { kind: "python", out: "Wrote Report 2026-12-02.xlsx (14 campaigns, 3 changes over 20%)." },
+  write: {
+    task: "Read Report 2026-12-02.xlsx and write the three biggest changes for the person.",
+    steps: [["done", "Read Report 2026-12-02.xlsx"], ["running", "Writing Answer.md"]],
+    text: "The three biggest changes this week are in spend on Spring Launch, clicks on Partner Mail, and",
+    confirm: { title: "Save Answer.md over the older one?", detail: "Workflows/Weekly campaign report/2026-12-02 19-53/Answer.md" },
+  },
+};
+
+/* ---------- Small parts, as the app draws them ---------- */
+
+const STEP_ICON = { done: "check", failed: "close" };
+const stepRow = (status, label) => h("div", { class: `step step-${status}` },
+  status === "running" ? h("span", { class: "spin", "aria-hidden": "true" }) : icon(STEP_ICON[status] ?? "check", { size: 14 }), h("span", { text: label }));
+
+const refChip = (label, kind, remove = false) => h("span", { class: `chip ref-chip${kind === "workflow" ? " ref-workflow" : ""}`, title: label },
+  icon(kind === "workflow" ? "branch" : kind, { size: 13 }), h("span", { class: "chip-label", text: label }),
+  remove ? h("button", { type: "button", "aria-label": `Remove ${label}` }, icon("close", { size: 11 })) : null);
+
+const userMsg = (text, chips) => h("div", { class: "msg-user" },
+  h("div", { class: "chips" }, chips), h("div", { class: "bubble", text }), h("span", { class: "msg-time faint small", text: "19:53" }));
+
+const dot = (status) => h("span", { class: `wf-dot d-${status}`, "aria-hidden": "true" });
+
+/* ---------- 2. The composer ---------- */
+
+function item(kind, label, detail, { off = false, on = false } = {}) {
+  return h("div", { class: `mention-item${on ? " on" : ""}`, role: "option", "aria-selected": String(on), "aria-disabled": off ? "true" : null },
+    icon(kind === "workflow" ? "branch" : kind, { size: 14 }), h("span", { class: "mention-label", text: label }), h("span", { class: "mention-detail", text: detail }));
+}
+mount(document.getElementById("composer"),
+  h("div", { class: "mention", role: "dialog", "aria-label": "Mention" },
+    h("input", { class: "input mention-input", type: "text", value: "report", "aria-label": "Search files, mail, chats and workflows", placeholder: "Search files, mail, chats and workflows" }),
+    h("div", { class: "mention-list", role: "listbox" },
+      h("div", { class: "mention-group", role: "group" }, h("div", { class: "menu-label", text: "Workflows" }),
+        item("workflow", "Weekly campaign report", "4 steps · last run Monday", { on: true }),
+        item("workflow", "Monthly sales report", "Off", { off: true }),
+        item("workflow", "Report triage", "A step needs a fix", { off: true })),
+      h("div", { class: "mention-group", role: "group" }, h("div", { class: "menu-label", text: "Files" }),
+        item("file", "Report 2026-11-25.xlsx", "Workflows/Weekly campaign report")))),
+  h("div", { class: "composer" },
+    h("div", { class: "composer-chips" }, refChip("Weekly campaign report", "workflow", true)),
+    h("div", { class: "typed", text: REQUEST }),
+    h("div", { class: "crow" },
+      h("button", { class: "icon-btn at-btn", type: "button", "aria-expanded": "true", "aria-label": "Mention" }, icon("at", { size: 16 })),
+      h("span", { class: "sp" }),
+      h("span", { class: "faint small", text: "Runs the workflow with this message as its request" }),
+      h("button", { class: "send", type: "button", "aria-label": "Send" }, icon("up", { size: 16 })))));
+
+/* ---------- 3. The card ---------- */
+
+function workflowCard({ status, steps, picked, now, enter = false, finish = false }) {
+  const st = { picked };
+  const done = ORDER.filter((id) => steps[id]?.status === "done").length;
+  const card = h("div", { class: `wfc${enter ? " enter" : ""}${finish && status === "done" ? " finish" : ""}${finish && status === "failed" ? " failed-now" : ""}`, role: "group", "aria-label": `Workflow ${FLOW.name}` });
+  const stageSlot = h("div");
+  const stepSlot = h("div");
+  const canvas = createCanvas({
+    model: () => FLOW, agents: () => AGENTS, readOnly: true,
+    sel: () => (st.picked ? { type: "node", id: st.picked } : null),
+    select: (sel) => { st.picked = sel?.type === "node" && sel.id !== st.picked ? sel.id : null; canvas.paint(); stagger(); paintStep(); },
+    status: (id) => steps[id] ?? { status: "waiting" },
+    inset: () => 0,
+  });
+  const stagger = () => [...canvas.el.querySelectorAll(".wf-step")].forEach((el, i) => {
+    el.style.setProperty("--i", i);
+    if (el.dataset.id === now) el.classList.add("just");
+  });
+
+  const words = { working: `Working · step ${Math.min(done + 1, ORDER.length)} of ${ORDER.length}`, needs_you: "Needs you", done: "Done in 3m 12s", failed: "Failed at Get the sheet", starting: "Starting" }[status];
+  const live = ["working", "needs_you", "starting"].includes(status);
+  const lead = status === "done" ? icon("check", { size: 15 }) : status === "failed" ? icon("alert", { size: 15 }) : live ? h("span", { class: "spin", "aria-hidden": "true" }) : icon("branch", { size: 15 });
+
+  function paintStep() {
+    const id = st.picked;
+    if (!id) { mount(stepSlot); return; }
+    const s = steps[id] ?? { status: "waiting" };
+    const t = THREADS[id];
+    const body = [];
+    if (s.status === "waiting") body.push(h("p", { class: "faint small", text: "It has not run yet." }));
+    else if (t.kind === "python") body.push(h("pre", { class: "wf-out", text: t.out }));
+    else {
+      const inner = h("div", { class: "thread-mini" },
+        h("div", { class: "msg-user" }, h("div", { class: "bubble", text: t.task })),
+        h("div", { class: "ai" },
+          h("div", { class: "steps" }, (s.status === "done" ? t.steps.map(([, l]) => ["done", l]) : t.steps).map(([a, b]) => stepRow(a, b))),
+          h("p", { text: s.status === "done" && id === "write" ? "The three biggest changes this week are in spend on Spring Launch, clicks on Partner Mail, and the cost per sign-up on Retargeting." : t.text }),
+          s.status === "needs_you" && t.confirm ? h("div", { class: "guard", role: "group", "aria-label": t.confirm.title },
+            h("div", { class: "guard-title" }, icon("shield"), h("span", { text: t.confirm.title })),
+            h("div", { class: "guard-detail", text: t.confirm.detail }),
+            h("div", { class: "acts" }, h("button", { class: "btn primary sm", type: "button", text: "Allow" }), h("button", { class: "btn sm", type: "button", text: "Don't allow" }))) : null));
+      body.push(inner, h("p", { class: "small", style: { margin: "8px 0 10px" } }, h("a", { href: "#", text: "Open the agent run" })));
+    }
+    mount(stepSlot, h("div", { class: "wfc-step" },
+      h("div", { class: "wfc-step-head" }, dot(s.status), h("b", { text: LABEL[id] }),
+        h("span", { class: "faint small", text: `${FLOW.nodes.find((n) => n.id === id).kind === "python" ? "Python step" : "Agent step"} · ${STEP_WORDS[s.status] ?? s.status}` }),
+        h("span", { class: "sp" }),
+        h("button", { class: "icon-btn", type: "button", "aria-label": "Close the step", title: "Close", onclick: () => { st.picked = null; canvas.paint(); stagger(); paintStep(); } }, icon("close", { size: 14 }))),
+      body));
+  }
+
+  const answer = status === "done" ? h("div", { class: "wfc-answer" },
+    h("span", { class: "wfc-label", text: "The answer" }),
+    h("div", { class: "ai" },
+      h("p", { text: "The three biggest changes this week:" }),
+      h("ol", null, h("li", { text: "Spring Launch spent 34% more than last week, with the same sign-ups." }),
+        h("li", { text: "Partner Mail clicks fell 22% after the subject line change." }),
+        h("li", { text: "Retargeting's cost per sign-up dropped from $14.10 to $9.80." }))),
+    h("div", { class: "aicard file-card" }, h("span", { class: "fileicon", text: "XLSX" }),
+      h("div", { class: "file-meta" }, h("div", { class: "file-name", text: "Report 2026-12-02.xlsx" }), h("div", { class: "faint small", text: "Workflows/Weekly campaign report/2026-12-02 19-53" })),
+      h("button", { class: "btn sm", type: "button", text: "Open" }))) : null;
+
+  const failure = status === "failed" ? h("div", { class: "wfc-answer" },
+    h("p", { class: "error-line", text: "Get the sheet failed: The link gave a web page, not a file: it may need signing in, or have run out." })) : null;
+
+  card.append(
+    h("div", { class: "wfc-head" },
+      h("span", { class: "wfc-mark", "aria-hidden": "true" }, lead),
+      h("div", { class: "wfc-titles" }, h("h3", { class: "wfc-title", text: FLOW.name }), h("span", { class: "wfc-state", text: words })),
+      h("span", { class: "sp" }),
+      h("div", { class: "wfc-acts" },
+        live ? h("button", { class: "btn sm", type: "button" }, icon("stop", { size: 14 }), "Stop")
+          : h("button", { class: "btn sm", type: "button" }, icon("refresh", { size: 14 }), "Run again"),
+        h("a", { class: "btn sm ghost", href: "#", title: "Open the run page" }, icon("out", { size: 14 }), "Open"))),
+    h("p", { class: "wfc-request" }, h("span", { class: "faint", text: "Request" }), REQUEST),
+    h("div", { class: "wfc-bar", role: "progressbar", "aria-label": "Steps done", "aria-valuemin": "0", "aria-valuemax": String(ORDER.length), "aria-valuenow": String(done) },
+      h("span", { style: { width: `${(done / ORDER.length) * 100}%` } })),
+    h("div", { class: "wf-stage" }, canvas.el),
+    ...[stepSlot, answer, failure].filter(Boolean),
+    h("div", { class: "wfc-foot" },
+      h("span", { class: "wfc-facts", text: [`${done} of ${ORDER.length} done`, status === "done" ? "took 3m 12s" : "started 19:53", "Workflows/Weekly campaign report/2026-12-02 19-53"].join(" · ") })));
+  card.ready = () => { canvas.fit(); canvas.paint(); stagger(); paintStep(); };
+  return card;
+}
+
+/* ---------- States and the player ---------- */
+
+function stepsAt(n, { needs = false, failed = false } = {}) {
+  const out = {};
+  ORDER.forEach((id, i) => {
+    out[id] = { status: i < n ? "done" : i === n ? (failed ? "failed" : needs ? "needs_you" : "working") : failed ? "skipped" : "waiting" };
+  });
+  return out;
+}
+
+const chat = document.getElementById("chat");
+function show(state, opts = {}) {
+  const card = workflowCard({ ...state, ...opts });
+  mount(chat, userMsg(REQUEST, [refChip("Weekly campaign report", "workflow")]), card);
+  requestAnimationFrame(() => card.ready());
+}
+
+const STATES = {
+  working: { status: "working", steps: stepsAt(1), picked: "get" },
+  needs: { status: "needs_you", steps: stepsAt(3, { needs: true }), picked: "write" },
+  done: { status: "done", steps: stepsAt(4), picked: null },
+  failed: { status: "failed", steps: stepsAt(1, { failed: true }), picked: "get" },
+};
+
+let timer = 0;
+function play() {
+  clearTimeout(timer);
+  let n = 0;
+  show({ status: "working", steps: stepsAt(0), picked: null, now: "check" }, { enter: true });
+  const next = () => {
+    n += 1;
+    if (n < ORDER.length) {
+      show({ status: "working", steps: stepsAt(n), picked: null, now: ORDER[n] });
+      timer = setTimeout(next, 1400);
+    } else {
+      show({ status: "done", steps: stepsAt(4), picked: null }, { finish: true });
+    }
+  };
+  timer = setTimeout(next, 3200);
+}
+
+const btn = (text, fn, primary = false) => h("button", { class: `btn sm${primary ? " primary" : ""}`, type: "button", onclick: () => { clearTimeout(timer); fn(); }, text });
+mount(document.getElementById("ctl"),
+  btn("Play a run", play, true),
+  btn("Working", () => show(STATES.working)),
+  btn("Needs you", () => show(STATES.needs)),
+  btn("Done", () => show(STATES.done)),
+  btn("Failed", () => show(STATES.failed, { finish: true })),
+  btn("Replay the start", () => show({ status: "working", steps: stepsAt(0), picked: null, now: "check" }, { enter: true })),
+  btn("Replay the finish", () => show(STATES.done, { finish: true })),
+  h("span", { class: "faint small", text: "With reduced motion turned on, the card only fades in." }));
+show(STATES.working);
+
+/* ---------- 4. After ---------- */
+
+const after = document.getElementById("after");
+const done = workflowCard({ ...STATES.done });
+mount(after, userMsg(REQUEST, [refChip("Weekly campaign report", "workflow")]), done,
+  h("div", { class: "msg-user" }, h("div", { class: "bubble", text: "Which campaign spent the most?" }), h("span", { class: "msg-time faint small", text: "19:58" })),
+  h("div", { class: "ai" }, h("p", { text: "Spring Launch spent the most this week: $4,820, up 34% on last week (from the report the workflow just made)." })));
+requestAnimationFrame(() => done.ready());
+
+/* ---------- Theme ---------- */
+
+const theme = document.getElementById("theme");
+function setTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  theme.textContent = dark ? "Light" : "Dark";
+}
+if (new URLSearchParams(location.search).get("theme") === "dark") setTheme(true);
+theme.addEventListener("click", () => setTheme(document.documentElement.dataset.theme !== "dark"));
+</script>
+</body>
+</html>
