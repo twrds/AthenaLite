@@ -92,7 +92,7 @@ def test_the_model_opens_an_area_with_open_tools(db, vault) -> None:
     result = fake.requests[1]["body"]["messages"][-1]["content"]
     assert result.startswith("Opened. These tools can be used from the next step:\nnotes: notes_search, note_read, note_write")
     refused = fake.requests[2]["body"]["messages"][-1]["content"]
-    assert "There is no area called recipes. Areas still put away: documents, apps." in refused
+    assert "There is no area called recipes. Areas still put away: documents, apps, downloads." in refused
     assert opened(db, session.id) == ["notes"]
 
 
@@ -122,7 +122,7 @@ def test_the_chat_beside_an_app_starts_with_the_app_tools(db, vault) -> None:
 
 def test_mail_and_calendar_are_areas_once_set_up_and_their_words_open_them(vault) -> None:
     ctx = chattools.ToolContext(vault=vault, mail=True, calendar=True)
-    assert toolareas.available(ctx) == ["documents", "notes", "mail", "calendar", "apps"]
+    assert toolareas.available(ctx) == ["documents", "notes", "mail", "calendar", "apps", "downloads"]
     assert toolareas.wanted("Any unread email from Sam? And what is on my calendar tomorrow", ctx) == {"mail", "calendar"}
     assert toolareas.wanted("Use mail_draft for it", ctx) == {"mail"}
     assert toolareas.wanted("Forecast the allocation from the two Excel files", ctx) == {"documents"}
@@ -134,7 +134,7 @@ def test_a_connection_is_its_own_area_opened_by_its_name(vault) -> None:
             "connection": {"id": "c1", "name": "Firecrawl"}}
     ctx = chattools.ToolContext(vault=vault, extra={"firecrawl__search": spec, "firecrawl__scrape": spec})
     ctx.areas = set()
-    assert toolareas.available(ctx) == ["documents", "notes", "apps", "connection:c1"]
+    assert toolareas.available(ctx) == ["documents", "notes", "apps", "downloads", "connection:c1"]
     assert "firecrawl__search" not in {t["name"] for t in chattools.definitions(ctx)}
     assert "Firecrawl (the tools of that connection)" in toolareas.door(ctx)["description"]
     assert toolareas.wanted("Use firecrawl to look at the Nordic market", ctx) == {"connection:c1"}

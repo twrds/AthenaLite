@@ -59,7 +59,8 @@ ABILITIES: list[dict[str, Any]] = [
     {"key": "vault_write", "label": "Write in the Vault", "words": "Writes and edits notes and files in the Vault", "needs": ["vault_read"]},
     {"key": "folders", "label": "Work in its folders", "words": "Reads and writes in its folders"},
     {"key": "office", "label": "Office files", "words": "Makes and edits Word, Excel and PowerPoint files"},
-    {"key": "web", "label": "Search the web", "words": "Searches the web and reads pages"},
+    {"key": "web", "label": "Search the web", "words": "Searches the web, reads pages and downloads files", "needs": ["download"]},
+    {"key": "download", "label": "Download files", "words": "Downloads files from links into the Vault, such as a link a connection gives it"},
     {"key": "python", "label": "Run Python", "words": "Runs Python in a contained folder"},
     {"key": "mail", "label": "Read mail and write drafts", "words": "Reads your mail and writes drafts", "service": "mail"},
     {"key": "mail_send", "label": "Send mail", "words": "Sends mail, always after your OK", "needs": ["mail"], "service": "mail"},
@@ -107,6 +108,8 @@ def tools_for(abilities: dict[str, bool]) -> list[str]:
         tools += OFFICE_TOOLS
     if a["web"]:
         tools += ["web_search", "web_fetch"]
+    if a["download"] and writes:
+        tools += ["web_download"]
     if a["python"]:
         tools += ["run_python"]
     if a["mail"]:
@@ -170,6 +173,8 @@ def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None
     words_of = {ability["key"]: ability["words"] for ability in ABILITIES}
     words = [words_of["vault_write" if a["vault_write"] else "vault_read"]] if a["vault_read"] else []
     words += [words_of[key] for key in ("folders", "office", "web", "python", "mail", "mail_send") if a[key]]
+    if a["download"] and not a["web"]:
+        words.append(words_of["download"])
     if a["calendar"]:
         words.append(words_of["calendar_write" if a["calendar_write"] else "calendar"])
     if a["skills"]:
@@ -179,6 +184,8 @@ def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None
         words.append(f"Uses {_and(names)}" if names else "No connections picked yet")
     if a["office"] and not (a["vault_write"] or a["folders"]):
         words.append("Office files need Write in the Vault or a folder")
+    if a["download"] and not a["web"] and not (a["vault_write"] or a["folders"]):
+        words.append("Downloads need Write in the Vault or a folder")
     if mail is False and a["mail"]:
         words.append("Mail is not set up yet")
     if calendar is False and a["calendar"]:
@@ -729,7 +736,7 @@ def shaper(config: dict[str, Any]):
     names = tools_for(a)
     if run_folder is not None:
         # A workflow step reads and writes in its run folder, whatever else it may do.
-        extra = READ_TOOLS + WRITE_TOOLS + (OFFICE_TOOLS if a["office"] else [])
+        extra = READ_TOOLS + WRITE_TOOLS + (OFFICE_TOOLS if a["office"] else []) + (["web_download"] if a["download"] else [])
         names += [t for t in extra if t not in names]
     tools = frozenset(names)
 
@@ -746,6 +753,8 @@ def shaper(config: dict[str, Any]):
         if not a["folders"]:
             ctx.folders = [p for p in ctx.folders if run_folder is not None and p.resolve() == run_folder.resolve()]
         ctx.web = bool(a["web"])
+        # Download on its own: web_download, but no searching or reading pages.
+        ctx.download = bool(a["download"])
         ctx.mode = config["mode"]
         ctx.allowed = tools | frozenset(ctx.extra)
         ctx.unattended = bool(config.get("unattended"))

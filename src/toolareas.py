@@ -10,6 +10,7 @@ core set (files, web, Python, skills, memory) and the rest waits in areas:
     mail        searching, reading, drafting and sending email
     calendar    reading and changing the calendar
     apps        the app builder
+    downloads   saving a file from a link (only while the web is on)
     each connection the person added, on its own
 
 An area opens for the rest of the chat in three ways: the message has one of
@@ -64,6 +65,8 @@ AREAS: tuple[Area, ...] = (
          ("app_list", "app_read", "app_write", "app_guide", "app_create", "app_page_read", "app_page_write", "app_page_edit",
           "app_data_write"),
          ("app", "apps", "dashboard", "dashboards", "tracker", "trackers", "widget", "widgets")),
+    Area("downloads", "save a file from a link in the Vault", ("web_download",),
+         ("download", "downloads", "downloading", "link", "links", "url", "urls")),
 )
 BY_KEY = {area.key: area for area in AREAS}
 _AREA_OF = {name: area.key for area in AREAS for name in area.tools}
@@ -94,8 +97,9 @@ def area_of(name: str, ctx: ToolContext) -> str:
 
 
 def available(ctx: ToolContext) -> list[str]:
-    """The areas this chat can open: mail and calendar only once they are set up."""
-    keys = [a.key for a in AREAS if (a.key != "mail" or ctx.mail) and (a.key != "calendar" or ctx.calendar)]
+    """The areas this chat can open: mail and calendar only once they are set up, downloads only with the web on."""
+    keys = [a.key for a in AREAS if (a.key != "mail" or ctx.mail) and (a.key != "calendar" or ctx.calendar)
+            and (a.key != "downloads" or ctx.web or ctx.download)]
     return keys + list(_connections(ctx))
 
 

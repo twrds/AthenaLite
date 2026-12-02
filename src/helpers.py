@@ -117,6 +117,7 @@ def shaper(parent: ToolContext, slot: int | None):
         ctx.guard = parent.guard
         ctx.mode = parent.mode
         ctx.web = parent.web
+        ctx.download = parent.download
         ctx.mail, ctx.calendar = parent.mail, parent.calendar
         ctx.extra = dict(parent.extra)
         ctx.skills, ctx.skills_off = list(parent.skills), parent.skills_off

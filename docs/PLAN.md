@@ -543,6 +543,17 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.4.1**: `web_download`, a file from a link saved in the Vault (`chattools.web_download`, `reader.fetch_file`).
+   - Fetched through the network guard like `web_fetch`, any type, up to 100 MB. A path is the file; a folder (ending
+     in /) keeps the server's name (Content-Disposition, else the address) with " 2" when taken. It follows the write
+     rules: Ask mode asks "Download a file to ...?", outside the Vault asks, read-only and Obsidian's folders refuse.
+   - Not saved: the `mailsave.RISKY` endings (checked before anything is fetched), and a web page where a file was
+     expected (a sign-in page, or a link that ran out).
+   - In chat it comes with the web (choice A), in a tool area of its own ("downloads", opened by download, link or
+     url) so the core tools stay under 3,500 tokens. `web_fetch` on a file and `run_python` both point to it.
+   - Agents: a new ability "Download files". "Search the web" needs it, so Web turns it on and greys it out; on its
+     own it gives `web_download` and no searching or reading pages. Saving needs Write in the Vault or a folder.
+
    **0.4.0**: helpers, work handed to a fresh, small context (`src/helpers.py`, plan `docs/PLAN-helpers.md`, mockup
    `docs/mockups/helpers.html`, choices 1A to 4A).
    - The `helper` tool takes a self-contained `task`, optional `files` to start from and an optional `answer` shape.

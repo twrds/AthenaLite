@@ -25,12 +25,14 @@ is listed in Settings, Privacy.
   an email or another chat, and search every chat from the sidebar. Answers come with tables,
   charts and files you can open. Reads and writes Word, Excel, PowerPoint, PDF, CSV, markdown and
   code. Big pieces of work go to a helper with a fresh context, so a local model's chat stays small.
+  With the web on, chat saves files from download links into the Vault.
 - **Mail.** A normal inbox for any IMAP account. Attachments of new mail can be saved to a Vault folder
   automatically, from everyone or only the senders you list.
 - **Calendar.** Your CalDAV calendars, calendar links, a local calendar, or your Outlook calendar on
   Windows. Make a meeting note in one click.
 - **Agents.** Agents and workflows that run on a schedule or when you ask. You see what each one is
-  doing and can stop it at any time.
+  doing and can stop it at any time. An agent can be allowed to download files without being
+  allowed to search the web, for example to save the file a connection links to.
 - **Notes.** Notes as markdown files in `Vault/Notes`, with folders, pinning, search and a rich
   text editor. Obsidian sees the same files, and chat can write and find notes for you.
 - **Apps.** Small apps of your own: start from Dashboard, Tasks, Tracker or Docs, or ask any chat

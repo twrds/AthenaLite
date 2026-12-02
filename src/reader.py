@@ -16,6 +16,10 @@ Opening a page contacts a server the person may never have heard of, so:
   note in `text` instead of the bytes.
 - Nothing on the page runs and nothing else is loaded: one request, text out.
 
+`fetch_file()` is the same request for the chat's `web_download` tool: the
+bytes of any type, up to `MAX_DOWNLOAD_BYTES`, with the file name the server
+gives.
+
 `request()` is shared with `src/websearch.py`, so search engines get the same
 redirect and size rules.
 """
@@ -26,7 +30,8 @@ import dataclasses
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from email.message import Message
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup, Comment, Doctype
@@ -41,6 +46,8 @@ TIMEOUT = httpx.Timeout(connect=6.0, read=20.0, write=10.0, pool=5.0)
 MAX_BYTES = 3_000_000
 MAX_REDIRECTS = 5
 MAX_CHARS = 20_000
+#: The most `fetch_file` takes.
+MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
 MAX_TITLE = 300
 
 READABLE_TYPES = frozenset({"text/html", "application/xhtml+xml", "text/plain"})
@@ -353,7 +360,7 @@ async def fetch_page(
         raise NetworkFailure(f"The page answered with HTTP {fetched.status}.")
     if fetched.skipped:
         note = f"This page is {fetched.mime}, which cannot be read as text."
-        return {"url": fetched.url, "title": "", "text": note, "truncated": False}
+        return {"url": fetched.url, "title": "", "text": note, "truncated": False, "skipped": True}
 
     markup = decode(fetched.body, fetched.content_type)
     if fetched.mime == "text/plain":
@@ -364,3 +371,45 @@ async def fetch_page(
     if not text:
         text = "The page has no readable text."
     return {"url": fetched.url, "title": title, "text": text, "truncated": truncated or fetched.cut}
+
+
+def file_name(fetched: Fetched) -> str:
+    """The name the server gives the file (Content-Disposition), else the
+    last part of the address. "" when neither names one."""
+    header = fetched.headers.get("content-disposition", "")
+    if header:
+        message = Message()
+        message["content-disposition"] = header
+        name = message.get_filename() or ""
+        if name:
+            return name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    try:
+        last = unquote(urlsplit(fetched.url).path).rstrip("/").rsplit("/", 1)[-1]
+    except ValueError:
+        return ""
+    return last.strip() if "." in last else ""
+
+
+async def fetch_file(
+    url: str,
+    *,
+    guard: Guard | None = None,
+    max_bytes: int = MAX_DOWNLOAD_BYTES,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Fetched:
+    """Download one file through the guard. Raises BadRequest for an empty
+    address or a file over `max_bytes`, InvalidURL and EgressDenied as
+    `request()` does, and NetworkFailure for an error status."""
+    url = (url or "").strip()
+    if not url:
+        raise BadRequest("Give the address of the file to download.")
+    if "://" not in url and not url.lower().startswith(("mailto:", "javascript:", "data:", "file:")):
+        url = f"https://{url}"
+    with netlog.purpose("download"):
+        async with make_client(transport) as client:
+            fetched = await request(client, "GET", url, guard, max_bytes=max_bytes, label="the file")
+    if fetched.status >= 400:
+        raise NetworkFailure(f"The server answered with HTTP {fetched.status}.")
+    if fetched.cut:
+        raise BadRequest(f"The file is bigger than {max_bytes // (1024 * 1024)} MB, the most a download takes.")
+    return fetched

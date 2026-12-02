@@ -497,7 +497,8 @@ def test_page_of_another_type_is_not_read() -> None:
     page = run(reader.fetch_page("https://docs.example.com/manual.pdf",
                                  transport=_streamed(chunks=5, size=1_000, pulled=pulled, content_type="application/pdf")))
     assert page == {"url": "https://docs.example.com/manual.pdf", "title": "",
-                    "text": "This page is application/pdf, which cannot be read as text.", "truncated": False}
+                    "text": "This page is application/pdf, which cannot be read as text.", "truncated": False,
+                    "skipped": True}
     assert pulled == []
 
 

@@ -504,7 +504,7 @@ def _running_label(name: str, args: dict[str, Any], ctx: chattools.ToolContext |
         source = skills.parse_github(str(args.get("link") or ""))
         where = f"{source.owner}/{source.repo}" if source else "GitHub"
         return f"Reading the skills at {where}" if name == "skill_browse" else f"Installing skills from {where}"
-    verbs = {"web_search": "Searching the web", "web_fetch": "Reading a page", "list_files": "Listing files",
+    verbs = {"web_search": "Searching the web", "web_fetch": "Reading a page", "web_download": "Downloading", "list_files": "Listing files",
              "search_files": "Searching files", "read_file": "Reading", "write_file": "Writing", "edit_file": "Editing",
              "create_word": "Writing", "edit_word": "Editing", "create_spreadsheet": "Writing", "edit_spreadsheet": "Editing",
              "create_slides": "Writing", "edit_slides": "Editing", "move_to_trash": "Moving to the trash", "run_python": "Running Python",

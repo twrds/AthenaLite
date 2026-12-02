@@ -38,7 +38,8 @@ const ABILITIES = [
   { key: "vault_read", label: "Read the Vault", words: "Reads notes and files in the Vault", needs: [], service: "" },
   { key: "vault_write", label: "Write in the Vault", words: "Writes and edits notes and files in the Vault", needs: ["vault_read"], service: "" },
   { key: "folders", label: "Work in its folders", words: "Reads and writes in its folders", needs: [], service: "" },
-  { key: "web", label: "Search the web", words: "Searches the web and reads pages", needs: [], service: "" },
+  { key: "web", label: "Search the web", words: "Searches the web, reads pages and downloads files", needs: ["download"], service: "" },
+  { key: "download", label: "Download files", words: "Downloads files from links into the Vault, such as a link a connection gives it", needs: [], service: "" },
   { key: "mail", label: "Read mail and write drafts", words: "Reads your mail and writes drafts", needs: [], service: "mail" },
   { key: "mail_send", label: "Send mail", words: "Sends mail, always after your OK", needs: ["mail"], service: "mail" },
   { key: "skills", label: "Use skills", words: "Follows the skills you turned on", needs: [], service: "skills" },
@@ -327,6 +328,21 @@ await test("the editor has Identity and Abilities, and Save sends the whole agen
   const after = Object.fromEntries([...document.querySelectorAll(".srow[data-ability]")].map((r) => [r.dataset.ability, r]));
   assert.equal(after.mail.querySelector(".switch").getAttribute("aria-checked"), "true");
   assert.equal(after.mail.querySelector(".switch").disabled, true);
+  // Web brings Download with it, greyed out while Web is on; Download stays on its own when Web goes off.
+  assert.equal(after.download.querySelector(".switch").getAttribute("aria-checked"), "false");
+  assert.equal(after.download.querySelector(".switch").disabled, false);
+  click(after.web.querySelector(".switch"));
+  await settle();
+  const webOn = Object.fromEntries([...document.querySelectorAll(".srow[data-ability]")].map((r) => [r.dataset.ability, r]));
+  assert.equal(webOn.download.querySelector(".switch").getAttribute("aria-checked"), "true");
+  assert.equal(webOn.download.querySelector(".switch").disabled, true);
+  assert.equal(text(webOn.web.querySelector(".s")), "Searches the web, reads pages and downloads files");
+  click(webOn.web.querySelector(".switch"));
+  await settle();
+  const webOff = Object.fromEntries([...document.querySelectorAll(".srow[data-ability]")].map((r) => [r.dataset.ability, r]));
+  assert.equal(webOff.web.querySelector(".switch").getAttribute("aria-checked"), "false");
+  assert.equal(webOff.download.querySelector(".switch").getAttribute("aria-checked"), "true");
+  assert.equal(webOff.download.querySelector(".switch").disabled, false);
   assert.equal(document.querySelector(".ag-folder-form"), null);
   click(after.folders.querySelector(".switch"));
   await settle();
@@ -355,6 +371,8 @@ await test("the editor has Identity and Abilities, and Save sends the whole agen
   assert.equal(sent.abilities.mail_send, true);
   assert.equal(sent.abilities.mail, true);
   assert.equal(sent.abilities.folders, true);
+  assert.equal(sent.abilities.web, false);
+  assert.equal(sent.abilities.download, true);
   assert.equal(sent.enabled, true);
   assert.deepEqual(sent.connections, []);
   assert.equal(text(byText(".bar button", "Saved")), "Saved");
