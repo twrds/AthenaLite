@@ -257,8 +257,8 @@ def test_the_tool_says_how_it_went(docker, vault, env) -> None:
     assert ok.ok and ok.step == "Ran in Docker (node:22): echo all good"
     assert ok.content.startswith("Exit code 0 after ") and "all good" in ok.content
     assert f"Image node:22, folder {SITE} at /work, internet off." in ok.content
-    failed = asyncio.run(dockertools.docker_run(call(commands="echo broken; exit 3"), ctx))
-    assert not failed.ok and failed.step == "Ran in Docker (node:22), exit 3: echo broken; exit 3"
+    failed = asyncio.run(dockertools.docker_run(call(commands="echo broken && exit 3"), ctx))
+    assert not failed.ok and failed.step == "Ran in Docker (node:22), exit 3: echo broken && exit 3"
 
 
 # Agents and the pref.
