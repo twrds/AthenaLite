@@ -33,6 +33,7 @@ import urllib.request
 from pathlib import Path
 
 READY = "ATHENA_LITE_READY"
+BACKGROUND = "ATHENA_LITE_BACKGROUND"
 RUNNING = "ATHENA_LITE_RUNNING"
 START_LIMIT = 90
 STOP_LIMIT = 20
@@ -185,8 +186,9 @@ def desktop_mode(binary: Path, scratch: Path) -> None:
         if not ready.get("port"):
             fail("no ready line", log.read_text(encoding="utf-8", errors="replace") + "\n" + "\n".join(first.lines))
         port = int(ready["port"])
-        if first.lines[0].split(" ", 1)[0] != READY or len(first.lines) != 1:
-            fail(f"stdout has more than the ready line: {first.lines!r}")
+        # stdout carries whether to keep running in the background (src/background.py), then the ready line.
+        if [line.split(" ", 1)[0] for line in first.lines] != [BACKGROUND, READY]:
+            fail(f"stdout has more than the background and ready lines: {first.lines!r}")
         print(f"ready on port {port}")
         status, body = get(port, "/api/health")
         if status != 200 or json.loads(body).get("ok") is not True:
