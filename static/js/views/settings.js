@@ -13,7 +13,7 @@ import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { claudeSection } from "./claude.js";
 import { connectionsSection } from "./connections.js";
 import { memorySection } from "./memory.js";
-import { modelPicker, vaultPicker } from "./pickers.js";
+import { modelPicker, serverForm, vaultPicker } from "./pickers.js";
 import { skillsSection } from "./skills.js";
 
 export const SECTIONS = [
@@ -55,16 +55,45 @@ function whereLabel(model) {
 
 function modelsSection() {
   const body = h("div");
-  let changing = false;
-  let servers = null;
+  const st = { changing: false, adding: false, servers: null, counts: new Map(), fresh: null };
 
-  const loadServers = async () => {
+  const loadServers = async (refresh = false) => {
     try {
-      servers = (await api.get("/api/endpoints")).endpoints ?? [];
+      const [{ endpoints }, { groups }] = await Promise.all([
+        api.get("/api/endpoints"),
+        api.get(`/api/chat/models${refresh ? "?refresh=1" : ""}`).catch(() => ({ groups: [] })),
+      ]);
+      st.servers = endpoints ?? [];
+      st.counts = new Map((groups ?? []).filter((g) => g.endpointId).map((g) => [g.endpointId, g.models.length]));
     } catch {
-      servers = [];
+      st.servers = [];
     }
     render();
+  };
+
+  const useModel = async (endpoint, model) => {
+    try {
+      const { model: saved } = await api.post("/api/setup/model", { endpointId: endpoint.id, model });
+      store.state.boot.model = saved;
+      st.fresh = null;
+      render();
+      toast("Model saved.");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const addServer = async (payload) => {
+    const { endpoint, models } = await api.post("/api/endpoints", payload);
+    st.adding = false;
+    st.fresh = { endpoint, models, made: false };
+    // Its only model becomes the default only when there is none yet.
+    if (models.length === 1 && !store.state.boot?.model) {
+      const { model } = await api.post("/api/setup/model", { endpointId: endpoint.id, model: models[0].model });
+      store.state.boot.model = model;
+      st.fresh.made = true;
+    }
+    await loadServers(true);
   };
 
   const removeServer = async (server) => {
@@ -73,11 +102,39 @@ function modelsSection() {
       await api.del(`/api/endpoints/${server.id}`);
       const state = await api.get("/api/state");
       store.state.boot.model = state.model;
+      if (st.fresh?.endpoint.id === server.id) st.fresh = null;
       await loadServers();
       toast("Removed.");
     } catch (e) {
       toast(e.message);
     }
+  };
+
+  /** What a server just added brought, under its row. */
+  const freshNote = ({ endpoint, models, made }) => {
+    const cur = store.state.boot?.model;
+    if (!models.length) {
+      const input = h("input", { class: "input", type: "text", placeholder: "Model name", "aria-label": "Model name", spellcheck: "false" });
+      return h("div", { class: "server-note" },
+        h("p", { text: `${endpoint.label} lists no models. Type the model's name to use it.` }),
+        h("form", { class: "inline", onsubmit: (event) => { event.preventDefault(); if (input.value.trim()) useModel(endpoint, input.value.trim()); } },
+          input, h("button", { class: "btn sm", type: "submit", text: "Use" })));
+    }
+    if (models.length > 1) {
+      return h("div", { class: "server-note" }, h("p", { text: `Connected. Its ${models.length} models are in the model list now.` }),
+        h("button", { class: "btn sm", type: "button", text: "Choose one", onclick: () => { st.changing = true; st.fresh = null; render(); } }));
+    }
+    const only = models[0];
+    const isDefault = cur?.endpointId === endpoint.id && cur?.model === only.model;
+    return h("div", { class: "server-note" },
+      h("p", { text: made || isDefault ? `Connected. ${only.display || only.model} is your default model now.` : `Connected. ${only.display || only.model} is in the model list now.` }),
+      made || isDefault ? null : h("button", { class: "btn sm", type: "button", text: "Use as default", onclick: () => useModel(endpoint, only.model) }));
+  };
+
+  const countText = (server) => {
+    if (!st.counts.has(server.id)) return "";
+    const n = st.counts.get(server.id);
+    return n ? `${n} ${n === 1 ? "model" : "models"}` : "Did not answer";
   };
 
   const render = () => {
@@ -90,23 +147,32 @@ function modelsSection() {
             h("div", { class: "t", text: model ? model.display || model.model : "No model yet" }),
             h("div", { class: "s", text: model ? whereLabel(model) : "Pick one to start chatting." })),
           h("span", { class: "sp" }),
-          h("button", { class: "btn sm", type: "button", text: changing ? "Done" : model ? "Change" : "Choose", onclick: () => { changing = !changing; render(); } }),
+          h("button", { class: "btn sm", type: "button", text: st.changing ? "Done" : model ? "Change" : "Choose", onclick: () => { st.changing = !st.changing; render(); } }),
         ),
-        changing ? h("div", { class: "pad" }, modelPicker({
-          current: model,
-          onSaved: (saved) => { store.state.boot.model = saved; changing = false; render(); loadServers(); toast("Model saved."); },
+        st.changing ? h("div", { class: "pad" }, modelPicker({
+          current: model, adding: false,
+          onSaved: (saved) => { store.state.boot.model = saved; st.changing = false; st.fresh = null; render(); toast("Model saved."); },
         })) : null,
       )),
       h("div", { class: "group" }, h("h3", { text: "Model servers" }), h("div", { class: "card" },
-        servers === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
-          : servers.length === 0 ? h("p", { class: "pad faint", style: { margin: 0 }, text: "None added. Ollama and LM Studio on this computer are found on their own." })
-            : servers.map((server) => h("div", { class: "srow" },
-              icon(server.kind === "cloud" ? "key" : "chip"),
-              h("div", { class: "txt" },
-                h("div", { class: "t", text: server.label }),
-                h("div", { class: "s path", text: [server.baseUrl, server.keySaved ? `key ending ${server.keyHint}` : ""].filter(Boolean).join(" · ") })),
-              h("span", { class: "sp" }),
-              h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${server.label}`, onclick: () => removeServer(server) }))),
+        st.servers === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
+          : st.servers.length === 0 ? h("p", { class: "pad faint server-empty", text: "None added. Ollama and LM Studio on this computer are found on their own." })
+            : st.servers.flatMap((server) => [
+              h("div", { class: `srow${st.fresh?.endpoint.id === server.id ? " fresh" : ""}` },
+                icon(server.kind === "cloud" ? "key" : "chip"),
+                h("div", { class: "txt" },
+                  h("div", { class: "t", text: server.label }),
+                  h("div", { class: "s path", text: [server.baseUrl, server.keySaved ? `key ending ${server.keyHint}` : ""].filter(Boolean).join(" · ") })),
+                h("span", { class: "sp" }),
+                h("span", { class: "count", text: countText(server) }),
+                h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${server.label}`, onclick: () => removeServer(server) })),
+              st.fresh?.endpoint.id === server.id ? freshNote(st.fresh) : null,
+            ]),
+        st.adding
+          ? h("div", { class: "pad add-server" }, serverForm({ onAdd: addServer, onCancel: () => { st.adding = false; render(); } }))
+          : h("button", { class: "srow add-row", type: "button", onclick: () => { st.adding = true; st.fresh = null; render(); body.querySelector(".add-server [aria-label='Address']")?.focus(); } },
+            icon("plus"), h("div", { class: "txt" }, h("div", { class: "t", text: "Add a model server" }),
+              h("div", { class: "s", text: "An address on your network, or a cloud provider's key." }))),
       )),
     );
   };

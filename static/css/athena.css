@@ -238,6 +238,22 @@ select.input { padding-right: 28px; }
 .add-row { width: 100%; text-align: left; }
 .add-row:hover { background: var(--hover); }
 .account-form { border-bottom: 1px solid var(--line); }
+/* Settings, Models: adding a server, and what one just added brought. */
+.add-server { border-top: 1px solid var(--line); }
+.server-empty { margin: 0; border-bottom: 1px solid var(--line); }
+.addr-hint { margin: 2px 0 0; font-size: 12px; }
+.server-form [hidden] { display: none; }
+.addr { display: flex; height: 34px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); transition: border-color .15s; }
+.addr:focus-within { border-color: var(--ink-3); }
+.addr select { flex: none; height: 100%; padding: 0 26px 0 10px; border: 0; border-right: 1px solid var(--line); border-radius: 6px 0 0 6px; background: var(--sunken); color: var(--ink-2); font: 12.5px var(--mono); outline: none; }
+.addr select:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.addr input { flex: 1; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: 0 6px 6px 0; background: transparent; color: var(--ink); font: 13px var(--mono); outline: none; }
+.addr input::placeholder { color: var(--ink-3); }
+.srow .count { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.srow.fresh { background: var(--sunken); }
+.server-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: 12.5px; color: var(--ink-2); }
+.server-note p { margin: 0; }
+.server-note .inline { flex: 1 0 100%; margin-top: 0; }
 .account-form:last-child { border-bottom: 0; }
 .add-kind { padding-bottom: 0; }
 .server-fields { margin-top: 4px; }

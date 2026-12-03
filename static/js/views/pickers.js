@@ -8,7 +8,7 @@
 import { api } from "../api.js";
 import { h, mount, tildePath } from "../dom.js";
 import { icon } from "../icons.js";
-import { errorLine } from "../ui.js";
+import { errorLine, seg } from "../ui.js";
 
 const SHOWN = 4;
 
@@ -86,11 +86,103 @@ export function vaultPicker({ current = null, onChosen } = {}) {
 /* ---------- A model ---------- */
 
 const ADD_KINDS = [
-  { value: "openai-compatible", label: "A server by address" },
+  { value: "openai-compatible", label: "By address" },
   { value: "anthropic", label: "Anthropic" },
   { value: "openai", label: "OpenAI" },
   { value: "gemini", label: "Google Gemini" },
 ];
+
+const STARTS = [
+  { value: "http://", label: "http://" },
+  { value: "https://", label: "https://" },
+  { value: "custom", label: "Custom" },
+];
+
+/** The address to send: the start plus the rest, or the whole box with Custom. Empty stays empty. */
+export function joinAddress(start, rest) {
+  const text = String(rest ?? "").trim();
+  if (!text || start === "custom" || /^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
+  return `${start}${text}`;
+}
+
+/**
+ * The form to add a model server: by address (the start is a choice: http://,
+ * https:// or Custom for the whole address) or a cloud provider with its key.
+ * onAdd(body) posts it; an error it throws shows in the form.
+ */
+export function serverForm({ onAdd, onCancel = null }) {
+  const st = { kind: "openai-compatible", start: "http://", busy: false };
+  const start = h("select", { "aria-label": "Address start" }, STARTS.map((s) => h("option", { value: s.value, text: s.label })));
+  const address = h("input", { type: "text", "aria-label": "Address", spellcheck: "false", autocomplete: "off" });
+  const hint = h("p", { class: "sub addr-hint" });
+  const key = h("input", { class: "input", type: "password", "aria-label": "API key", autocomplete: "off", spellcheck: "false" });
+  const keyLabel = h("span");
+  const name = h("input", { class: "input", type: "text", placeholder: "Optional", "aria-label": "Name", spellcheck: "false" });
+  const addressField = h("label", { class: "field" }, h("span", { text: "Address" }), h("div", { class: "addr" }, start, address), hint);
+  const nameField = h("label", { class: "field" }, h("span", { text: "Name" }), name);
+  const error = h("div");
+  const connect = h("button", { class: "btn primary sm", type: "submit", text: "Connect" });
+
+  const paint = () => {
+    const byAddress = st.kind === "openai-compatible";
+    const custom = st.start === "custom";
+    start.value = st.start;
+    addressField.hidden = !byAddress;
+    nameField.hidden = !byAddress;
+    address.placeholder = custom ? "https://models.example.com/v1" : "192.168.1.20:8080";
+    hint.textContent = custom ? "Type the whole address, with http:// or https:// at the start."
+      : "Ollama uses port 11434, LM Studio 1234, llama.cpp 8080.";
+    keyLabel.textContent = byAddress ? "API key (optional)" : "API key";
+    key.placeholder = byAddress ? "Only if the server needs one" : "API key";
+    connect.disabled = st.busy || null;
+    connect.textContent = st.busy ? "Checking..." : "Connect";
+  };
+
+  start.addEventListener("change", () => { st.start = start.value; paint(); address.focus(); });
+  // A pasted full address moves its start into the choice.
+  address.addEventListener("input", () => {
+    const found = /^(https?:\/\/)(.*)$/i.exec(address.value.trim());
+    if (found && st.start !== "custom") {
+      st.start = found[1].toLowerCase();
+      address.value = found[2];
+      paint();
+    }
+  });
+
+  const form = h("form", {
+    class: "cloud-form server-form",
+    onsubmit: async (event) => {
+      event.preventDefault();
+      const byAddress = st.kind === "openai-compatible";
+      st.busy = true;
+      mount(error);
+      paint();
+      try {
+        await onAdd({
+          provider: st.kind, apiKey: key.value,
+          ...(byAddress ? { baseUrl: joinAddress(st.start, address.value) } : {}),
+          ...(byAddress && name.value.trim() ? { label: name.value.trim() } : {}),
+        });
+      } catch (e) {
+        mount(error, errorLine(e.message));
+      } finally {
+        st.busy = false;
+        if (form.isConnected) paint();
+      }
+    },
+  },
+  h("div", { class: "field" }, h("span", { text: "Kind" }),
+    h("div", null, seg(ADD_KINDS, st.kind, (value) => { st.kind = value; paint(); }, "Kind of server"))),
+  addressField,
+  h("label", { class: "field" }, keyLabel, key),
+  nameField,
+  error,
+  h("div", { class: "actions" },
+    onCancel ? h("button", { class: "btn ghost sm", type: "button", text: "Cancel", onclick: () => onCancel() }) : null,
+    connect));
+  paint();
+  return form;
+}
 
 /** True when a model entry is the saved choice. */
 function isCurrent(cur, m) {
@@ -101,12 +193,12 @@ function isCurrent(cur, m) {
 
 /**
  * Every model the app can use (found on this computer, and on each model
- * server you added), plus a form to add a server by address or a cloud
- * provider with its key.
+ * server you added). With `adding` (first run) it ends with a form to add a
+ * server; Settings adds servers in its own Model servers card.
  */
-export function modelPicker({ current = null, onSaved } = {}) {
+export function modelPicker({ current = null, onSaved, adding = true } = {}) {
   const root = h("div", { class: "picker", role: "radiogroup", "aria-label": "Model" });
-  const st = { loading: true, groups: [], current, error: "", form: false, all: false, busy: false, kind: "openai-compatible", typed: null };
+  const st = { loading: true, groups: [], current, error: "", form: false, all: false, busy: false, typed: null };
 
   async function save(body) {
     st.busy = true;
@@ -139,42 +231,13 @@ export function modelPicker({ current = null, onSaved } = {}) {
   }
 
   async function addServer(body) {
-    st.busy = true;
-    st.error = "";
-    render();
-    try {
-      const { endpoint, models } = await api.post("/api/endpoints", body);
-      st.form = false;
-      // A server that lists no models gets a box to type the model's name.
-      st.typed = models.length ? null : endpoint;
-      await load(true);
-      if (models.length === 1) await save({ endpointId: endpoint.id, model: models[0].model });
-    } catch (error) {
-      st.error = error.message;
-      st.busy = false;
-      render();
-    }
-  }
-
-  function addForm() {
-    const select = h("select", { class: "input", "aria-label": "Kind of server", onchange: (event) => { st.kind = event.target.value; render(); } },
-      ADD_KINDS.map((k) => h("option", { value: k.value, selected: k.value === st.kind || null, text: k.label })));
-    const isServer = st.kind === "openai-compatible";
-    const address = h("input", { class: "input", type: "text", placeholder: "http://192.168.1.20:8080", "aria-label": "Address", spellcheck: "false" });
-    const key = h("input", { class: "input", type: "password", placeholder: isServer ? "Only if the server needs one" : "API key", "aria-label": "API key", autocomplete: "off", spellcheck: "false" });
-    const name = h("input", { class: "input", type: "text", placeholder: "Optional", "aria-label": "Name", spellcheck: "false" });
-    return h("form", {
-      class: "cloud-form",
-      onsubmit: (event) => {
-        event.preventDefault();
-        addServer({ provider: st.kind, baseUrl: isServer ? address.value : undefined, apiKey: key.value, label: name.value || undefined });
-      },
-    },
-    h("label", { class: "field" }, h("span", { text: "Kind" }), select),
-    isServer ? h("label", { class: "field" }, h("span", { text: "Address" }), address) : null,
-    h("label", { class: "field" }, h("span", { text: isServer ? "API key (optional)" : "API key" }), key),
-    isServer ? h("label", { class: "field" }, h("span", { text: "Name" }), name) : null,
-    h("div", { class: "actions" }, h("button", { class: "btn primary sm", type: "submit", disabled: st.busy || null, text: st.busy ? "Checking..." : "Connect" })));
+    const { endpoint, models } = await api.post("/api/endpoints", body);
+    st.form = false;
+    // A server that lists no models gets a box to type the model's name.
+    st.typed = models.length ? null : endpoint;
+    await load(true);
+    // Its only model is picked when there is no model yet; a chosen one stays.
+    if (models.length === 1 && !st.current) await save({ endpointId: endpoint.id, model: models[0].model });
   }
 
   function typedForm(endpoint) {
@@ -203,11 +266,12 @@ export function modelPicker({ current = null, onSaved } = {}) {
       models.length > SHOWN && !st.all ? h("button", { class: "more", type: "button", text: `Show all ${models.length}`, onclick: () => { st.all = true; render(); } }) : null,
       unreachable.map((g) => h("p", { class: "sub", text: `${g.label} did not answer.` })),
       models.length === 0 && !unreachable.length ? h("p", { class: "sub" }, "No model found yet. ",
-        h("a", { href: "https://ollama.com", target: "_blank", rel: "noopener noreferrer", text: "Get Ollama" }), ", add a server below, or ",
+        h("a", { href: "https://ollama.com", target: "_blank", rel: "noopener noreferrer", text: "Get Ollama" }), adding ? ", add a server below, or " : ", add a server under Model servers, or ",
         h("button", { class: "more", type: "button", style: { marginTop: 0 }, text: "check again", onclick: () => load(true) }), ".") : null,
       st.typed ? h("div", null, h("p", { class: "sub", text: `${st.typed.label} lists no models. Type the model's name.` }), typedForm(st.typed)) : null,
-      option({ checked: st.form, iconName: "plus", name: "Add a model server", meta: "An address or an API key", disabled: st.busy, onClick: () => { st.form = !st.form; render(); } }),
-      st.form ? addForm() : null,
+      adding ? option({ checked: st.form, iconName: "plus", name: "Add a model server", meta: "An address or an API key", disabled: st.busy, onClick: () => { st.form = !st.form; render(); } })
+        : models.length ? h("p", { class: "sub", text: "Missing one? Add its server under Model servers." }) : null,
+      adding && st.form ? serverForm({ onAdd: addServer }) : null,
       st.error ? errorLine(st.error) : null,
     );
   }

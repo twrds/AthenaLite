@@ -13,6 +13,9 @@ let entries = [
 let mailAccounts = [];
 let testFails = false;
 let outlookStatus = { available: false, reason: "Outlook on this PC needs Windows and classic Outlook.", stores: [] };
+let serverModels = { e1: [{ model: "box-a", display: "box-a" }, { model: "box-b", display: "box-b" }] };
+let nextModels = [];
+let serverCount = 1;
 let servers = [{ id: "e1", label: "Box", provider: "openai-compatible", baseUrl: "http://box.local:8080/v1", kind: "server", host: "box.local", keySaved: true, keyHint: "wxyz" }];
 
 let calendars = [];
@@ -58,7 +61,16 @@ const routes = {
   "POST /api/prefs/search-key": () => ({ saved: true }),
   "GET /api/chat/models": () => ({ groups: [{ label: "Ollama", kind: "local", models: [
     { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "qwen3:14b", display: "qwen3:14b" },
-    { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "llama3:8b", display: "llama3:8b" }] }] }),
+    { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", label: "Ollama", model: "llama3:8b", display: "llama3:8b" }] },
+  ...servers.map((e) => ({ label: e.label, kind: "server", endpointId: e.id, models: (serverModels[e.id] ?? []).map((m) => ({ kind: "server", endpointId: e.id, label: e.label, ...m })) }))] }),
+  "POST /api/endpoints": (body) => {
+    if (body.provider === "openai-compatible" && !body.baseUrl) throw { status: 400, kind: "bad-request", message: "Type the server's address, such as http://192.168.1.20:8080." };
+    const id = `e${++serverCount}`;
+    const endpoint = { id, label: body.label || "studio.local", provider: body.provider, baseUrl: body.baseUrl, kind: "server", host: "studio.local", keySaved: false, keyHint: "" };
+    servers = [...servers, endpoint];
+    serverModels[id] = nextModels;
+    return { endpoint, models: nextModels };
+  },
   "GET /api/endpoints": () => ({ endpoints: servers }),
   "GET /api/mail/accounts": () => ({ accounts: mailAccounts, settings: {} }),
   "GET /api/mail/guess": (_, url) => ({ imapHost: "imap.fastmail.example", imapPort: 993, imapTls: true, smtpHost: "smtp.fastmail.example", smtpPort: 465, smtpTls: true,
@@ -84,8 +96,9 @@ const routes = {
     return { ok: true };
   },
   "DELETE /api/mail/accounts/a1": () => { mailAccounts = []; return { ok: true }; },
-  "DELETE /api/endpoints/e1": () => { servers = []; return { ok: true }; },
-  "POST /api/setup/model": (body) => ({ model: { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
+  "POST /api/setup/model": (body) => ({ model: body.endpointId
+    ? { kind: "server", endpointId: body.endpointId, label: "Studio", host: "studio.local", model: body.model, display: body.model }
+    : { kind: "local", provider: body.provider, label: "Ollama", baseUrl: body.baseUrl, model: body.model } }),
   "GET /api/setup/vaults": () => ({ vaults: [], current: state.vault, suggested: "~/Documents/Athena Vault" }),
   "GET /api/schedules/python": () => python,
   "POST /api/schedules/python/fetch": () => { python = { ...python, fetching: true }; return python; },
@@ -105,24 +118,156 @@ await test("Settings opens on Models with the current model", () => {
   assert.equal(document.querySelector('.side [aria-current="page"]').dataset.area, "settings");
 });
 
-await test("changing the model shows the models found and saves a pick", async () => {
+await test("changing the model shows the models found and saves a pick, with no form to add a server", async () => {
   click(byText(".spane button", "Change"));
   await settle();
-  const options = [...pane().querySelectorAll('[aria-label="Model"] .opt')].map(text);
+  const picker = pane().querySelector('[aria-label="Model"]');
+  const options = [...picker.querySelectorAll(".opt")].map(text);
   assert.deepEqual(options.slice(0, 2), ["qwen3:14bOllama", "llama3:8bOllama"]);
+  assert.ok(!options.some((o) => o.startsWith("Add a model server")), "adding is under Model servers");
+  assert.equal(picker.querySelector("form"), null);
+  assert.match(text(picker), /Missing one\? Add its server under Model servers\./);
   click(byText('[aria-label="Model"] .opt', "llama3:8b"));
   await settle();
   assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { kind: "local", provider: "ollama", baseUrl: "http://127.0.0.1:11434", model: "llama3:8b" });
   assert.match(text(pane()), /llama3:8bOllama on this computer/);
 });
 
-await test("model servers are listed and can be removed", async () => {
+const serverCard = () => byText(".spane .group", "Model servers");
+const form = () => serverCard().querySelector(".server-form");
+const startOf = () => form().querySelector('[aria-label="Address start"]');
+const addressOf = () => form().querySelector('[aria-label="Address"]');
+function typeAddress(value) {
+  addressOf().value = value;
+  addressOf().dispatchEvent(new window.Event("input"));
+}
+function submit() {
+  form().dispatchEvent(new window.Event("submit", { cancelable: true }));
+}
+const sent = () => calls.filter((c) => c.method === "POST" && c.path === "/api/endpoints").at(-1)?.body;
+
+await test("model servers are listed with how many models each has, and end with Add a model server", async () => {
   await settle(40);
   const row = byText(".spane .srow", "Box");
   assert.match(text(row), /http:\/\/box\.local:8080\/v1 · key ending wxyz/);
-  window.confirm = () => true;
-  click(row.querySelector('[aria-label="Remove Box"]'));
+  assert.equal(text(row.querySelector(".count")), "2 models");
+  const add = serverCard().querySelector(".add-row");
+  assert.equal(text(add), "Add a model serverAn address on your network, or a cloud provider's key.");
+  assert.equal(form(), null);
+});
+
+await test("Add a model server opens the form in the card: http:// is picked and you type the rest", async () => {
+  click(serverCard().querySelector(".add-row"));
+  await settle();
+  assert.equal(serverCard().querySelector(".add-row"), null);
+  assert.deepEqual([...form().querySelectorAll('[aria-label="Kind of server"] button')].map(text), ["By address", "Anthropic", "OpenAI", "Google Gemini"]);
+  assert.deepEqual([...startOf().options].map((o) => o.textContent), ["http://", "https://", "Custom"]);
+  assert.equal(startOf().value, "http://");
+  assert.equal(addressOf().placeholder, "192.168.1.20:8080");
+  assert.equal(document.activeElement, addressOf());
+  assert.equal(text(form().querySelector(".addr-hint")), "Ollama uses port 11434, LM Studio 1234, llama.cpp 8080.");
+});
+
+await test("a pasted full address moves its start into the choice", () => {
+  typeAddress("https://models.example.com/v1");
+  assert.equal(startOf().value, "https://");
+  assert.equal(addressOf().value, "models.example.com/v1");
+  typeAddress("http://10.0.0.5:1234");
+  assert.equal(startOf().value, "http://");
+  assert.equal(addressOf().value, "10.0.0.5:1234");
+});
+
+await test("Custom takes the whole address as typed", async () => {
+  startOf().value = "custom";
+  startOf().dispatchEvent(new window.Event("change"));
+  assert.equal(addressOf().placeholder, "https://models.example.com/v1");
+  assert.equal(text(form().querySelector(".addr-hint")), "Type the whole address, with http:// or https:// at the start.");
+  typeAddress("https://gateway.example.com/llm/v1");
+  assert.equal(startOf().value, "custom", "Custom keeps the start you typed");
+  assert.equal(addressOf().value, "https://gateway.example.com/llm/v1");
+  nextModels = [];
+  submit();
   await settle(60);
+  assert.equal(sent().baseUrl, "https://gateway.example.com/llm/v1");
+});
+
+await test("a server that lists no models asks for the model's name", async () => {
+  const note = serverCard().querySelector(".server-note");
+  assert.match(text(note), /studio\.local lists no models\. Type the model's name to use it\./);
+  note.querySelector('[aria-label="Model name"]').value = "my-model";
+  note.querySelector("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle(40);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { endpointId: "e2", model: "my-model" });
+  assert.match(text(byText(".spane .group", "Default model")), /my-modelOn studio\.local/);
+  assert.equal(serverCard().querySelector(".server-note"), null);
+});
+
+await test("a new server keeps the default model and offers Use as default", async () => {
+  const before = calls.filter((c) => c.path === "/api/setup/model").length;
+  click(serverCard().querySelector(".add-row"));
+  await settle();
+  assert.equal(startOf().value, "http://");
+  typeAddress("192.168.1.31:1234");
+  form().querySelector('[aria-label="Name"]').value = "Studio";
+  nextModels = [{ model: "qwen3-coder:30b", display: "qwen3-coder:30b" }];
+  submit();
+  await settle(60);
+  assert.deepEqual(sent(), { provider: "openai-compatible", apiKey: "", baseUrl: "http://192.168.1.31:1234", label: "Studio" });
+  assert.equal(calls.filter((c) => c.path === "/api/setup/model").length, before, "the default stays");
+  assert.match(text(byText(".spane .group", "Default model")), /my-model/);
+  const row = serverCard().querySelector(".srow.fresh");
+  assert.match(text(row), /Studio/);
+  assert.equal(text(row.querySelector(".count")), "1 model");
+  const note = serverCard().querySelector(".server-note");
+  assert.match(text(note), /Connected\. qwen3-coder:30b is in the model list now\./);
+  click(byText(".server-note button", "Use as default"));
+  await settle(40);
+  assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { endpointId: "e3", model: "qwen3-coder:30b" });
+  assert.match(text(byText(".spane .group", "Default model")), /qwen3-coder:30b/);
+});
+
+await test("a server with several models offers Choose one, which opens the model list", async () => {
+  click(serverCard().querySelector(".add-row"));
+  await settle();
+  typeAddress("192.168.1.40:8080");
+  nextModels = [{ model: "a", display: "a" }, { model: "b", display: "b" }, { model: "c", display: "c" }];
+  submit();
+  await settle(60);
+  assert.match(text(serverCard().querySelector(".server-note")), /Connected\. Its 3 models are in the model list now\./);
+  click(byText(".server-note button", "Choose one"));
+  await settle(40);
+  assert.ok(pane().querySelector('[aria-label="Model"]'));
+  click(byText(".spane button", "Done"));
+});
+
+await test("a cloud provider asks for its key only, an empty address is refused in words, Cancel closes", async () => {
+  click(serverCard().querySelector(".add-row"));
+  await settle();
+  click(byText('[aria-label="Kind of server"] button', "Anthropic"));
+  assert.equal(addressOf().closest(".field").hidden, true);
+  assert.equal(form().querySelector('[aria-label="Name"]').closest(".field").hidden, true);
+  assert.equal(text(byText(".server-form .field", "API key")).startsWith("API key"), true);
+  assert.equal(form().querySelector('[aria-label="API key"]').placeholder, "API key");
+  click(byText('[aria-label="Kind of server"] button', "By address"));
+  assert.equal(addressOf().closest(".field").hidden, false);
+  assert.equal(form().querySelector('[aria-label="API key"]').placeholder, "Only if the server needs one");
+  submit();
+  await settle(40);
+  assert.match(text(form().querySelector(".error")), /Type the server's address/);
+  click(byText(".server-form button", "Cancel"));
+  assert.equal(form(), null);
+  assert.ok(serverCard().querySelector(".add-row"));
+});
+
+await test("model servers can be removed", async () => {
+  window.confirm = () => true;
+  for (const id of ["e1", "e2", "e3", "e4"]) {
+    routes[`DELETE /api/endpoints/${id}`] = () => { servers = servers.filter((e) => e.id !== id); return { ok: true }; };
+  }
+  for (const label of ["Box", "studio.local", "Studio", "studio.local"]) {
+    click(byText(".spane .srow", label).querySelector(`[aria-label="Remove ${label}"]`));
+    await settle(60);
+  }
   assert.ok(calls.some((c) => c.method === "DELETE" && c.path === "/api/endpoints/e1"));
   assert.match(text(pane()), /None added\./);
 });

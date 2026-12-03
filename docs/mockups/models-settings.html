@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings, Models mockup · Athena Lite</title>
+<!-- Uses the app's own stylesheet and icons. Serve the repo root:
+     python3 -m http.server 8766 --bind 127.0.0.1
+     then open http://127.0.0.1:8766/docs/mockups/models-settings.html (add ?theme=dark) -->
+<link rel="stylesheet" href="../../static/css/athena.css">
+<style>
+/* ---------- Mockup page ---------- */
+.mock { max-width: 1180px; margin: 0 auto; padding: 36px 32px 80px; }
+.mock h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+.mock > .mock-top .lede { max-width: 780px; margin: 0; color: var(--ink-2); line-height: 1.6; }
+.mock-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.mock > h2 { margin: 40px 0 4px; font-size: 16px; font-weight: 600; }
+.mock > h2 + p { margin: 0 0 16px; max-width: 780px; font-size: 13.5px; color: var(--ink-2); line-height: 1.55; }
+.mock-frame { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; }
+.mock-frame .settings { min-height: 560px; }
+.mock-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.mock-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.mock-note { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+.mock-note b { color: var(--ink); font-weight: 600; }
+.mock-note ol, .mock-note ul { margin: 6px 0 0; padding-left: 18px; }
+.mock-note li { margin-top: 4px; }
+
+/* ---------- New (would go in athena.css) ---------- */
+
+/* The Model servers card ends with one row to add a server; the form opens in its place. */
+.add-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 16px; border-radius: 0 0 var(--r-lg) var(--r-lg); color: var(--ink-2); font-size: 13.5px; text-align: left; }
+.add-row:hover { background: var(--hover); color: var(--ink); }
+.add-row:active { background: var(--press); }
+.add-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.add-form { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+.add-form-head { display: flex; align-items: center; gap: 10px; }
+.add-form-head b { flex: 1; font-weight: 500; }
+.add-form .field:first-of-type { margin-top: 12px; }
+.add-form .hint { margin: 2px 0 0; text-align: left; font-size: 12px; color: var(--ink-3); }
+.add-form .actions { margin-top: 16px; }
+
+/* An address: the start (http://, https:// or Custom) and the rest, as one box. */
+.addr { display: flex; height: 34px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); transition: border-color .15s; }
+.addr:focus-within { border-color: var(--ink-3); }
+.addr select { flex: none; height: 100%; padding: 0 26px 0 10px; border: 0; border-right: 1px solid var(--line); border-radius: 6px 0 0 6px; background: var(--sunken); color: var(--ink-2); font: 12.5px var(--mono); outline: none; }
+.addr select:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.addr input { flex: 1; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: 0 6px 6px 0; background: transparent; color: var(--ink); font: 13px var(--mono); outline: none; }
+.addr input::placeholder { color: var(--ink-3); }
+
+/* A server just added: a short line under its row. */
+.srow.fresh { background: var(--sunken); }
+.srow .count { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.added { margin: 0; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: 12.5px; color: var(--ink-2); }
+.added .btn { margin-left: 8px; }
+</style>
+</head>
+<body>
+<main class="mock">
+  <div class="mock-top">
+    <div>
+      <h1>Settings, Models</h1>
+      <p class="lede">Default model and Model servers become two separate parts of the page. Change on the default model only picks a
+        model. Adding a server happens in the Model servers card, which has its own Add a model server row. The address has a
+        start you pick (http://, https:// or Custom), so you type only the rest.</p>
+    </div>
+    <button class="btn" id="theme" type="button">Dark</button>
+  </div>
+
+  <h2>1. The page</h2>
+  <p>Try it: Change opens the model list, Add a model server opens the form, and the address start is a real choice. The buttons
+    jump to each state.</p>
+  <div class="mock-ctl" id="ctl"></div>
+  <div class="mock-frame"><div class="settings">
+    <nav class="snav" aria-label="Settings sections" id="nav"></nav>
+    <div class="spane"><div class="wrap" id="pane"></div></div>
+  </div></div>
+
+  <h2>2. What changes</h2>
+  <p>Only the Models page and the add form. The server check, the key storage and what a model is used for stay as they are.</p>
+  <div class="mock-grid">
+    <div class="mock-note"><b>Now</b>
+      <ul>
+        <li>Adding a server is the last row inside Change, under the model list.</li>
+        <li>The address is one box, and you type http:// each time. A missing http:// is already added for you, but the box does not say so.</li>
+        <li>A server with exactly one model becomes the default as soon as it is added, even when you had one.</li>
+        <li>A server row shows its address and key, with Remove.</li>
+      </ul>
+    </div>
+    <div class="mock-note"><b>After</b>
+      <ul>
+        <li>Change lists models only, with a line pointing at Model servers.</li>
+        <li>Model servers ends with Add a model server. The form opens in the card.</li>
+        <li>The address start is a choice: http:// (picked), https://, or Custom to type the whole address. Pasting a full address
+          into the box moves its start into the choice.</li>
+        <li>Adding a server never changes the default, except when there is none yet. The new row says how many models it has, with
+          Use as default when it has one.</li>
+        <li>A server row also shows how many models it has.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>3. For you to decide</h2>
+  <div class="mock-note">
+    <ol>
+      <li><b>First run</b> keeps one list with Add a model server in it, since it asks for one thing only. It gets the same address
+        start choice. (Recommended.)</li>
+      <li><b>Custom</b> still has to be an http or https address, as the server check allows only those. It is for addresses where
+        the start is easier to paste whole, such as https://models.example.com/v1. Should Custom allow anything else?</li>
+      <li><b>A new server with one model</b>: today it becomes the default at once. The mockup keeps the default and offers Use as
+        default instead. (Recommended.)</li>
+    </ol>
+  </div>
+</main>
+
+<script type="module">
+import { h, mount } from "../../static/js/dom.js";
+import { icon } from "../../static/js/icons.js";
+import { seg } from "../../static/js/ui.js";
+
+const SECTIONS = ["Models", "Mail", "Calendar", "Connections", "Skills", "Memory", "Claude Desktop", "Privacy", "General"];
+mount(document.getElementById("nav"),
+  SECTIONS.map((s) => h("a", { class: "nav", href: "#", "aria-current": s === "Models" ? "page" : null, text: s, onclick: (e) => e.preventDefault() })),
+  h("label", { class: "adv" }, h("span", { class: "switch" }), "Show advanced"));
+
+const MODELS = [
+  { name: "qwen3:14b", meta: "Ollama on this computer" },
+  { name: "gemma3:12b", meta: "Ollama on this computer" },
+  { name: "llama-3.3-70b", meta: "Mac mini" },
+  { name: "claude-sonnet-5-5", meta: "Anthropic" },
+];
+const SERVERS = [
+  { label: "Mac mini", detail: "http://192.168.1.20:8080", models: 1, icon: "chip" },
+  { label: "Anthropic", detail: "key ending 4f2a", models: 6, icon: "key" },
+];
+const KINDS = [
+  { value: "address", label: "By address" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "openai", label: "OpenAI" },
+  { value: "gemini", label: "Google Gemini" },
+];
+
+const st = { changing: false, adding: false, kind: "address", start: "http://", host: "", added: false, current: "qwen3:14b" };
+
+function addressField() {
+  const custom = st.start === "custom";
+  const select = h("select", { "aria-label": "Address start", onchange: (e) => { st.start = e.target.value; render(); queueMicrotask(() => document.getElementById("host")?.focus()); } },
+    ["http://", "https://", "custom"].map((v) => h("option", { value: v, selected: v === st.start || null, text: v === "custom" ? "Custom" : v })));
+  const input = h("input", {
+    id: "host", type: "text", value: st.host, spellcheck: "false", "aria-label": custom ? "Whole address" : "Address",
+    placeholder: custom ? "https://models.example.com/v1" : "192.168.1.20:8080",
+    oninput: (e) => {
+      // A pasted full address moves its start into the choice.
+      const m = /^(https?:\/\/)(.*)$/i.exec(e.target.value);
+      st.host = e.target.value;
+      if (m && !custom) { st.start = m[1].toLowerCase(); st.host = m[2]; render(); document.getElementById("host").focus(); }
+    },
+  });
+  return h("label", { class: "field" }, h("span", { text: "Address" }),
+    h("div", { class: "addr" }, select, input),
+    h("p", { class: "hint", text: custom ? "Type the whole address, with http:// or https:// at the start."
+      : "Ollama uses port 11434, LM Studio 1234, llama.cpp 8080." }));
+}
+
+function addForm() {
+  const byAddress = st.kind === "address";
+  return h("form", { class: "add-form", onsubmit: (e) => { e.preventDefault(); st.adding = false; st.added = true; render(); } },
+    h("div", { class: "add-form-head" }, h("b", { text: "Add a model server" }),
+      h("button", { class: "icon-btn", type: "button", "aria-label": "Close", title: "Close", onclick: () => { st.adding = false; render(); } }, icon("close", { size: 14 }))),
+    h("div", { class: "field" }, h("span", { text: "Kind" }), h("div", null, seg(KINDS, st.kind, (v) => { st.kind = v; render(); }, "Kind of server"))),
+    byAddress ? addressField() : null,
+    h("label", { class: "field" }, h("span", { text: byAddress ? "API key (optional)" : "API key" }),
+      h("input", { class: "input", type: "password", placeholder: byAddress ? "Only if the server needs one" : "API key", autocomplete: "off", "aria-label": "API key" })),
+    byAddress ? h("label", { class: "field" }, h("span", { text: "Name" }), h("input", { class: "input", type: "text", placeholder: "Optional", "aria-label": "Name" })) : null,
+    h("div", { class: "actions" },
+      h("button", { class: "btn ghost sm", type: "button", text: "Cancel", onclick: () => { st.adding = false; render(); } }),
+      h("button", { class: "btn primary sm", type: "submit", text: "Connect" })));
+}
+
+function picker() {
+  return h("div", { class: "pad" }, h("div", { class: "picker", role: "radiogroup", "aria-label": "Model" },
+    (st.added ? [...MODELS, { name: "qwen3-coder:30b", meta: "Studio" }] : MODELS).map((m) => h("button", {
+      class: "opt", type: "button", role: "radio", "aria-checked": String(m.name === st.current),
+      onclick: () => { st.current = m.name; st.changing = false; render(); },
+    }, icon(m.meta === "Anthropic" ? "key" : "chip"), h("span", { class: "name", text: m.name }), h("span", { class: "meta", text: m.meta }))),
+    h("p", { class: "sub" }, "Missing one? Add its server under Model servers.")));
+}
+
+function render() {
+  const cur = MODELS.find((m) => m.name === st.current) ?? { name: st.current, meta: "Studio" };
+  const servers = st.added ? [...SERVERS, { label: "Studio", detail: "http://192.168.1.31:1234", models: 1, icon: "chip", fresh: true }] : SERVERS;
+  mount(document.getElementById("pane"),
+    h("section", null,
+      h("h1", { class: "title", style: { fontSize: "26px" }, text: "Models" }),
+      h("p", { class: "lede", text: "The model the chat and agents use, and the servers you added." }),
+      h("div", { class: "group" }, h("h3", { text: "Default model" }), h("div", { class: "card" },
+        h("div", { class: "srow" }, icon(cur.meta === "Anthropic" ? "key" : "chip"),
+          h("div", { class: "txt" }, h("div", { class: "t", text: cur.name }), h("div", { class: "s", text: cur.meta })),
+          h("span", { class: "sp" }),
+          h("button", { class: "btn sm", type: "button", text: st.changing ? "Done" : "Change", onclick: () => { st.changing = !st.changing; render(); } })),
+        st.changing ? picker() : null)),
+      h("div", { class: "group" }, h("h3", { text: "Model servers" }), h("div", { class: "card" },
+        servers.flatMap((s) => [
+          h("div", { class: `srow${s.fresh ? " fresh" : ""}` }, icon(s.icon),
+            h("div", { class: "txt" }, h("div", { class: "t", text: s.label }), h("div", { class: "s path", text: s.detail })),
+            h("span", { class: "sp" }),
+            h("span", { class: "count", text: `${s.models} ${s.models === 1 ? "model" : "models"}` }),
+            h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": `Remove ${s.label}` })),
+          s.fresh && st.current !== "qwen3-coder:30b" ? h("p", { class: "added" }, "Connected. qwen3-coder:30b is in the model list now.",
+            h("button", { class: "btn sm", type: "button", text: "Use as default", onclick: () => { st.current = "qwen3-coder:30b"; render(); } })) : null,
+        ]),
+        st.adding ? addForm()
+          : h("button", { class: "add-row", type: "button", onclick: () => { st.adding = true; render(); } }, icon("plus", { size: 15 }), "Add a model server"))),
+    ));
+}
+
+const STATES = {
+  "At rest": { changing: false, adding: false, added: false, start: "http://", host: "", kind: "address", current: "qwen3:14b" },
+  "Change default": { changing: true, adding: false, added: false },
+  "Add a server": { changing: false, adding: true, kind: "address", start: "http://", host: "" },
+  "Custom address": { changing: false, adding: true, kind: "address", start: "custom", host: "" },
+  "A cloud key": { changing: false, adding: true, kind: "anthropic" },
+  "Just added": { changing: false, adding: false, added: true, start: "http://", host: "192.168.1.31:1234", current: "qwen3:14b" },
+};
+mount(document.getElementById("ctl"), Object.entries(STATES).map(([label, s]) =>
+  h("button", { class: "btn sm", type: "button", text: label, onclick: () => { Object.assign(st, STATES["At rest"], s); render(); } })));
+render();
+
+const theme = document.getElementById("theme");
+function setTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  theme.textContent = dark ? "Light" : "Dark";
+}
+if (new URLSearchParams(location.search).get("theme") === "dark") setTheme(true);
+theme.addEventListener("click", () => setTheme(document.documentElement.dataset.theme !== "dark"));
+</script>
+</body>
+</html>

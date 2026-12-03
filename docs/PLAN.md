@@ -545,6 +545,14 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.4.4**: Settings, Models (plan `docs/PLAN-models-settings.md`, mockup `docs/mockups/models-settings.html`).
+   - Default model and Model servers are separate: Change only picks a model, and Model servers ends with its own Add
+     a model server row. Each server row shows how many models it has.
+   - The address start is a choice: http:// (picked), https:// or Custom for the whole address. Pasting a full
+     address moves its start into the choice. First run gets the same form.
+   - A new server's model becomes the default only when there is none yet; otherwise its row offers Use as default,
+     Choose one, or a box for the model's name when the server lists none.
+
    **0.4.3**: a workflow file brings what the workflow needs (`src/workflowfiles.py`, plan
    `docs/PLAN-workflow-import.md`).
    - Export (file version 2) carries the Vault folders the workflow names (a Python step's Vault files, an agent's

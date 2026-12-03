@@ -111,19 +111,18 @@ await test("a cloud provider asks for a key and no address", async () => {
   click(byText('[aria-label="Model"] .opt', "Add a model server"));
   await settle();
   const form = document.querySelector(".cloud-form");
-  const kind = form.querySelector('[aria-label="Kind of server"]');
-  assert.equal(kind.value, "openai-compatible");
-  assert.ok(form.querySelector('[aria-label="Address"]'));
+  const kinds = () => [...form.querySelectorAll('[aria-label="Kind of server"] button')];
+  assert.deepEqual(kinds().map(text), ["By address", "Anthropic", "OpenAI", "Google Gemini"]);
+  assert.equal(form.querySelector('[aria-label="Kind of server"] [aria-pressed="true"]').textContent, "By address");
+  const address = form.querySelector('[aria-label="Address"]');
+  assert.equal(address.closest(".field").hidden, false);
+  assert.equal(form.querySelector('[aria-label="Address start"]').value, "http://");
   assert.equal(text(byText(".cloud-form .field", "API key")), "API key (optional)");
-  kind.value = "anthropic";
-  kind.dispatchEvent(new window.Event("change"));
-  await settle();
-  assert.equal(document.querySelector('.cloud-form [aria-label="Address"]'), null);
+  click(byText('[aria-label="Kind of server"] button', "Anthropic"));
+  assert.equal(address.closest(".field").hidden, true);
   assert.equal(text(byText(".cloud-form .field span", "API key")), "API key");
-  const again = document.querySelector('.cloud-form [aria-label="Kind of server"]');
-  again.value = "openai-compatible";
-  again.dispatchEvent(new window.Event("change"));
-  await settle();
+  click(byText('[aria-label="Kind of server"] button', "By address"));
+  assert.equal(address.closest(".field").hidden, false);
 });
 
 await test("an empty address is refused in words", async () => {
@@ -133,13 +132,13 @@ await test("an empty address is refused in words", async () => {
   assert.match(text(document.querySelector('[aria-label="Model"] .error')), /Type the server's address/);
 });
 
-await test("a server by address: no key needed, its only model is picked", async () => {
+await test("a server by address: http:// is put in front, no key needed, and with no model yet its only model is picked", async () => {
   const form = document.querySelector(".cloud-form");
   form.querySelector('[aria-label="Address"]').value = "box.local:8080";
   form.dispatchEvent(new window.Event("submit", { cancelable: true }));
   await settle(60);
   const sent = calls.filter((c) => c.path === "/api/endpoints").at(-1).body;
-  assert.deepEqual(sent, { provider: "openai-compatible", baseUrl: "box.local:8080", apiKey: "" });
+  assert.deepEqual(sent, { provider: "openai-compatible", apiKey: "", baseUrl: "http://box.local:8080" });
   assert.deepEqual(calls.filter((c) => c.path === "/api/setup/model").at(-1).body, { endpointId: "e1", model: "/srv/models/qwen3-8b" });
   const chosen = document.querySelector('[aria-label="Model"] .opt[aria-checked="true"]');
   assert.equal(text(chosen), "qwen3-8bbox.local");

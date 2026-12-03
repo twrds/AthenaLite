@@ -79,7 +79,8 @@ Athena needs one model. Either:
 - Install [Ollama](https://ollama.com), then run `ollama pull qwen3:14b` (or a smaller model if
   your computer has less than 16 GB of memory). Athena finds it on its own.
 - Or add a model server you already run (LM Studio, vLLM, llama.cpp, mlx-lm, a computer on your
-  network) by its address in Settings, Models. An API key is only needed if the server asks for one.
+  network) by its address in Settings, Models, Model servers. http:// is filled in for you; pick https:// or
+  Custom when the address needs it. An API key is only needed if the server asks for one.
 - Or paste an API key from a cloud provider in Settings, Models.
 
 ### Optional
