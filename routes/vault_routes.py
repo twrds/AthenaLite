@@ -84,7 +84,9 @@ async def upload(folder: str = "", file: UploadFile = File(...), db: Session = D
     root, target_dir = vault._writable(_root(db), folder)
     if not target_dir.is_dir():
         raise BadRequest("That folder does not exist.")
-    name = re.sub(r"[\x00-\x1f<>:\"/\\|?*]", "_", Path(file.filename or "file").name).strip(" .")[:150] or "file"
+    # The part after the last / or \, read the same on every system (Path on Windows takes "a:" for a drive).
+    base = re.split(r"[/\\]", file.filename or "file")[-1]
+    name = re.sub(r"[\x00-\x1f<>:\"|?*]", "_", base).strip(" .")[:150] or "file"
     target = target_dir / name
     stem, suffix = target.stem, target.suffix
     number = 2
