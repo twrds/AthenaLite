@@ -42,6 +42,8 @@ def vault(tmp_path) -> Path:
     (folder / "Projects" / "site" / "package.json").write_text("{}")
     return folder
 
+SITE = os.path.join("Vault", "Projects", "site")  # as display() shows it on this system
+
 
 def ctx_for(vault: Path, **changes) -> ToolContext:
     ctx = ToolContext(vault=vault, docker=True)
@@ -160,6 +162,7 @@ def test_the_time_limit_stops_the_container(docker, vault, env) -> None:
     assert any(c[0] == "kill" for c in docker.calls())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="sh stands in for the container")
 def test_long_output_keeps_its_end(docker, vault, env) -> None:
     (docker.state / "images").write_text("node:22")
     result = asyncio.run(dockerbox.run_commands("node:22", "i=0; while [ $i -lt 3000 ]; do echo line $i; i=$((i+1)); done",
@@ -184,7 +187,7 @@ def test_chat_runs_without_the_internet_and_asks_for_it(docker, vault) -> None:
     assert chattools.decide("docker_run", call(), ctx_for(vault)).action == "allow"
     ask = chattools.decide("docker_run", call(internet=True), ctx_for(vault))
     assert (ask.action, ask.title) == ("ask", "Run in Docker with the internet?")
-    assert "Image: node:22" in ask.detail and "Folder: Vault/Projects/site" in ask.detail and "npm test" in ask.detail
+    assert "Image: node:22" in ask.detail and f"Folder: {SITE}" in ask.detail and "npm test" in ask.detail
     first = chattools.decide("docker_run", call(), ctx_for(vault, mode="ask"))
     assert (first.action, first.title) == ("ask", "Run these commands in Docker?")
 
@@ -253,7 +256,7 @@ def test_the_tool_says_how_it_went(docker, vault, env) -> None:
     ok = asyncio.run(dockertools.docker_run(call(commands="echo all good"), ctx))
     assert ok.ok and ok.step == "Ran in Docker (node:22): echo all good"
     assert ok.content.startswith("Exit code 0 after ") and "all good" in ok.content
-    assert "Image node:22, folder Vault/Projects/site at /work, internet off." in ok.content
+    assert f"Image node:22, folder {SITE} at /work, internet off." in ok.content
     failed = asyncio.run(dockertools.docker_run(call(commands="echo broken; exit 3"), ctx))
     assert not failed.ok and failed.step == "Ran in Docker (node:22), exit 3: echo broken; exit 3"
 
