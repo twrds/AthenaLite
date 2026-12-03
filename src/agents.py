@@ -493,6 +493,34 @@ def import_agent(db: Session, data: Any) -> Agent:
     return create(db, payload)
 
 
+def check_file(data: Any) -> list[str]:
+    """An agent as a file carries it: BadRequest when it is not one, else what an import would drop (a line each)."""
+    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
+        raise BadRequest("An agent in the file is not an Athena Lite agent: it needs \"format\": \"athena-lite-agent\".")
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise BadRequest("An agent in the file has no name.")
+    notes: list[str] = []
+    abilities = data.get("abilities") or {}
+    if not isinstance(abilities, dict):
+        notes.append(f"{name}: abilities is not an object of true and false.")
+    else:
+        unknown = sorted(k for k in abilities if k not in KEYS)
+        if unknown:
+            notes.append(f"{name}: unknown abilities left out: {', '.join(unknown)}. Known: {', '.join(KEYS)}.")
+    output = data.get("output")
+    if output is not None and not (isinstance(output, dict) and output.get("kind") in OUTPUTS):
+        notes.append(f"{name}: output.kind must be one of {', '.join(OUTPUTS)}; it gets none.")
+    elif isinstance(output, dict) and output.get("folder"):
+        try:
+            clean_note_folder(output["folder"])
+        except BadRequest as exc:
+            raise BadRequest(f"{name}: {exc}") from exc
+    if data.get("mode") not in (None, *MODES):
+        notes.append(f"{name}: mode must be one of {', '.join(MODES)}; it gets auto.")
+    return notes
+
+
 # Templates. Each is offered when what it needs is set up; otherwise it says what to set up.
 
 TEMPLATES: list[dict[str, Any]] = [

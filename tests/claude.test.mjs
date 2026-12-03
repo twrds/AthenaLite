@@ -89,11 +89,12 @@ await test("Claude Desktop sits after Skills and Memory and says what Claude can
   const groups = Object.fromEntries([...pane().querySelectorAll(".group")].filter((g) => g.querySelector("h3")).map((g) => [text(g.querySelector("h3")), g]));
   assert.deepEqual(Object.keys(groups), ["Claude can", "Claude never sees", "Key"]);
   assert.deepEqual([...groups["Claude can"].querySelectorAll(".srow .t")].map(text),
-    ["Create and edit agents and workflows", "Create and edit schedules", "Create and edit apps", "Changes wait for your OK"]);
+    ["Create and edit agents and workflows", "Export workflows to a file", "Create and edit schedules", "Create and edit apps", "Changes wait for your OK"]);
+  assert.match(text(groups["Claude can"]), /With the scripts their Python steps name in the Vault\. You import the file yourself\./);
   assert.match(text(groups["Claude can"]), /Never what you saved in them\./);
   assert.match(text(groups["Claude can"]), /Claude cannot start runs or turn anything on\./);
   assert.deepEqual([...groups["Claude never sees"].querySelectorAll(".srow")].map(text),
-    ["Mail", "Calendar", "Chats", "Files in the Vault", "What apps saved", "What runs did", "Connections, skills and keys", "Settings"]);
+    ["Mail", "Calendar", "Chats", "Other files in the Vault", "What apps saved", "What runs did", "Connections, skills and keys", "Settings"]);
   assert.equal(groups["Claude never sees"].querySelectorAll("svg.i").length, 8, "each row has its lock");
 });
 
@@ -183,11 +184,11 @@ await test("while Claude may run things, the page says what it can do and what a
   const groups = Object.fromEntries([...pane().querySelectorAll(".group")].filter((g) => g.querySelector("h3")).map((g) => [text(g.querySelector("h3")), g]));
   assert.deepEqual(Object.keys(groups), ["Claude can", "Claude never sees", "Key"], "the switch is under advanced settings");
   assert.deepEqual([...groups["Claude can"].querySelectorAll(".srow .t")].map(text),
-    ["Create and edit agents and workflows", "Run agents and workflows", "Create and edit schedules", "Create and edit apps",
-      "Schedules and apps wait for your OK"]);
+    ["Create and edit agents and workflows", "Run agents and workflows", "Export workflows to a file", "Create and edit schedules",
+      "Create and edit apps", "Schedules and apps wait for your OK"]);
   assert.match(text(groups["Claude can"]), /And read how each run went: its steps, its answer, the files it made and why it failed\./);
   assert.deepEqual([...groups["Claude never sees"].querySelectorAll(".srow:not(.claude-note)")].map(text),
-    ["Mail", "Calendar", "Chats", "Files in the Vault", "What apps saved", "Connections, skills and keys", "Settings"]);
+    ["Mail", "Calendar", "Chats", "Other files in the Vault", "What apps saved", "Connections, skills and keys", "Settings"]);
   assert.equal(text(groups["Claude never sees"].querySelector(".claude-note")),
     "A run's steps and answer can show what it read, such as an email or a file. Claude reads them when it checks a run.");
   assert.match(text(pane().querySelector(".claude-last")), /: made an agent\.$/);

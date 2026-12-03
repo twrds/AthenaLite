@@ -19,6 +19,7 @@ import { fullDateTime, h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { errorLine, toast } from "../ui.js";
 import { kindSwitch, statusChip, took, whenShort } from "./agents.js";
+import { importFile } from "./flowfile.js";
 import { LIVE, loadAgents, runView } from "./flowrun.js";
 import { editorScreen, workflowHash } from "./flowedit.js";
 import { fromWorkflow, labelOf, layers, whenWords } from "./flowmodel.js";
@@ -396,20 +397,13 @@ function libraryScreen(selectedId, shared) {
     const file = fileInput.files?.[0];
     fileInput.value = "";
     if (!file) return;
-    let workflow;
-    try {
-      workflow = JSON.parse(await file.text());
-    } catch {
-      toast("That file is not an Athena Lite workflow.");
-      return;
-    }
-    try {
-      const { workflow: made } = await api.post("/api/workflows/import", { workflow });
-      location.hash = workflowHash(made.id);
-      toast(`Imported ${made.name}.`);
-    } catch (error) {
-      toast(error.message);
-    }
+    // The check screen first: what it makes, and what to do with scripts already there (flowfile.js).
+    await importFile(file, {
+      onDone: async (made) => {
+        await loadAgents(shared);
+        location.hash = workflowHash(made.id, "edit");
+      },
+    });
   });
   newBtn.addEventListener("click", (event) => { event.stopPropagation(); openNew(); });
   searchInput.addEventListener("input", () => { ui.search = searchInput.value; paintList(); });

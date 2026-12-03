@@ -17,6 +17,7 @@ import { h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { toast } from "../ui.js";
 import { cardFor } from "./flowcard.js";
+import { summaryCard, takeSummary } from "./flowfile.js";
 import { LINK_TOOLS, createCanvas } from "./flowcanvas.js";
 import {
   NODE_H, NODE_W, addStep, boxTasks, connect, duplicateStep, fromWorkflow, labelOf, nodeOf, problemsOf, removeEdge, removePick,
@@ -62,7 +63,10 @@ export function editorScreen(flowId, shared) {
     onBox: (ids) => box(ids),
     inset: () => (E.sel ? 384 : 0),
   });
-  const stage = h("div", { class: "wf-stage" }, canvas.el, hint, tools, popSlot, cardSlot);
+  // What an import just made, shown once on top of the canvas (static/js/views/flowfile.js).
+  const imported = takeSummary(flowId);
+  const doneSlot = h("div", { class: "wfi-done-slot" });
+  const stage = h("div", { class: "wf-stage" }, canvas.el, hint, tools, popSlot, cardSlot, doneSlot);
   const node = h("div", { class: "ag-screen wf-editor" }, bar, stage);
 
   const problems = () => (E.model ? problemsOf(E.model, agents()) : []);
@@ -460,6 +464,7 @@ export function editorScreen(flowId, shared) {
       const { workflow } = await api.get(`/api/workflows/${encodeURIComponent(flowId)}`);
       E.flow = workflow;
       E.model = fromWorkflow(workflow);
+      if (imported) mount(doneSlot, summaryCard(imported, workflow.name, () => mount(doneSlot)));
     } catch (error) {
       E.error = error.message;
     }

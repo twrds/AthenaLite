@@ -33,7 +33,9 @@ is listed in Settings, Privacy.
   Windows. Make a meeting note in one click.
 - **Agents.** Agents and workflows that run on a schedule or when you ask. You see what each one is
   doing and can stop it at any time. An agent can be allowed to download files without being
-  allowed to search the web, for example to save the file a connection links to.
+  allowed to search the web, for example to save the file a connection links to. An exported
+  workflow is one file that carries its agents, Vault folders and scripts; importing it makes them,
+  and asks before it changes scripts you already have.
 - **Notes.** Notes as markdown files in `Vault/Notes`, with folders, pinning, search and a rich
   text editor. Obsidian sees the same files, and chat can write and find notes for you.
 - **Apps.** Small apps of your own: start from Dashboard, Tasks, Tracker or Docs, or ask any chat
@@ -155,9 +157,11 @@ computer, with a key from the data folder. Athena Lite must be running when Clau
 not, Claude says so.
 
 Claude can list, read, create and edit your **agents, workflows, schedules and apps** (an app's
-page, name and description). That is all: 16 tools, fixed in the code. It never sees your mail,
-calendar, chats, Vault files, what apps saved, connections, skills, keys, settings or what runs did,
-and it cannot start a run.
+page, name and description), export a workflow to a file and check a workflow file it wrote. That
+is all: 18 tools, fixed in the code. It never sees your mail, calendar, chats, what apps saved,
+connections, skills, keys, settings or what runs did, and it cannot start a run. Of your Vault it
+sees only the scripts a workflow's Python steps name, when it exports that workflow. You import the
+files it writes yourself.
 
 Everything Claude makes or changes waits under **Needs you** on the Agents page. A new agent,
 workflow or schedule is made switched off, marked "Proposed by Claude", until you press **Turn on**

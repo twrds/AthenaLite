@@ -32,6 +32,7 @@
   --hover: rgba(0, 0, 0, .035);
   --press: rgba(0, 0, 0, .065);
   --on-ink: #FFFFFF;
+  --scrim: rgba(0, 0, 0, .32);
   --c1: #2F6DB5; --c1-bg: #E8F0FA;
   --c2: #2E7D4F; --c2-bg: #E7F3EC;
   --c3: #A86A00; --c3-bg: #FBF2DE;
@@ -52,6 +53,7 @@
   --hover: rgba(255, 255, 255, .04);
   --press: rgba(255, 255, 255, .08);
   --on-ink: #111111;
+  --scrim: rgba(0, 0, 0, .55);
   --c1: #7DB0EE; --c1-bg: rgba(125, 176, 238, .13);
   --c2: #6CC795; --c2-bg: rgba(108, 199, 149, .13);
   --c3: #E3B24F; --c3-bg: rgba(227, 178, 79, .13);
@@ -2019,3 +2021,36 @@ textarea.input.wf-area { height: auto; padding: 8px 10px; resize: vertical; line
 @keyframes wfc-glow { 0% { box-shadow: 0 0 0 0 var(--ink-3); } 100% { box-shadow: 0 0 0 12px transparent; } }
 @keyframes wfc-nudge { 0%, 100% { transform: none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @keyframes wfc-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- Workflow import: the check screen and the summary (static/js/views/flowfile.js) ---------- */
+
+.wfi-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: var(--scrim); }
+.wfi { display: flex; flex-direction: column; gap: 16px; width: min(560px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 20px 24px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); }
+.wfi-head h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+.wfi-head p { margin: 0; }
+.wfi-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.wfi-line { display: grid; grid-template-columns: 132px 1fr; gap: 12px; }
+.wfi-label { color: var(--ink-3); }
+.wfi-items { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.wfi-items a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
+.wfi-items a:hover { text-decoration-color: var(--ink-3); }
+.wfi-items a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; }
+.wfi-note { margin: 0; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--sunken); color: var(--ink); }
+.wfi-conflicts { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.wfi-conflicts h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.wfi-conflict { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunken); }
+.wfi-conflict-t { margin: 0; font-size: 13.5px; }
+.wfi-conflict-t .mono { font-size: 12.5px; }
+.wfi-why { margin: 0; color: var(--ink-2); }
+.wfi .seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.wfi-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.wfi .error { margin: 0; }
+.wfi-done-slot { position: absolute; top: 16px; left: 16px; z-index: 5; max-width: min(440px, calc(100% - 32px)); }
+.wfi-done-slot:empty { display: none; }
+.wfi-done { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--surface); font-size: 13px; }
+.wfi-done-head { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.wfi-done-head h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.wfi-done p { margin: 0; color: var(--ink-2); }
+.wfi-done .wfi-line { grid-template-columns: 104px 1fr; gap: 8px; }
+.wfi-done .wfi-list { font-size: 13px; }
+.wfi-done-head .sp { flex: 1; }

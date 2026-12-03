@@ -44,7 +44,7 @@ from src import agentrun, agents, apppage, apps, claudeext, claudeserver, propos
 #: list is a decision (docs/PLAN.md, Decision 13), not a refactor.
 PINNED = [
     "list_agents", "read_agent", "create_agent", "edit_agent",
-    "list_workflows", "read_workflow", "create_workflow", "edit_workflow",
+    "list_workflows", "read_workflow", "create_workflow", "edit_workflow", "export_workflow", "check_workflow_import",
     "list_schedules", "read_schedule", "create_schedule", "edit_schedule",
     "list_apps", "read_app", "create_app", "edit_app",
 ]
@@ -136,7 +136,9 @@ def test_the_tool_list_is_fixed(client, key) -> None:
     assert [t["name"] for t in listed] == PINNED
     for tool in listed:
         assert tool["inputSchema"]["type"] == "object" and tool["inputSchema"]["additionalProperties"] is False
-        reads = tool["name"].startswith(("list_", "read_"))
+        # export_workflow and check_workflow_import read too. export_workflow is the one tool that gives Vault content:
+        # the scripts a workflow's Python steps name, as Settings, Claude Desktop says.
+        reads = tool["name"].startswith(("list_", "read_")) or tool["name"] in ("export_workflow", "check_workflow_import")
         assert tool["annotations"]["readOnlyHint"] is reads and tool["annotations"]["destructiveHint"] is False
         assert "enabled" not in json.dumps(tool["inputSchema"])
     # Nothing that could reach what Claude must never see, and nothing that runs.
@@ -659,3 +661,45 @@ def test_the_config_file_way_only_shows_the_lines(client, env) -> None:
     assert answer["enabled"] is True
     # Nothing was written where Claude Desktop keeps its config.
     assert not list(env["home"].rglob("claude_desktop_config.json"))
+
+
+# Workflow files (docs/PLAN-workflow-import.md).
+
+
+def test_export_workflow_gives_the_file_with_its_scripts_but_not_the_model_server(client, key, db, vault) -> None:
+    (vault / "Scripts").mkdir()
+    (vault / "Scripts" / "units.py").write_text("X = 1\n", encoding="utf-8")
+    (vault / "Scripts" / "rows.csv").write_text("private,data\n", encoding="utf-8")
+    writer = agents.create(db, {"name": "Writer", "model": {"kind": "local", "provider": "lmstudio", "label": "Desk box",
+                                                            "baseUrl": "http://10.0.0.9:1234/v1", "model": "qwen3"}})
+    flow = workflows.create(db, {"name": "Report", "graph": {"nodes": [
+        {"id": "p", "kind": "python", "label": "Sum", "code": "print(1)", "vaultFiles": ["Scripts"]},
+        {"id": "w", "kind": "agent", "agentId": writer.id, "label": "Write", "prompt": "{{previous}}"}],
+        "edges": [{"from": "p", "to": "w"}]}})
+    got = ok(client, key, "export_workflow", {"id": flow.id})["file"]
+    assert got["vault"] == {"folders": ["Scripts"], "files": [{"path": "Scripts/units.py", "text": "X = 1\n"}]}
+    assert got["agents"][0]["modelName"] == "qwen3" and "model" not in got["agents"][0]
+    assert "10.0.0.9" not in json.dumps(got) and "Desk box" not in json.dumps(got) and "private,data" not in json.dumps(got)
+    assert "There is no workflow" in fail(client, key, "export_workflow", {"id": "nope"})
+
+
+def test_check_workflow_import_says_what_is_wrong_and_what_it_would_make(client, key, db, vault) -> None:
+    good = {"format": "athena-lite-workflow", "version": 2, "name": "Report",
+            "graph": {"nodes": [{"id": "p", "kind": "python", "label": "Sum", "code": "print(1)", "vaultFiles": ["Scripts"]},
+                                {"id": "w", "kind": "agent", "agentName": "Writer", "label": "Write", "prompt": "{{previous}}"},
+                                {"id": "c", "kind": "agent", "agentName": "Checker", "label": "Check", "prompt": "{{previous}}"}],
+                      "edges": [{"from": "p", "to": "w"}, {"from": "w", "to": "c"}]},
+            "agents": [{"format": "athena-lite-agent", "version": 1, "name": "Writer", "abilities": {"vault_read": True, "teleport": True}}],
+            "vault": {"folders": ["Scripts"], "files": [{"path": "Scripts/units.py", "text": "X = 1\n"}]}}
+    got = ok(client, key, "check_workflow_import", {"file": good})
+    assert got["ok"] is True and got["problems"] == []
+    assert got["wouldMake"] == {"workflow": "Report", "agents": {"used": [], "made": ["Writer"], "plain": ["Checker"]},
+                                "folders": ["Scripts"], "scripts": ["Scripts/units.py"]}
+    assert any("unknown abilities left out: teleport" in n for n in got["notes"])
+    assert any(n.startswith("Checker is not in the file") for n in got["notes"])
+    assert not (vault / "Scripts").exists(), "checking writes nothing"
+    bad = ok(client, key, "check_workflow_import", {"file": {**good, "vault": {"files": [{"path": "../x.py", "text": ""}]}}})
+    assert bad["ok"] is False and "is not a path inside the Vault" in bad["problems"][0]
+    nameless = json.loads(json.dumps(good))
+    del nameless["graph"]["nodes"][1]["agentName"]
+    assert "Write has no agentName." in ok(client, key, "check_workflow_import", {"file": nameless})["problems"]

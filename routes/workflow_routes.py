@@ -17,8 +17,8 @@ from src import agents, workflowrun, workflows
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 
-#: An exported workflow with its agents is small; anything bigger is not one.
-IMPORT_LIMIT = 1_000_000
+#: An exported workflow with its agents and scripts (at most 5 MB of them) fits in this.
+IMPORT_LIMIT = 6_000_000
 
 
 def _one(db: Session, flow) -> dict[str, Any]:
@@ -40,11 +40,23 @@ def create(payload: dict[str, Any] = Body(default={}), db: Session = Depends(get
     return {"workflow": _one(db, flow)}
 
 
-@router.post("/import")
-def import_workflow(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+def _sized(payload: dict[str, Any]) -> Any:
     if len(json.dumps(payload, ensure_ascii=False)) > IMPORT_LIMIT:
         raise BadRequest("That file is too big to be a workflow.")
-    return {"workflow": _one(db, workflows.import_workflow(db, payload.get("workflow")))}
+    return payload.get("workflow")
+
+
+@router.post("/import/check")
+def check_import(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What an import would make, and the folders whose scripts are already there with other text."""
+    return {"check": workflows.check_import(db, _sized(payload))}
+
+
+@router.post("/import")
+def import_workflow(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    choices = payload.get("choices") if isinstance(payload.get("choices"), dict) else {}
+    flow, summary = workflows.import_with_summary(db, _sized(payload), {str(k): str(v) for k, v in choices.items()})
+    return {"workflow": _one(db, flow), "summary": summary}
 
 
 # Runs. Declared before /{flow_id} so "runs" is never read as a workflow id.
@@ -102,7 +114,10 @@ def duplicate(flow_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
 def export(flow_id: str, db: Session = Depends(get_db)) -> JSONResponse:
     flow = workflows.get(db, flow_id)
     name = agents.safe_name(flow.name, 60).encode("ascii", "ignore").decode() or "workflow"
-    return JSONResponse(workflows.export(db, flow), headers={"Content-Disposition": f'attachment; filename="{name}.workflow.json"'})
+    data, left_out = workflows.export_with_notes(db, flow)
+    # The page's toast names what was left out; the header is ASCII, so the names travel as JSON with \u escapes.
+    return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="{name}.workflow.json"',
+                                       "X-Left-Out": json.dumps(left_out[:20])})
 
 
 @router.post("/{flow_id}/run")

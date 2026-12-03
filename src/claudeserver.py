@@ -19,7 +19,11 @@ What Claude can do is `TOOL_NAMES`, fixed here and pinned by a test: list,
 read, create and edit agents, workflows, schedules and app definitions (an
 app's name, description and page, never its records). Nothing here reaches
 mail, the calendar, chats, Vault files, app records, connections, skills,
-keys or settings.
+keys or settings, with one exception: `export_workflow` gives a workflow's
+import file, which carries the scripts its Python steps name in the Vault
+(src/workflowfiles.py). Settings, Claude Desktop says so. `check_workflow_import`
+checks a file Claude wrote and reads nothing from the Vault; importing it is
+the person's, on the Workflows page.
 
 **Running** (`RUNS_PREF`, on unless the person turns it off in Settings,
 Claude Desktop, advanced): Claude's agents and workflows are made on and
@@ -326,6 +330,14 @@ def _tools(runs: bool = False) -> list[dict[str, Any]]:
               "this server's instructions says how steps work.", _workflow_props(), ["name"], reads=False),
         _tool("edit_workflow", "Edit a workflow", f"Change a workflow: only the fields you give change, and a graph replaces the whole "
               f"graph. {changed}", {"id": _ID, **_workflow_props()}, ["id"], reads=False),
+        _tool("export_workflow", "Export a workflow", "A workflow's import file: its steps, the agents they use, and the Vault "
+              "folders and scripts its Python steps name. Give it to the person as a .workflow.json file to import elsewhere, "
+              "or change it and check it with check_workflow_import.", {"id": _ID}, ["id"], reads=True),
+        _tool("check_workflow_import", "Check a workflow file", "Check an import file you wrote, before you give it to the person: "
+              "what is wrong in it, and what an import would make. The workflow file section of this server's instructions "
+              "says what goes in it.",
+              {"file": {"type": "object", "description": "The whole file: format, version, name, graph, agents and vault."}},
+              ["file"], reads=True),
         _tool("list_schedules", "List schedules", "What runs on its own: id, name, what it runs, when, and whether each is on.", reads=True),
         _tool("read_schedule", "Read a schedule", "One schedule: what it runs, when, what it works on and where results go.",
               {"id": _ID}, ["id"], reads=True),
@@ -347,7 +359,7 @@ def _tools(runs: bool = False) -> list[dict[str, Any]]:
 
 
 TOOL_NAMES = ("list_agents", "read_agent", "create_agent", "edit_agent", "list_workflows", "read_workflow", "create_workflow",
-              "edit_workflow", "list_schedules", "read_schedule", "create_schedule", "edit_schedule", "list_apps", "read_app",
+              "edit_workflow", "export_workflow", "check_workflow_import", "list_schedules", "read_schedule", "create_schedule", "edit_schedule", "list_apps", "read_app",
               "create_app", "edit_app")
 RUN_TOOLS = ("run_agent", "run_workflow", "list_runs", "read_run", "stop_run")
 
@@ -407,6 +419,23 @@ Files it makes or changes outside vault/ go into the run folder. Whatever it pri
 prints gives its answer fields (declare them in answer.fields). It fails on an exception, a non-zero exit or its
 time limit (timeout, 5 to 600 seconds, 60 by default). A failed Python step goes on only along a link with
 {"ok": false}; without one the run ends as failed, and the run shows its error output.
+
+## A workflow file
+
+A workflow file is one JSON object the person imports in Athena Lite (Workflows, New, Import from a file). The
+import makes the workflow, the agents its steps name, the Vault folders it lists and its scripts in them. Before it
+writes anything, the person sees what it makes and decides about a folder that already holds some of its scripts
+with other text. export_workflow gives the file of a workflow here; check_workflow_import checks one you wrote.
+
+- format "athena-lite-workflow", version 2, name, description.
+- graph: as for create_workflow, except that an agent step names its agent with agentName instead of agentId.
+- agents: one object per agent the steps name: format "athena-lite-agent", version 1, name, description,
+  instructions, abilities (an object of true and false), mode ("auto" or "ask"), output ({"kind": "none" | "note" |
+  "draft", "folder": a Vault folder for notes}). An agent already in Athena Lite with the same name is used instead.
+- vault: {"folders": Vault folders to make, "files": [{"path": "Scripts/forecast.py", "text": the whole script}]}.
+  Paths are inside the Vault, with forward slashes. Each script at most 1 MB, at most 50 and 5 MB in all. Put a
+  script's folder in the Python step's vaultFiles so the step can import it. Data files (CSV, Excel) are the
+  person's: list their folder, not the files.
 """
 
 
@@ -728,6 +757,45 @@ def list_workflows(db: Session, args: dict[str, Any]) -> Any:
 def read_workflow(db: Session, args: dict[str, Any]) -> Any:
     _only(args, ("id",))
     return _workflow_def(db, _get(db, Workflow, args, "workflow"))
+
+
+def export_workflow(db: Session, args: dict[str, Any]) -> Any:
+    from src import workflows
+
+    _only(args, ("id",))
+    data, left_out = workflows.export_with_notes(db, _get(db, Workflow, args, "workflow"))
+    # The model's server stays out, as in read_agent: only its name. Imported, the agent runs on the default model.
+    for agent in data["agents"]:
+        model = agent.pop("model", None)
+        if isinstance(model, dict) and model.get("model"):
+            agent["modelName"] = str(model["model"])
+    out: dict[str, Any] = {"file": data}
+    if left_out:
+        out["leftOut"] = left_out
+    return out
+
+
+def check_workflow_import(db: Session, args: dict[str, Any]) -> Any:
+    """What is wrong in a file, and what an import would make. Reads nothing from the Vault."""
+    from src import agents, workflowfiles, workflows
+
+    _only(args, ("file",))
+    data = args.get("file")
+    try:
+        read = workflows.read_file(data)
+    except BadRequest as exc:
+        return {"ok": False, "problems": [exc.message]}
+    notes = [note for agent in read["shipped"].values() for note in agents.check_file(agent)]
+    names = workflowfiles.agents_plan(db, read["graph"], read["shipped"])
+    notes += [f"{name} is not in the file and not in Athena Lite: the import makes it with no instructions." for name in names["plain"]]
+    # Agents are matched by name at import, so the step checks leave them out (known=None).
+    graph = {**read["graph"], "nodes": [{k: v for k, v in n.items() if k != "agentName"} for n in read["graph"]["nodes"]]}
+    stops = [p["text"] for p in workflows.problems(workflows.validate(graph), None)]
+    stops += [f"{n.get('label') or n['id']} has no agentName." for n in read["graph"]["nodes"]
+              if n.get("kind", "agent") == "agent" and not str(n.get("agentName") or "").strip()]
+    return {"ok": not stops, "problems": stops, "notes": notes,
+            "wouldMake": {"workflow": read["name"], "agents": names, "folders": read["folders"],
+                          "scripts": [f["path"] for f in read["files"]]}}
 
 
 def create_workflow(db: Session, args: dict[str, Any]) -> Any:
@@ -1141,6 +1209,7 @@ def stop_run(db: Session, args: dict[str, Any]) -> Any:
 HANDLERS = {
     "list_agents": list_agents, "read_agent": read_agent, "create_agent": create_agent, "edit_agent": edit_agent,
     "list_workflows": list_workflows, "read_workflow": read_workflow, "create_workflow": create_workflow, "edit_workflow": edit_workflow,
+    "export_workflow": export_workflow, "check_workflow_import": check_workflow_import,
     "list_schedules": list_schedules, "read_schedule": read_schedule, "create_schedule": create_schedule, "edit_schedule": edit_schedule,
     "list_apps": list_apps, "read_app": read_app, "create_app": create_app, "edit_app": edit_app,
     "run_agent": run_agent, "run_workflow": run_workflow, "list_runs": list_runs, "read_run": read_run, "stop_run": stop_run,

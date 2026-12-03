@@ -275,9 +275,7 @@ await test("New offers Blank, ready templates and Import", async () => {
   const menu = document.querySelector(".ag-new");
   assert.equal(menu.hidden, false);
   const names = [...menu.querySelectorAll(".ag-new-name")].map(text);
-  assert.deepEqual(names, ["Blank", "Weekly summary", "Inbox digest", "No skills yet", "Import from a file"]);
-  assert.equal(byText(".ag-new-item", "No skills yet", menu).getAttribute("aria-disabled"), "true");
-  assert.match(text(byText(".ag-new-item", "No skills yet", menu)), /Install one in Settings, Skills\./);
+  assert.deepEqual(names, ["Blank", "Weekly summary", "Inbox digest", "Import from a file"]);
   const inbox = byText(".ag-new-item", "Inbox digest", menu);
   assert.equal(inbox.getAttribute("aria-disabled"), "true");
   assert.match(text(inbox), /Add a mail account in Settings, Mail\./);
@@ -429,19 +427,16 @@ await test("Use connections lists each connection with its own switch, and Save 
   assert.equal(text(skillRow.querySelector(".s")), "No skills are on yet. Install one in Settings, Skills.");
 });
 
-await test("New, From a skill makes an agent that follows the skill", async () => {
+await test("New does not list the skills: agents get them with Use skills", async () => {
   skillList = [{ name: "contract-review", title: "Contract review", description: "Checks a contract for risky terms." }];
   await goTo("#/agents/a1");
   await settle(80);
   click(document.querySelector("[aria-label='New agent']"));
   const menu = document.querySelector(".ag-new");
-  const item = byText(".ag-new-item", "Contract review", menu);
-  assert.ok(item, "the skill is offered");
-  assert.match(text(item), /Checks a contract for risky terms\./);
-  click(item);
-  await settle(80);
-  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.path === "/api/agents").at(-1).body, { fromSkill: "contract-review" });
-  assert.equal(window.location.hash, "#/agents/a5/edit");
+  assert.deepEqual([...menu.querySelectorAll(".ag-new-name")].map(text), ["Blank", "Weekly summary", "Inbox digest", "Import from a file"]);
+  assert.deepEqual([...menu.querySelectorAll(".menu-label")].map(text), ["Templates"]);
+  assert.equal(byText(".ag-new-item", "Contract review", menu), null);
+  click(document.querySelector("[aria-label='New agent']"));
 });
 
 await test("a refresh while a run card is still loading opens one stream, and its words show once", async () => {

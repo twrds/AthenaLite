@@ -75,7 +75,8 @@ INSERTS = {
 }
 _INSERT = re.compile(r"\{\{\s*([A-Za-z_][\w.]*)\s*\}\}")
 EXPORT_FORMAT = "athena-lite-workflow"
-EXPORT_VERSION = 1
+#: 2 carries the Vault folders and scripts (src/workflowfiles.py); 1 still imports.
+EXPORT_VERSION = 2
 LIVE = ("working", "needs_you")
 
 
@@ -554,6 +555,13 @@ def delete(db: Session, flow: Workflow) -> None:
 
 
 def export(db: Session, flow: Workflow) -> dict[str, Any]:
+    return export_with_notes(db, flow)[0]
+
+
+def export_with_notes(db: Session, flow: Workflow) -> tuple[dict[str, Any], list[str]]:
+    """The file, and the scripts left out of it (a line each)."""
+    from src import workflowfiles
+
     graph = graph_of(flow)
     used: dict[str, dict[str, Any]] = {}
     nodes = []
@@ -565,34 +573,81 @@ def export(db: Session, flow: Workflow) -> dict[str, Any]:
             node["agentName"] = agent.name
         node.pop("agentId", None)
         nodes.append(node)
-    return {"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "name": flow.name, "description": flow.description or "",
-            "graph": {**graph, "nodes": nodes}, "agents": list(used.values())}
+    agent_folders = [a["output"]["folder"] for a in used.values() if a.get("output", {}).get("folder")]
+    part, left_out = workflowfiles.bundle(graph, agent_folders, workflowfiles.vault_root(db))
+    return ({"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "name": flow.name, "description": flow.description or "",
+             "graph": {**graph, "nodes": nodes}, "agents": list(used.values()), "vault": part}, left_out)
 
 
-def import_workflow(db: Session, data: Any) -> Workflow:
-    """A workflow from a file. Each step's agent is the one here with the same
-    name, or made from the file when there is none."""
+def read_file(data: Any) -> dict[str, Any]:
+    """A workflow file, checked: its graph, the agents it carries, its folders and scripts."""
+    from src import workflowfiles
+
     if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
         raise BadRequest("That file is not an Athena Lite workflow.")
-    if int(data.get("version") or 0) > EXPORT_VERSION:
+    try:
+        version = int(data.get("version") or 0)
+    except (TypeError, ValueError):
+        version = 0
+    if version > EXPORT_VERSION:
         raise BadRequest("That workflow was made by a newer Athena Lite. Update first.")
     graph = data.get("graph") if isinstance(data.get("graph"), dict) else {}
+    raw_nodes = [n for n in graph.get("nodes") or [] if isinstance(n, dict)]
+    validate({**graph, "nodes": [{k: v for k, v in n.items() if k != "agentName"} for n in raw_nodes]})
+    shipped = {str(a.get("name") or "").strip().lower(): a for a in data.get("agents") or [] if isinstance(a, dict)}
+    for agent in shipped.values():
+        agents.check_file(agent)
+    folders, files = workflowfiles.read_vault_part(data)
+    for agent in shipped.values():
+        folder = (agent.get("output") or {}).get("folder") if isinstance(agent.get("output"), dict) else ""
+        if folder:
+            workflowfiles._add(folders, workflowfiles.clean_path(folder, "An agent's folder"))
+    return {"name": str(data.get("name") or "Imported workflow"), "description": data.get("description") or "",
+            "graph": {**graph, "nodes": raw_nodes}, "shipped": shipped, "folders": folders, "files": files}
+
+
+def check_import(db: Session, data: Any) -> dict[str, Any]:
+    """What importing this file would do here, before anything is made."""
+    from src import workflowfiles
+
+    read = read_file(data)
+    return {"name": read["name"], "steps": len(read["graph"]["nodes"]),
+            "agents": workflowfiles.agents_plan(db, read["graph"], read["shipped"]),
+            **workflowfiles.plan(db, read["graph"], read["folders"], read["files"])}
+
+
+#: What a step's agent is made with when the file names it but does not carry it.
+PLAIN_AGENT = {"description": "Made by a workflow import. Say what it does.", "abilities": {"vault_read": True}}
+
+
+def import_workflow(db: Session, data: Any, choices: dict[str, str] | None = None) -> Workflow:
+    return import_with_summary(db, data, choices)[0]
+
+
+def import_with_summary(db: Session, data: Any, choices: dict[str, str] | None = None) -> tuple[Workflow, dict[str, Any]]:
+    """A workflow from a file, with its agents, Vault folders and scripts. Each
+    step's agent is the one here with the same name, else the one the file
+    carries, else a plain one with that name."""
+    from src import workflowfiles
+
+    read = read_file(data)
+    names = workflowfiles.agents_plan(db, read["graph"], read["shipped"])
+    graph, done = workflowfiles.apply(db, read["graph"], read["folders"], read["files"], choices or {})
     here = {a.name.lower(): a for a in db.scalars(select(Agent))}
-    shipped = {str(a.get("name") or "").lower(): a for a in data.get("agents") or [] if isinstance(a, dict)}
-    validate({**graph, "nodes": [{k: v for k, v in n.items() if k != "agentName"} for n in graph.get("nodes") or [] if isinstance(n, dict)]})
     nodes = []
-    for raw in graph.get("nodes") or []:
+    for raw in graph["nodes"]:
         node = {k: v for k, v in raw.items() if k not in ("agentName", "agentId")}
         wanted = str(raw.get("agentName") or "").strip()
         if node.get("kind", "agent") == "agent" and wanted:
             agent = here.get(wanted.lower())
-            if agent is None and wanted.lower() in shipped:
-                agent = agents.import_agent(db, shipped[wanted.lower()])
+            if agent is None:
+                shipped = read["shipped"].get(wanted.lower())
+                agent = agents.import_agent(db, shipped) if shipped else agents.create(db, {"name": wanted, **PLAIN_AGENT})
                 here[wanted.lower()] = agent
-            node["agentId"] = agent.id if agent is not None else ""
+            node["agentId"] = agent.id
         nodes.append(node)
-    return create(db, {"name": str(data.get("name") or "Imported workflow"), "description": data.get("description") or "",
-                       "graph": {**graph, "nodes": nodes}})
+    flow = create(db, {"name": read["name"], "description": read["description"], "graph": {**graph, "nodes": nodes}})
+    return flow, {"agents": names, **done}
 
 
 # Templates. Each makes the agents it needs (or uses the ones it made before,

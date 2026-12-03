@@ -93,7 +93,9 @@ have never set up an AI tool.
     fixed in code and pinned by a test. Since 0.3.10, while "Claude can run agents and workflows"
     is on (the default; Settings, Claude Desktop, advanced), its agents and workflows are ready at
     once, its changes to them apply at once, and five more tools run them and read their runs,
-    failures included. Schedules and apps still wait under Needs you.
+    failures included. Schedules and apps still wait under Needs you. Since 0.4.3 it can export a
+    workflow's file, which carries the scripts its Python steps name in the Vault, and check a file it
+    wrote; the person imports it.
 14. **Design.** Monochrome tokens for light and dark; colour tokens `--c1` to `--c5` only inside AI
     output and app content (a test checks this). System fonts: a sans for UI, a serif for page
     titles, a mono for times and code. A drawn icon set with one stroke weight. Hairlines, 8 and 12 px
@@ -542,6 +544,20 @@ Each stage ends with its tests passing on all three platforms.
      `vault/<path>`; a script there is imported with `sys.path.insert(0, "vault/Scripts")`. Changes to the copies
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
+
+   **0.4.3**: a workflow file brings what the workflow needs (`src/workflowfiles.py`, plan
+   `docs/PLAN-workflow-import.md`).
+   - Export (file version 2) carries the Vault folders the workflow names (a Python step's Vault files, an agent's
+     results folder) and its scripts: files a step names and the `.py` files in folders it names, text only, 1 MB
+     each, 5 MB and 50 in all. Data files stay out; their folder travels. Version 1 files still import.
+   - Import shows a check screen first: the agents it makes or uses, the folders and scripts it adds. A folder that
+     already holds some of its scripts with other text gets Keep both (a copy such as `Scripts 2`, and the steps'
+     Vault files and `vault/Scripts` in their code pointed at it), Replace or Use mine. An agent the file names but
+     does not carry is made plain and flagged. The editor shows what was made, once.
+   - Claude Desktop (Decision 13): `export_workflow` and `check_workflow_import`, 18 tools. export_workflow is the
+     one tool that gives Vault content, the scripts a workflow names, and never the model's server. Settings,
+     Claude Desktop says so. Importing stays with the person.
+   - New agent no longer lists every skill ("From a skill"); agents get skills with Use skills.
 
    **0.4.2**: workflows in chat (plan `docs/PLAN-workflow-chat.md`, mockup `docs/mockups/workflow-chat.html`,
    choices 1A to 4A).

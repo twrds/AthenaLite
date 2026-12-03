@@ -585,7 +585,7 @@ def test_export_and_import_bring_the_agents_along(db, vault) -> None:
     made = flow(db, {"nodes": [step("a", reader, label="Read"), py("b", "print(1)", label="Count")], "edges": [{"from": "a", "to": "b"}],
                      "layout": {"a": {"x": 1, "y": 2}}}, name="Shared")
     data = json.loads(json.dumps(workflows.export(db, made)))
-    assert data["format"] == "athena-lite-workflow" and data["version"] == 1
+    assert data["format"] == "athena-lite-workflow" and data["version"] == 2
     assert "agentId" not in data["graph"]["nodes"][0] and data["graph"]["nodes"][0]["agentName"] == "Reader"
     assert [a["name"] for a in data["agents"]] == ["Reader"] and "folders" not in data["agents"][0]
     same = workflows.import_workflow(db, data)

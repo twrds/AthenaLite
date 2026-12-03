@@ -671,10 +671,6 @@ export function renderAgents(route) {
         option("Blank", "Name it and write what it does yourself.", () => create({})),
         h("div", { class: "menu-label", text: "Templates" }),
         data.templates.map((t) => option(t.name, t.description, () => create({ template: t.slug }), t.ready, t.setup)),
-        h("div", { class: "menu-label", text: "From a skill" }),
-        (data.skills ?? []).length
-          ? data.skills.map((skill) => option(skill.title || skill.name, skill.description, () => create({ fromSkill: skill.name })))
-          : option("No skills yet", "", () => {}, false, "Install one in Settings, Skills."),
         h("div", { class: "menu-group" },
           option("Import from a file", "An agent exported from Athena Lite.", () => fileInput.click())));
       newMenu.hidden = false;
