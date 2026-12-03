@@ -60,7 +60,7 @@ def test_state_before_setup(client) -> None:
                               "mailIdle": True, "mailSendMode": "undo", "mailSendDelay": 300, "mailMarkRead": True, "mailSyncLimit": 50,
                               "mailSaveAttachments": "off", "mailSaveSenders": [], "mailSaveFolder": "Attachments",
                               "calendarRefreshMinutes": 15, "calendarWeekdays": False, "updateCheck": True,
-                              "memoryUse": True, "memoryLearn": True, "memoryEvery": 6}
+                              "memoryUse": True, "memoryLearn": True, "memoryEvery": 6, "pythonDocker": True}
     assert state["update"] == {"available": False, "behind": 0, "busy": None}
     assert state["egress"]["today"] == 0
 

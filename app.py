@@ -89,6 +89,11 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
 
     # Schedules: times that come, and missed ones from while the app was closed.
     await scheduler.start_worker()
+    if os.environ.get("ATHENA_LITE_DOCKER", "1") != "0":
+        from src import dockerbox
+
+        # Ask Docker once now, in the background, so the first chat already knows.
+        dockerbox.seen_running()
     update_task = asyncio.create_task(updates.loop()) if os.environ.get("ATHENA_LITE_UPDATE_CHECK", "1") != "0" else None
     try:
         yield

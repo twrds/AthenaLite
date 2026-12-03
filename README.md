@@ -87,7 +87,9 @@ Athena needs one model. Either:
 
 - [Obsidian](https://obsidian.md) to edit notes in the vault. Athena works without it.
 - [Docker](https://www.docker.com) or [Colima](https://github.com/abiosoft/colima) to run code in a
-  container. Without it, code runs in a contained Python environment.
+  container: Python everywhere (after Get the image in Settings, General), and builds and tests of a project folder
+  in any image, such as node:22. Athena finds Docker on its own, also when the app was opened from the Dock. Without
+  it, Python runs in a contained environment and builds and tests are off.
 - [SearXNG](https://docs.searxng.org) for private web search. Without it, Athena uses DuckDuckGo.
 
 ### Mail and calendar accounts

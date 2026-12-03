@@ -104,7 +104,7 @@ const routes = {
   "POST /api/schedules/python/fetch": () => { python = { ...python, fetching: true }; return python; },
 };
 
-let python = { docker: true, image: false, imageName: "python:3.12-slim", mode: "contained", fetching: false, fetchError: "" };
+let python = { installed: true, docker: true, version: "29.1.0", image: false, imageName: "athena-lite-python:1", wanted: true, mode: "contained", fetching: false, fetchError: "" };
 
 const { document } = await startPage({ routes, hash: "#/settings" });
 const pane = () => document.querySelector(".spane");
@@ -536,18 +536,19 @@ await test("Privacy shows today and the log", async () => {
   assert.equal(pane().querySelector("td.host").getAttribute("title"), "www.google-analytics.com");
 });
 
-await test("Privacy names connection, helper program, skill and update traffic", async () => {
+await test("Privacy names connection, helper program, skill, update and Docker traffic", async () => {
   const before = entries;
   entries = [
     { id: 7, at: NOW - 500, method: "POST", host: "mcp.tracker.example", path: "/mcp", scope: "public", purpose: "connection:Tracker", bytesOut: 300, bytesIn: 900, status: 200, ms: 40, result: "sent", reason: "" },
     { id: 6, at: NOW - 600, method: "CONNECT", host: "api.files.example", path: "", scope: "public", purpose: "helper:Files", bytesOut: 2000, bytesIn: 5000, status: 200, ms: 90, result: "sent", reason: "" },
     { id: 5, at: NOW - 700, method: "GET", host: "raw.githubusercontent.com", path: "/owner/repo/main/SKILL.md", scope: "public", purpose: "skill", bytesOut: 0, bytesIn: 900, status: 200, ms: 50, result: "sent", reason: "" },
     { id: 4, at: NOW - 800, method: "GET", host: "api.github.com", path: "/repos/owner/repo/compare", scope: "public", purpose: "update", bytesOut: 0, bytesIn: 900, status: 200, ms: 50, result: "sent", reason: "" },
+    { id: 3, at: NOW - 900, method: "DOCKER RUN", host: "container node:22", path: "", scope: "public", purpose: "docker", bytesOut: 0, bytesIn: 0, status: 0, ms: 0, result: "sent", reason: "" },
   ];
   await goTo("#/settings/general");
   await goTo("#/settings/privacy");
   const why = [...pane().querySelectorAll("tbody tr td:nth-child(3)")].map(text);
-  assert.deepEqual(why, ["Connection: Tracker", "Helper program: Files", "Skills", "Updates"]);
+  assert.deepEqual(why, ["Connection: Tracker", "Helper program: Files", "Skills", "Updates", "Docker"]);
   entries = before;
   await goTo("#/settings/general");
   await goTo("#/settings/privacy");
@@ -650,24 +651,60 @@ await test("knowledge graph: links only by default, can be turned off, can be re
   assert.ok(calls.some((c) => c.path === "/api/vault/graph/rebuild"));
 });
 
-await test("Python for scheduled runs: contained until Docker has the image, which one button fetches", async () => {
-  const row = pane().querySelector("[data-row='python']");
-  assert.equal(text(row.querySelector(".t")), "Python for scheduled runs: contained");
-  assert.equal(text(row.querySelector(".s")), "Contained. Docker is here; fetch python:3.12-slim to use it.");
-  click(byText("button", "Get the image", row));
-  await settle();
-  assert.ok(calls.some((c) => c.method === "POST" && c.path === "/api/schedules/python/fetch"));
-  const after = pane().querySelector("[data-row='python']");
-  assert.equal(byText("button", "Fetching...", after).disabled, true);
-  assert.equal(text(document.querySelector(".toast")), "Fetching the Python image. It is listed in Privacy.");
-  python = { docker: true, image: true, imageName: "python:3.12-slim", mode: "docker", fetching: false, fetchError: "" };
+const reopenGeneral = async () => {
   await goTo("#/settings/models");
   await goTo("#/settings/general");
   await settle(40);
-  const ready = pane().querySelector("[data-row='python']");
-  assert.equal(text(ready.querySelector(".t")), "Python for scheduled runs: Docker");
-  assert.equal(text(ready.querySelector(".s")), "Docker, with no network. Image python:3.12-slim.");
-  assert.equal(ready.querySelector("button"), null);
+};
+const pythonRow = () => pane().querySelector("[data-row='python']");
+
+await test("Docker and Python: running without the image, Get the image builds it", async () => {
+  const row = pythonRow();
+  assert.equal(text(row.querySelector(".t")), "Python: contained");
+  assert.equal(text(row.querySelector(".s")), "Docker 29.1.0 is running, so builds and tests can use it. Get the Python image to run Python in it too.");
+  assert.equal(pane().querySelector("[data-row='python-docker']"), null, "the switch waits for the image");
+  click(byText("button", "Get the image", row));
+  await settle();
+  assert.ok(calls.some((c) => c.method === "POST" && c.path === "/api/schedules/python/fetch"));
+  assert.equal(byText("button", "Building...", pythonRow()).disabled, true);
+  assert.equal(text(pythonRow().querySelector(".s")), "Docker 29.1.0 is running. Building the Python image...");
+  assert.equal(text(document.querySelector(".toast")), "Building the Python image. It is listed in Privacy.");
+});
+
+await test("Docker and Python: ready, with a switch to keep Python contained", async () => {
+  python = { ...python, image: true, mode: "docker", fetching: false };
+  await reopenGeneral();
+  assert.equal(text(pythonRow().querySelector(".t")), "Python: Docker");
+  assert.equal(text(pythonRow().querySelector(".s")), "Docker 29.1.0 is running. Python, builds and tests run in it.");
+  assert.equal(pythonRow().querySelector("button"), null);
+  const switchRow = pane().querySelector("[data-row='python-docker']");
+  assert.equal(text(switchRow.querySelector(".t")), "Run Python in Docker");
+  const sw = switchRow.querySelector('[role="switch"]');
+  assert.equal(sw.getAttribute("aria-checked"), "true");
+  routes["GET /api/schedules/python"] = () => python;
+  python = { ...python, wanted: false, mode: "contained" };
+  click(sw);
+  await settle(40);
+  assert.deepEqual(patches().at(-1), { pythonDocker: false });
+  assert.equal(text(pythonRow().querySelector(".s")), "Docker 29.1.0 is running. Builds and tests use it; Python runs contained.");
+});
+
+await test("Docker and Python: installed but not running, and not installed", async () => {
+  python = { ...python, docker: false, image: false, version: "", mode: "contained", wanted: true };
+  await reopenGeneral();
+  assert.equal(text(pythonRow().querySelector(".s")), "Docker is installed but not running. Open Docker Desktop, then Check again.");
+  const before = calls.filter((c) => c.path === "/api/schedules/python").length;
+  click(byText("button", "Check again", pythonRow()));
+  await settle(40);
+  assert.equal(calls.filter((c) => c.path === "/api/schedules/python").length, before + 1);
+  python = { ...python, installed: false };
+  await reopenGeneral();
+  assert.equal(text(pythonRow().querySelector(".s")),
+    "Docker is not on this computer. Python runs contained, in a folder of its own, and builds and tests are off.");
+  const link = byText("a", "Get Docker", pythonRow());
+  assert.equal(link.getAttribute("href"), "https://www.docker.com/products/docker-desktop/");
+  assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+  python = { ...python, installed: true, docker: true, version: "29.1.0", image: true, mode: "docker", wanted: true };
 });
 
 await test("a missing Vault folder is pointed out", async () => {

@@ -42,7 +42,14 @@ const SERVICE_WORDS = {
   calendar: "No calendar is set up yet.",
   skills: "No skills are on yet. Install one in Settings, Skills.",
   connections: "No connections yet. Add one in Settings, Connections.",
+  docker: "Docker is not running on this computer. See Settings, General.",
 };
+
+const DOCKER_NETWORK = [
+  { value: "ask", label: "Ask", words: "Asks each time a build wants it. A run nobody watches waits under Needs you." },
+  { value: "allow", label: "Allow", words: "Builds may install packages and fetch images without asking." },
+  { value: "never", label: "Never", words: "Builds run with the internet off. An image that is not here cannot be fetched." },
+];
 
 const MODE_WORDS = {
   auto: ["Auto", "Works without asking, except for important steps"],
@@ -891,6 +898,15 @@ export function renderAgents(route) {
         h("p", { class: "ag-hint", text: "Tools that change things wait for your OK, as in chat." }));
     }
 
+    function dockerGroup() {
+      const d = st.draft;
+      const words = (DOCKER_NETWORK.find((c) => c.value === d.dockerNetwork) ?? DOCKER_NETWORK[0]).words;
+      return h("div", { class: "group", dataset: { group: "docker" } },
+        h("h3", { text: "Internet in Docker" }),
+        seg(DOCKER_NETWORK, d.dockerNetwork, (value) => { d.dockerNetwork = value; touch(); paintBody(); }, "Internet in Docker"),
+        h("p", { class: "ag-hint", text: `${words} Builds work on a folder in the Vault or one of its folders, never elsewhere.` }));
+    }
+
     function abilitiesTab() {
       const d = st.draft;
       const out = d.output;
@@ -913,6 +929,7 @@ export function renderAgents(route) {
           h("div", { class: "card" }, (data.abilities ?? []).map(abilityRow))),
         d.abilities.folders ? foldersGroup() : null,
         d.abilities.connections ? connectionsGroup() : null,
+        d.abilities.docker ? dockerGroup() : null,
         agentMemoryGroup(d, { agentId, onChange: touch }),
         h("div", { class: "group" },
           h("h3", { text: "Permission" }),
@@ -945,7 +962,7 @@ export function renderAgents(route) {
         const { agent } = await api.patch(`/api/agents/${encodeURIComponent(agentId)}`, {
           name: d.name, description: d.description, instructions: d.instructions, model: d.model, abilities: d.abilities,
           mode: d.mode, folders: d.folders, output: d.output, enabled: d.enabled, connections: d.connections,
-          usesMemory: d.usesMemory, learns: d.learns,
+          usesMemory: d.usesMemory, learns: d.learns, dockerNetwork: d.dockerNetwork,
         });
         st.agent = agent;
         st.draft = draftOf(agent);
@@ -973,7 +990,7 @@ export function renderAgents(route) {
         abilities: { ...agent.abilities }, mode: agent.mode, folders: [...agent.folders], enabled: agent.enabled,
         connections: [...(agent.connections ?? [])],
         output: { kind: agent.output.kind, folder: agent.output.folder, to: [...agent.output.to] },
-        usesMemory: agent.usesMemory !== false, learns: Boolean(agent.learns),
+        usesMemory: agent.usesMemory !== false, learns: Boolean(agent.learns), dockerNetwork: agent.dockerNetwork ?? "ask",
       };
     }
 

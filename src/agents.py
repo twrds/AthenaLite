@@ -48,6 +48,8 @@ EXPORT_FORMAT = "athena-lite-agent"
 EXPORT_VERSION = 1
 
 MODES = ("auto", "ask")
+#: Internet in Docker (the docker_run tool): ask each time, allow, or never.
+DOCKER_NETWORK = ("ask", "allow", "never")
 OUTPUTS = ("none", "note", "draft")
 LIVE = ("working", "needs_you")
 STATUSES = ("working", "needs_you", "done", "failed", "stopped", "interrupted")
@@ -61,7 +63,9 @@ ABILITIES: list[dict[str, Any]] = [
     {"key": "office", "label": "Office files", "words": "Makes and edits Word, Excel and PowerPoint files"},
     {"key": "web", "label": "Search the web", "words": "Searches the web, reads pages and downloads files", "needs": ["download"]},
     {"key": "download", "label": "Download files", "words": "Downloads files from links into the Vault, such as a link a connection gives it"},
-    {"key": "python", "label": "Run Python", "words": "Runs Python in a contained folder"},
+    {"key": "python", "label": "Run Python", "words": "Runs Python in Docker when it is ready, else in a contained folder"},
+    {"key": "docker", "label": "Run code in Docker", "words": "Builds and tests code in a container, on a folder it works in",
+     "service": "docker"},
     {"key": "mail", "label": "Read mail and write drafts", "words": "Reads your mail and writes drafts", "service": "mail"},
     {"key": "mail_send", "label": "Send mail", "words": "Sends mail, always after your OK", "needs": ["mail"], "service": "mail"},
     {"key": "calendar", "label": "Read the calendar", "words": "Reads your calendar", "service": "calendar"},
@@ -112,6 +116,8 @@ def tools_for(abilities: dict[str, bool]) -> list[str]:
         tools += ["web_download"]
     if a["python"]:
         tools += ["run_python"]
+    if a["docker"]:
+        tools += ["docker_run"]
     if a["mail"]:
         tools += ["mail_search", "mail_read", "mail_read_attachment", "mail_draft"]
     if a["mail"] and writes:
@@ -136,6 +142,10 @@ def _loads(raw: str | None, default: Any) -> Any:
 
 def abilities_of(agent: Agent) -> dict[str, bool]:
     return clean_abilities(_loads(agent.abilities_json, DEFAULT_ABILITIES))
+
+
+def docker_network_of(agent: Agent) -> str:
+    return agent.docker_network if agent.docker_network in DOCKER_NETWORK else "ask"
 
 
 def output_of(agent: Agent) -> dict[str, Any]:
@@ -172,7 +182,7 @@ def uses(agent: Agent, *, mail: bool | None = None, calendar: bool | None = None
     a = abilities_of(agent)
     words_of = {ability["key"]: ability["words"] for ability in ABILITIES}
     words = [words_of["vault_write" if a["vault_write"] else "vault_read"]] if a["vault_read"] else []
-    words += [words_of[key] for key in ("folders", "office", "web", "python", "mail", "mail_send") if a[key]]
+    words += [words_of[key] for key in ("folders", "office", "web", "python", "docker", "mail", "mail_send") if a[key]]
     if a["download"] and not a["web"]:
         words.append(words_of["download"])
     if a["calendar"]:
@@ -231,22 +241,23 @@ def to_dict(agent: Agent, *, running: bool = False, services: dict[str, bool] | 
         "results": result_words(agent),
         "usesMemory": agent.uses_memory is not False,
         "learns": bool(agent.learns),
+        "dockerNetwork": docker_network_of(agent),
         # Made by Claude Desktop and waiting under Needs you to be turned on.
         "proposed": proposed,
     }
 
 
 def services(db: Session) -> dict[str, Any]:
-    """What is set up: a Vault, mail, a calendar, skills, connections (and their names)."""
+    """What is set up: a Vault, mail, a calendar, skills, connections (and their names), Docker."""
     from core.database import Connection
-    from src import calendarservice, skills
+    from src import calendarservice, dockerbox, skills
     from src.chat import _has_mail
 
     vault = get_pref(db, "vaultPath")
     rows = list(db.scalars(select(Connection)))
     return {"vault": bool(vault and Path(vault).is_dir()), "mail": _has_mail(db), "calendar": calendarservice.has_calendar(db),
             "skills": bool(skills.enabled(db)), "connections": any(r.enabled is not False for r in rows),
-            "connectionNames": {r.id: r.name for r in rows}}
+            "connectionNames": {r.id: r.name for r in rows}, "docker": dockerbox.seen_running()}
 
 
 def running_ids(db: Session) -> set[str]:
@@ -396,6 +407,10 @@ def update(db: Session, agent: Agent, payload: dict[str, Any]) -> Agent:
         agent.uses_memory = None if payload["usesMemory"] else False
     if "learns" in payload:
         agent.learns = bool(payload["learns"]) or None
+    if "dockerNetwork" in payload:
+        if payload["dockerNetwork"] not in DOCKER_NETWORK:
+            raise BadRequest("Internet in Docker is Ask, Allow or Never.")
+        agent.docker_network = None if payload["dockerNetwork"] == "ask" else payload["dockerNetwork"]
     if "starred" in payload:
         agent.starred = bool(payload["starred"])
     if "enabled" in payload:
@@ -424,7 +439,7 @@ def duplicate(db: Session, agent: Agent) -> Agent:
     copy = Agent(id=new_id(), name=unique_name(db, f"{agent.name} copy"), description=agent.description, instructions=agent.instructions,
                  model_json=agent.model_json, abilities_json=agent.abilities_json, mode=agent.mode, folders_json=agent.folders_json,
                  connections_json=agent.connections_json, uses_memory=agent.uses_memory, learns=agent.learns,
-                 output_json=agent.output_json, starred=False, enabled=agent.enabled, template=agent.template, created_at=now_ms())
+                 docker_network=agent.docker_network, output_json=agent.output_json, starred=False, enabled=agent.enabled, template=agent.template, created_at=now_ms())
     db.add(copy)
     db.commit()
     return copy
@@ -465,6 +480,7 @@ def export(agent: Agent) -> dict[str, Any]:
         "output": {"kind": out["kind"], **({"folder": out["folder"]} if out["folder"] else {})},
         "usesMemory": agent.uses_memory is not False,
         "learns": bool(agent.learns),
+        "dockerNetwork": docker_network_of(agent),
     }
 
 
@@ -481,6 +497,7 @@ def import_agent(db: Session, data: Any) -> Agent:
         "mode": data.get("mode") if data.get("mode") in MODES else "auto",
         "usesMemory": data.get("usesMemory") is not False,
         "learns": bool(data.get("learns")),
+        "dockerNetwork": data.get("dockerNetwork") if data.get("dockerNetwork") in DOCKER_NETWORK else "ask",
     }
     model = data.get("model")
     # A model server that is not on this computer: use the default model instead.
@@ -754,7 +771,7 @@ def snapshot(agent: Agent) -> dict[str, Any]:
     return {"id": agent.id, "name": agent.name, "description": agent.description or "", "instructions": agent.instructions or "",
             "abilities": abilities_of(agent), "mode": mode_of(agent), "output": output_of(agent),
             "folders": [str(p) for p in _loads(agent.folders_json, [])], "connections": connections_of(agent),
-            "usesMemory": agent.uses_memory is not False, "learns": bool(agent.learns)}
+            "usesMemory": agent.uses_memory is not False, "learns": bool(agent.learns), "dockerNetwork": docker_network_of(agent)}
 
 
 def shaper(config: dict[str, Any]):
@@ -786,6 +803,7 @@ def shaper(config: dict[str, Any]):
         ctx.mode = config["mode"]
         ctx.allowed = tools | frozenset(ctx.extra)
         ctx.unattended = bool(config.get("unattended"))
+        ctx.docker_network = config.get("dockerNetwork") if config.get("dockerNetwork") in DOCKER_NETWORK else "ask"
         # Memory: About me and Terms (and its own notes) when it uses memory;
         # its own notes are the only file it may write.
         uses = config.get("usesMemory", True) is not False and ctx.memory_allowed

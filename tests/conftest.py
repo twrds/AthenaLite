@@ -31,6 +31,8 @@ os.environ["ATHENA_LITE_SCHEDULER"] = "0"
 os.environ["ATHENA_LITE_TITLES"] = "0"
 # No test asks GitHub for updates unless it says so.
 os.environ["ATHENA_LITE_UPDATE_CHECK"] = "0"
+# This computer's own Docker is never used (src/dockerbox.py); tests use tests/fake_docker.py.
+os.environ["ATHENA_LITE_DOCKER"] = "0"
 os.environ["USERPROFILE"] = str(_SESSION / "home")
 (_SESSION / "home").mkdir(parents=True, exist_ok=True)
 

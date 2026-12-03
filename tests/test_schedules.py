@@ -420,23 +420,32 @@ def test_a_schedule_that_cannot_start_says_why(db, vault) -> None:
 
 def test_docker_is_chosen_only_when_it_answers_and_the_image_is_here(docker) -> None:
     (docker.state / "down").write_text("")
-    assert dockerbox.status(refresh=True) == {"docker": False, "image": False, "imageName": dockerbox.IMAGE, "mode": "contained",
-                                              "fetching": False, "fetchError": ""}
+    assert dockerbox.status(refresh=True) == {"installed": True, "docker": False, "version": "", "image": False, "imageName": dockerbox.IMAGE,
+                                              "wanted": True, "mode": "contained", "fetching": False, "fetchError": ""}
     (docker.state / "down").unlink()
     assert dockerbox.status(refresh=True)["mode"] == "contained"
     assert dockerbox.status()["docker"] is True and dockerbox.status()["image"] is False
+    assert dockerbox.status()["version"] == "27.0.0"
     (docker.state / "image").write_text("")
     assert dockerbox.status()["mode"] == "contained", "a check is trusted for a while"
     assert dockerbox.status(refresh=True)["mode"] == "docker"
 
 
-def test_without_docker_it_is_contained(no_docker) -> None:
+def test_without_docker_it_is_contained(no_docker, monkeypatch) -> None:
+    monkeypatch.setattr(dockerbox, "places_override", [])
     assert dockerbox.status(refresh=True)["mode"] == "contained"
-    with pytest.raises(RuntimeError, match="Docker is not running"):
+    assert dockerbox.status()["installed"] is False
+    with pytest.raises(RuntimeError, match="Docker is not on this computer"):
         dockerbox.fetch()
 
 
-def test_a_scheduled_python_step_runs_in_docker_and_a_person_s_does_not(db, vault, docker) -> None:
+def test_docker_installed_but_not_running_says_so(docker) -> None:
+    (docker.state / "down").write_text("")
+    with pytest.raises(RuntimeError, match="Docker is installed but not running|Docker is not running"):
+        dockerbox.fetch()
+
+
+def test_a_python_step_runs_in_docker_whoever_starts_it_unless_python_in_docker_is_off(db, vault, docker) -> None:
     (docker.state / "image").write_text("")
     code = "from pathlib import Path\nPath('made.txt').write_text('hi')\nprint('{\"n\": 3}')"
     flow = python_flow(db, code)
@@ -459,8 +468,17 @@ def test_a_scheduled_python_step_runs_in_docker_and_a_person_s_does_not(db, vaul
     mine = workflowrun.start(db, flow, "Count")
     assert workflowrun.wait(mine.id, 30)
     db.expire_all()
-    assert json.loads(db.get(WorkflowRun, mine.id).steps_json)["count"]["python"]["box"] == "contained"
-    assert len([c for c in docker.calls() if c[0] == "run"]) == 1
+    assert json.loads(db.get(WorkflowRun, mine.id).steps_json)["count"]["python"]["box"] == "docker"
+    assert len([c for c in docker.calls() if c[0] == "run"]) == 2
+
+    set_pref(db, "pythonDocker", False)
+    db.commit()
+    dockerbox.forget()
+    off = workflowrun.start(db, flow, "Count")
+    assert workflowrun.wait(off.id, 30)
+    db.expire_all()
+    assert json.loads(db.get(WorkflowRun, off.id).steps_json)["count"]["python"]["box"] == "contained"
+    assert len([c for c in docker.calls() if c[0] == "run"]) == 2
 
 
 def test_a_container_docker_cannot_start_falls_back_to_contained(db, vault, docker) -> None:
@@ -500,24 +518,29 @@ def test_a_scheduled_agent_s_python_runs_in_docker(db, vault, docker, monkeypatc
     assert "42" in tool_reply
 
 
-def test_fetching_the_image_is_logged_and_says_when_it_fails(env, docker) -> None:
+def test_the_python_image_is_built_with_the_packages_logged_and_says_when_it_fails(env, docker) -> None:
     netlog.install()
-    status = dockerbox.pull_now()
+    status = dockerbox.build_now()
     assert status["image"] is True and status["mode"] == "docker"
-    assert ["pull", dockerbox.IMAGE] in docker.calls()
+    assert ["build", "--pull", "-t", dockerbox.IMAGE, "-"] in docker.calls()
+    dockerfile = (docker.state / "dockerfile").read_text()
+    assert dockerfile.startswith("FROM python:3.12-slim\n")
+    for package in ("openpyxl", "python-docx", "python-pptx", "pypdf", "beautifulsoup4"):
+        assert package in dockerfile
     netlog.flush()
     from core.database import SessionLocal
 
     db = SessionLocal()
     try:
-        rows = db.query(EgressEvent).filter(EgressEvent.host == dockerbox.REGISTRY).all()
-        assert [(r.method, r.result) for r in rows] == [("DOCKER PULL", "sent")]
+        rows = db.query(EgressEvent).filter(EgressEvent.host.in_([dockerbox.REGISTRY, *dockerbox.PYPI])).all()
+        assert sorted((r.host, r.method, r.result) for r in rows) == sorted(
+            [(dockerbox.REGISTRY, "DOCKER BUILD", "sent"), ("pypi.org", "PIP INSTALL", "sent"), ("files.pythonhosted.org", "PIP INSTALL", "sent")])
     finally:
         db.close()
     (docker.state / "image").unlink()
-    (docker.state / "pull-fails").write_text("")
-    with pytest.raises(RuntimeError, match="pull access denied"):
-        dockerbox.pull_now()
+    (docker.state / "build-fails").write_text("")
+    with pytest.raises(RuntimeError, match="pip install failed"):
+        dockerbox.build_now()
 
 
 # Home and the routes.

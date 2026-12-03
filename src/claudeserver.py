@@ -399,15 +399,9 @@ writes the run folder, and the rest of the Vault only as its own abilities allow
 ## Python steps
 
 A Python step's code runs in a folder of its own with no network and no shell. The code must be in the step itself.
-Where it runs decides what it can import:
-
-- a run the person starts: the app's own Python (3.11 or later) with openpyxl, python-docx, python-pptx, pypdf and
-  beautifulsoup4 (no pandas or numpy);
-- a run a schedule or Claude starts: Docker's python:3.12-slim when Docker is ready, which has only the standard
-  library (csv, json, statistics and the rest), else the same as a run the person starts.
-
-So code meant to run on a schedule should use the standard library, such as csv for CSV files. What it finds in its
-folder, the working directory:
+It runs in Docker when Docker is ready (Python 3.12), else in the app's own Python (3.11 or later). Both have the
+standard library and openpyxl, python-docx, python-pptx, pypdf and beautifulsoup4 (no pandas or numpy). What it finds in
+its folder, the working directory:
 
 - every file of the run folder, at the same paths;
 - workflow.json: request, previous, answers and fields (each step's by its label), feedback, task and date;

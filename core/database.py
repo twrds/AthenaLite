@@ -766,6 +766,8 @@ class Agent(Base, JSONMixin):
     #: Memory: it reads About me and Terms (None means yes), and keeps notes of its own (None means no).
     uses_memory: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     learns: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    #: Whether docker_run may use the internet: "allow" or "never"; None means ask.
+    docker_network: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
 
 class AgentRun(Base, JSONMixin):

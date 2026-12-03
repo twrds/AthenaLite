@@ -52,7 +52,7 @@ def test_running_is_on_by_default_with_the_run_tools_and_the_workflow_guide(clie
     assert "run agents and workflows, and read how each run went" in told
     assert "vault/<path> for each Vault folder or file the step lists in vaultFiles" in told
     assert 'import sys; sys.path.insert(0, "vault/Scripts"); import forecast' in told
-    assert "python:3.12-slim when Docker is ready, which has only the standard" in told
+    assert "It runs in Docker when Docker is ready (Python 3.12), else in the app's own Python" in told
 
 
 def test_turning_running_off_hides_the_run_tools_and_changes_wait_again(client, full, db) -> None:

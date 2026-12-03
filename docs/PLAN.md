@@ -545,6 +545,21 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.4.5**: Docker for everything (plan `docs/PLAN-docker.md`, choices 1A to 4A).
+   - Fix: the desktop app on a Mac said to install Docker while Docker Desktop ran. An app opened from the Finder or
+     Dock gets a PATH without `/usr/local/bin` or `/opt/homebrew/bin`. `dockerbox.find` also looks where Docker is
+     usually installed, and Docker's calls run with those folders on PATH.
+   - Settings, General says which it is: not installed (Get Docker), installed but not running (Check again), or
+     running with its version. Get the image builds `athena-lite-python:1` (python:3.12-slim with the packages the
+     contained Python has), and Run Python in Docker (on by default) sends all Python there: chat, agents, workflow
+     steps, schedules and Claude's runs.
+   - `docker_run` (src/dockertools.py) builds and tests code: commands in any image, on a Vault folder or a folder of
+     the chat or agent, used in place, never the Vault itself. 4 GB, 4 CPUs, 10 minutes by default (up to 30), the
+     person's user, caches per image. The internet is off unless asked for: chat asks; an agent's Internet in Docker
+     says Ask, Allow or Never; a strict network in Privacy never gives it. Fetching an image counts as the internet.
+     Both show in Settings, Privacy as Docker.
+   - Chat offers it in a docker tool area while Docker answers; agents get it with Run code in Docker.
+
    **0.4.4**: Settings, Models (plan `docs/PLAN-models-settings.md`, mockup `docs/mockups/models-settings.html`).
    - Default model and Model servers are separate: Change only picks a model, and Model servers ends with its own Add
      a model server row. Each server row shows how many models it has.

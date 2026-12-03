@@ -381,7 +381,7 @@ class _Walk:
     def __init__(self, run_id: str, name: str, graph: dict[str, Any], request: str, vault: Path, folder: Path,
                  steps: dict[str, dict[str, Any]], names: dict[str, str], transport: Any, *, started_by: str = "person") -> None:
         self.run_id = run_id
-        #: A run nobody watches (a schedule) runs its Python in Docker when it is ready.
+        #: Who started it: "person", "schedule" or "claude".
         self.started_by = started_by
         self.name = name
         self.graph = graph
@@ -803,13 +803,10 @@ class _Walk:
                     count += 1
             (work / INPUT_FILE).write_text(json.dumps(given, ensure_ascii=False, indent=2), encoding="utf-8")
 
-        if self.started_by == "person":
-            runner = sandbox.run_python
-        else:
-            from src import dockerbox
+        from src import dockerbox
 
-            runner = dockerbox.run_unattended
-        result = await runner(node.get("code") or "", work_root=work_root, timeout=float(node.get("timeout") or workflows.PYTHON_TIMEOUT),
+        # Docker when it is ready and wanted (Settings, General), else the contained Python.
+        result = await dockerbox.run_best(node.get("code") or "", work_root=work_root, timeout=float(node.get("timeout") or workflows.PYTHON_TIMEOUT),
                               prepare=prepare)
         made: list[dict[str, Any]] = []
         try:

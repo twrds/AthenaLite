@@ -38,7 +38,7 @@ def pause(payload: dict[str, Any] = Body(...), db: Session = Depends(get_db)) ->
     return scheduler.listing(db)
 
 
-# Python for scheduled runs. Plain `def`: the checks ask the docker command.
+# Docker and Python (Settings, General). Plain `def`: the checks ask the docker command.
 
 
 @router.get("/schedules/python")

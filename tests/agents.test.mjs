@@ -44,7 +44,9 @@ const ABILITIES = [
   { key: "mail_send", label: "Send mail", words: "Sends mail, always after your OK", needs: ["mail"], service: "mail" },
   { key: "skills", label: "Use skills", words: "Follows the skills you turned on", needs: [], service: "skills" },
   { key: "connections", label: "Use connections", words: "Uses the connections you pick for it", needs: [], service: "connections" },
+  { key: "docker", label: "Run code in Docker", words: "Builds and tests code in a container, on a folder it works in", needs: [], service: "docker" },
 ];
+let dockerUp = false;
 let skillList = [];
 const CONNECTIONS = [
   { id: "k1", name: "Tracker", kindLabel: "MCP link", enabled: true, toolCount: 6 },
@@ -75,7 +77,7 @@ const routes = {
   "GET /api/state": () => baseState(),
   "GET /api/egress/summary": () => baseState().egress,
   "GET /api/chat/sessions": () => ({ sessions: [] }),
-  "GET /api/agents": () => ({ agents, needs, templates: TEMPLATES, abilities: ABILITIES, services: { vault: true, mail: false, calendar: false, skills: skillList.length > 0, connections: true },
+  "GET /api/agents": () => ({ agents, needs, templates: TEMPLATES, abilities: ABILITIES, services: { vault: true, mail: false, calendar: false, skills: skillList.length > 0, connections: true, docker: dockerUp },
     skills: skillList, connections: CONNECTIONS }),
   "GET /api/agents/a1": () => ({ agent: agents.find((a) => a.id === "a1"), runs: runs.a1 }),
   "GET /api/agents/a2": () => ({ agent: agents.find((a) => a.id === "a2"), runs: runs.a2 }),
@@ -425,6 +427,40 @@ await test("Use connections lists each connection with its own switch, and Save 
   assert.deepEqual(sent.connections, ["k1"]);
   const skillRow = document.querySelector(".srow[data-ability='skills']");
   assert.equal(text(skillRow.querySelector(".s")), "No skills are on yet. Install one in Settings, Skills.");
+});
+
+await test("Run code in Docker says when Docker is not running, and its Internet in Docker setting is saved", async () => {
+  await goTo("#/agents/a3/edit");
+  await settle(80);
+  click(byText(".ag-tab", "Abilities"));
+  await settle();
+  const row = () => document.querySelector(".srow[data-ability='docker']");
+  assert.equal(text(row().querySelector(".t")), "Run code in Docker");
+  assert.equal(text(row().querySelector(".s")), "Docker is not running on this computer. See Settings, General.");
+  dockerUp = true;
+  await goTo("#/agents/a3");
+  await goTo("#/agents/a3/edit");
+  await settle(80);
+  click(byText(".ag-tab", "Abilities"));
+  await settle();
+  assert.equal(text(row().querySelector(".s")), "Builds and tests code in a container, on a folder it works in");
+  assert.equal(document.querySelector("[data-group='docker']"), null);
+  click(row().querySelector(".switch"));
+  await settle();
+  const group = () => document.querySelector("[data-group='docker']");
+  assert.equal(text(group().querySelector("h3")), "Internet in Docker");
+  assert.deepEqual([...group().querySelectorAll(".seg button")].map(text), ["Ask", "Allow", "Never"]);
+  assert.equal(group().querySelector(".seg [aria-pressed='true']").textContent, "Ask");
+  assert.equal(text(group().querySelector(".ag-hint")),
+    "Asks each time a build wants it. A run nobody watches waits under Needs you. Builds work on a folder in the Vault or one of its folders, never elsewhere.");
+  click(byText("[data-group='docker'] .seg button", "Never"));
+  await settle();
+  assert.match(text(group().querySelector(".ag-hint")), /^Builds run with the internet off\. An image that is not here cannot be fetched\./);
+  click(byText(".bar button", "Save"));
+  await settle(60);
+  const sent = calls.filter((c) => c.method === "PATCH" && c.path === "/api/agents/a3").at(-1).body;
+  assert.equal(sent.abilities.docker, true);
+  assert.equal(sent.dockerNetwork, "never");
 });
 
 await test("New does not list the skills: agents get them with Use skills", async () => {

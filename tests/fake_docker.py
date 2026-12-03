@@ -1,15 +1,17 @@
 """A stand-in for the `docker` command, for the tests of src/dockerbox.py.
 
-    python tests/fake_docker.py version | image inspect IMAGE | pull IMAGE | run ... | kill NAME
+    python tests/fake_docker.py version | image inspect IMAGE | build ... - | pull IMAGE | run ... | kill NAME
 
 State lives in the folder `FAKE_DOCKER_DIR` names: `down` makes `version`
-fail (Docker not running), `image` says the Python image is here (`pull`
-makes it), `pull-fails` makes `pull` fail, `run-fails` makes `run` exit 125
+fail (Docker not running), `image` says the Python image is here (`build`
+makes it, from the Dockerfile on stdin, kept as `dockerfile`), `build-fails`
+makes `build` fail, `images` lists other images one a line (`pull` adds one),
+`pull-fails` makes `pull` fail, `run-fails` makes `run` exit 125
 as Docker does when it cannot start a container, and `not-shared` makes the
 mounted folder look empty, as when it is outside what Docker's VM shares. Every call is written to
-`calls.log`, one JSON list per line. `run` runs `python -I main.py` in the
-folder mounted at /work, on this computer, with no network guard: it only
-stands in for the container in tests.
+`calls.log`, one JSON list per line. `run` runs `python -I main.py` (or, with
+`--entrypoint sh`, `sh -c COMMANDS`) in the folder mounted at /work, on this
+computer, with no network guard: it only stands in for the container in tests.
 """
 
 from __future__ import annotations
@@ -34,17 +36,27 @@ def main(argv: list[str]) -> int:
             return 1
         print("27.0.0")
         return 0
+    images = (state / "images").read_text(encoding="utf-8").split() if (state / "images").exists() else []
     if argv[:2] == ["image", "inspect"]:
-        if (state / "image").exists():
+        name = argv[-1]
+        if (name == "athena-lite-python:1" and (state / "image").exists()) or name in images:
             print("sha256:0000")
             return 0
         print("Error: No such image", file=sys.stderr)
         return 1
+    if argv[0] == "build":
+        (state / "dockerfile").write_text(sys.stdin.read(), encoding="utf-8")
+        if (state / "build-fails").exists():
+            print("ERROR: failed to solve: pip install failed", file=sys.stderr)
+            return 1
+        (state / "image").write_text("here", encoding="utf-8")
+        print("Successfully tagged athena-lite-python:1")
+        return 0
     if argv[0] == "pull":
         if (state / "pull-fails").exists():
             print("Error response from daemon: pull access denied", file=sys.stderr)
             return 1
-        (state / "image").write_text("here", encoding="utf-8")
+        (state / "images").write_text("\n".join([*images, argv[-1]]), encoding="utf-8")
         print("Status: Downloaded newer image")
         return 0
     if argv[0] == "kill":
@@ -58,6 +70,12 @@ def main(argv: list[str]) -> int:
             return 2
         mount = next(argv[i + 1] for i, a in enumerate(argv) if a == "-v")
         folder = mount.rsplit(":/work", 1)[0]
+        if "--entrypoint" in argv:
+            commands = argv[argv.index("-c") + 1]
+            if os.name != "nt":
+                os.chdir(folder)
+                os.execv("/bin/sh", ["sh", "-c", commands])
+            return subprocess.run(["cmd", "/c", commands], cwd=folder, check=False).returncode
         if os.name != "nt":
             # Become the Python process, so a kill of this one stops the code too.
             os.chdir(folder)

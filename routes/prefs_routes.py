@@ -50,6 +50,8 @@ DEFAULTS: dict[str, Any] = {
     "memoryUse": True,
     "memoryLearn": True,
     "memoryEvery": 6,
+    # Python runs in Docker when it is ready (src/dockerbox.py), unless this is off.
+    "pythonDocker": True,
 }
 
 
@@ -148,7 +150,7 @@ CHECKS = {"theme": _theme, "networkPolicy": _policy, "allowedHosts": _hosts, "eg
           "mailMarkRead": _bool, "mailSyncLimit": _int_between(10, 500), "updateCheck": _bool,
           "mailSaveAttachments": _choice("off", "all", "senders"), "mailSaveSenders": _senders, "mailSaveFolder": _save_folder,
           "calendarRefreshMinutes": _int_between(5, 1440), "calendarWeekdays": _bool,
-          "memoryUse": _bool, "memoryLearn": _bool, "memoryEvery": _int_between(3, 30)}
+          "memoryUse": _bool, "memoryLearn": _bool, "memoryEvery": _int_between(3, 30), "pythonDocker": _bool}
 
 
 def public_prefs(db: Session) -> dict[str, Any]:

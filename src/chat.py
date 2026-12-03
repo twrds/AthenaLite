@@ -313,6 +313,10 @@ def tool_context(db: Session, session: ChatSession, *, web: bool, mode: str) -> 
         # A chat and an agent run may hand work to a helper; a helper may not (src/helpers.py).
         helpers=session.kind != "helper",
     )
+    from src import dockerbox
+
+    ctx.docker = dockerbox.seen_running()
+    ctx.network_strict = get_pref(db, "networkPolicy", "open") != "open"
     # An agent run's chat decides for itself (src/agents.py shaper), and so does a helper's (src/helpers.py).
     ctx.memory = "chat" if allowed and session.kind not in ("agent", "helper") else "off"
     return ctx

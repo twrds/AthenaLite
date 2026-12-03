@@ -845,7 +845,7 @@ function calendarSection() {
 
 const PURPOSES = {
   chat: "Chat", setup: "Setup", search: "Web search", mail: "Mail", "mail images": "Mail images", calendar: "Calendar", agent: "Agent",
-  graph: "Graphify", update: "Updates", docker: "Python image", skill: "Skills", connection: "Connection", helper: "Helper program", other: "Other",
+  graph: "Graphify", update: "Updates", docker: "Docker", skill: "Skills", connection: "Connection", helper: "Helper program", other: "Other",
 };
 
 /** "connection:GitHub" is "Connection: GitHub"; "helper:GitHub" is "Helper program: GitHub". */
@@ -1217,34 +1217,65 @@ function graphRows() {
   return wrap;
 }
 
-/* ---------- Python for scheduled runs (in General) ---------- */
+/* ---------- Docker and Python (in General) ---------- */
 
-/** Docker when it answers and has the Python image, else contained; a button
- *  fetches the image when Docker is here without it (src/dockerbox.py). */
+/** Docker: not installed, installed but not running, or ready (src/dockerbox.py).
+ *  When it is ready, Python goes to it unless the switch is off, and builds and
+ *  tests (docker_run) always run in it. */
 function pythonRow() {
   const wrap = h("div", { class: "rows" });
   let status = null;
   let error = "";
   let timer = 0;
+  let checking = false;
+  const inDocker = () => status?.mode === "docker";
   const words = () => {
     if (!status) return "Looking for Docker...";
-    if (status.mode === "docker") return `Docker, with no network. Image ${status.imageName}.`;
-    if (status.fetching) return `Contained for now. Fetching ${status.imageName}...`;
-    if (status.docker) return `Contained. Docker is here; fetch ${status.imageName} to use it.`;
-    return "Contained, in a folder of its own. Install Docker to use it instead.";
+    const version = status.version ? `Docker ${status.version}` : "Docker";
+    if (!status.installed) return "Docker is not on this computer. Python runs contained, in a folder of its own, and builds and tests are off.";
+    if (!status.docker) return "Docker is installed but not running. Open Docker Desktop, then Check again.";
+    if (status.fetching) return `${version} is running. Building the Python image...`;
+    if (!status.image) return `${version} is running, so builds and tests can use it. Get the Python image to run Python in it too.`;
+    if (!status.wanted) return `${version} is running. Builds and tests use it; Python runs contained.`;
+    return `${version} is running. Python, builds and tests run in it.`;
+  };
+  const checkAgain = async () => {
+    checking = true;
+    render();
+    await load(true);
+    checking = false;
+    render();
   };
   const render = () => mount(wrap,
     h("div", { class: "srow", dataset: { row: "python" } },
       h("div", { class: "txt" },
-        h("div", { class: "t", text: `Python for scheduled runs: ${status?.mode === "docker" ? "Docker" : "contained"}` }),
+        h("div", { class: "t", text: `Python: ${inDocker() ? "Docker" : "contained"}` }),
         h("div", { class: "s", text: words() })),
       h("span", { class: "sp" }),
-      status?.docker && !status.image ? h("button", { class: "btn sm", type: "button", text: status.fetching ? "Fetching..." : "Get the image",
+      status && !status.installed ? h("a", { class: "btn sm ghost", href: "https://www.docker.com/products/docker-desktop/", target: "_blank",
+        rel: "noopener noreferrer", text: "Get Docker" }) : null,
+      status && !status.docker ? h("button", { class: "btn sm", type: "button", text: checking ? "Checking..." : "Check again",
+        disabled: checking || null, onclick: checkAgain }) : null,
+      status?.docker && !status.image ? h("button", { class: "btn sm", type: "button", text: status.fetching ? "Building..." : "Get the image",
         disabled: status.fetching || null, onclick: fetchImage }) : null),
+    status?.docker && status.image ? h("div", { class: "srow", dataset: { row: "python-docker" } },
+      h("div", { class: "txt" },
+        h("div", { class: "t", text: "Run Python in Docker" }),
+        h("div", { class: "s", text: "Chat, agents, workflows and schedules. Off: Python runs contained." })),
+      h("span", { class: "sp" }),
+      switchEl({ on: status.wanted, label: "Run Python in Docker", onChange: async (on) => {
+        try {
+          await savePrefs({ pythonDocker: on });
+          await load(true);
+        } catch (e) {
+          toast(e.message);
+        }
+      } })) : null,
     error || status?.fetchError ? h("div", { class: "pad" }, errorLine(error || status.fetchError)) : null);
   const load = async (refresh = false) => {
     try {
       status = await api.get(`/api/schedules/python${refresh ? "?refresh=true" : ""}`);
+      error = "";
     } catch (e) {
       error = e.message;
     }
@@ -1256,7 +1287,7 @@ function pythonRow() {
     error = "";
     try {
       status = await api.post("/api/schedules/python/fetch");
-      toast("Fetching the Python image. It is listed in Privacy.");
+      toast("Building the Python image. It is listed in Privacy.");
     } catch (e) {
       error = e.message;
     }

@@ -91,8 +91,14 @@ class ToolContext:
     allowed: frozenset[str] | None = None
     #: Roots that may be read but not changed (an agent that only reads the Vault).
     read_only: list[Path] = field(default_factory=list)
-    #: Nobody is watching (a scheduled run): Python runs in Docker when it is ready.
+    #: Nobody is watching (a scheduled run, or one Claude Desktop started).
     unattended: bool = False
+    #: Docker answers on this computer, so docker_run is offered (src/dockertools.py).
+    docker: bool = False
+    #: Whether docker_run may use the internet: "ask", "allow" or "never" (an agent's setting; chat asks).
+    docker_network: str = "ask"
+    #: Settings, Privacy allows only some hosts or none: containers never get the internet.
+    network_strict: bool = False
     #: Tools of enabled connections, by wire name (src/connections.py `chat_tools`).
     extra: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Enabled skills, [{name, description, ...}] (src/skills.py), listed in the system prompt.
@@ -274,6 +280,7 @@ def definitions(ctx: ToolContext) -> list[dict[str, Any]]:
              if (ctx.web or t["effect"] != "web") and (ctx.web or ctx.download or t["effect"] != "download") and (ctx.mail or not n.startswith("mail_"))
              and (ctx.calendar or not n.startswith("calendar_")) and (ctx.skills or t["effect"] != "skill")
              and _memory_offered(n, ctx) and (ctx.vision or n != "look_at") and (ctx.helpers or n != "helper")
+             and (ctx.docker or t["effect"] != "docker")
              and (ctx.allowed is None or n in ctx.allowed or n.startswith("memory_") or n in ("result_read", "helper"))]
     names = [n for n in names if toolareas.offered(n, ctx)]
     out = [{"name": n, "description": TOOLS[n]["description"], "parameters": TOOLS[n]["parameters"]} for n in names]
@@ -363,6 +370,10 @@ def decide(name: str, args: dict[str, Any], ctx: ToolContext) -> Decision:
         return calendar_decision(name, args, ctx)
     if effect == "app":
         return apps_decision(name, args, ctx)
+    if effect == "docker":
+        from src import dockertools
+
+        return dockertools.decision(args, ctx)
     if effect == "note":
         from src import notetools
 
@@ -841,7 +852,7 @@ async def move_to_trash(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return Outcome(f"Moved {shown} to the trash.", f"Moved {shown} to the trash")
 
 
-@tool("run_python", "Run Python 3 code in a contained folder, for calculations, data work and making files. "
+@tool("run_python", "Run Python 3 code in a folder of its own (in Docker when it is ready), for calculations, data work and making files. "
       "No web access (save a file at a link with web_download). openpyxl, python-docx, python-pptx and pypdf are available. "
       "Files listed in input_files are copied into the working folder by name: open them by their file name, like "
       "open(\"sales.csv\"), not by their Vault path. Files the code saves are kept in save_to. "
@@ -860,12 +871,10 @@ async def run_python(args: dict[str, Any], ctx: ToolContext) -> Outcome:
         raise ToolError(f"Not found: {', '.join(missing)}")
     inputs += skill_inputs(args.get("skill_files"), ctx)
     work_root = config.settings.data_dir / "work" / (ctx.session_id or "chat")
-    if ctx.unattended:
-        from src import dockerbox
+    from src import dockerbox
 
-        result = await dockerbox.run_unattended(str(args.get("code") or ""), work_root=work_root, inputs=inputs)
-    else:
-        result = await sandbox.run_python(str(args.get("code") or ""), work_root=work_root, inputs=inputs)
+    # Docker when it is ready and wanted (Settings, General), else the contained Python.
+    result = await dockerbox.run_best(str(args.get("code") or ""), work_root=work_root, inputs=inputs)
     files: list[dict[str, Any]] = []
     try:
         if result["files"]:
@@ -1896,4 +1905,4 @@ def summarize_args(args: dict[str, Any]) -> str:
 
 
 # The tools that make and change apps, the note tools, open_tools and helper register themselves on import.
-from src import apptools, helpers, notetools, toolareas  # noqa: E402,F401
+from src import apptools, dockertools, helpers, notetools, toolareas  # noqa: E402,F401
