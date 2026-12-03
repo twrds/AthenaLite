@@ -30,13 +30,13 @@ def make_vault(base: Path, name: str) -> Path:
 def vault(env, db) -> Path:
     folder = make_vault(env["home"], "Vault")
     (folder / "Scripts").mkdir()
-    (folder / "Scripts" / "units.py").write_text(UNITS, encoding="utf-8")
-    (folder / "Scripts" / "helper.py").write_text(HELPER, encoding="utf-8")
-    (folder / "Scripts" / "notes.md").write_text("Not code.", encoding="utf-8")
-    (folder / "Scripts" / ".secret.py").write_text("hidden", encoding="utf-8")
+    (folder / "Scripts" / "units.py").write_text(UNITS, encoding="utf-8", newline="\n")
+    (folder / "Scripts" / "helper.py").write_text(HELPER, encoding="utf-8", newline="\n")
+    (folder / "Scripts" / "notes.md").write_text("Not code.", encoding="utf-8", newline="\n")
+    (folder / "Scripts" / ".secret.py").write_text("hidden", encoding="utf-8", newline="\n")
     (folder / "Campaigns" / "Inputs").mkdir(parents=True)
-    (folder / "Campaigns" / "Inputs" / "q2.csv").write_text("sku,units\nA,3\nB,4\n", encoding="utf-8")
-    (folder / "Campaigns" / "Inputs" / "prep.py").write_text("print('prep')\n", encoding="utf-8")
+    (folder / "Campaigns" / "Inputs" / "q2.csv").write_text("sku,units\nA,3\nB,4\n", encoding="utf-8", newline="\n")
+    (folder / "Campaigns" / "Inputs" / "prep.py").write_text("print('prep')\n", encoding="utf-8", newline="\n")
     set_pref(db, "vaultPath", str(folder))
     set_pref(db, "model", LOCAL)
     db.commit()
@@ -67,7 +67,7 @@ def move_to_new_vault(env, db) -> Path:
 
 def test_export_carries_the_folders_and_the_scripts_and_not_the_data(db, vault) -> None:
     (vault / "Lib").mkdir()
-    (vault / "Lib" / "extra.py").write_text("X = 1\n", encoding="utf-8")
+    (vault / "Lib" / "extra.py").write_text("X = 1\n", encoding="utf-8", newline="\n")
     data, left_out = workflows.export_with_notes(db, report(db))
     assert data["version"] == 2
     assert data["vault"]["folders"] == ["Scripts", "Campaigns/Inputs", "Lib", "Reports/Weekly"]
@@ -77,7 +77,7 @@ def test_export_carries_the_folders_and_the_scripts_and_not_the_data(db, vault) 
 
 
 def test_export_leaves_out_what_is_too_big_or_not_text(db, vault, monkeypatch) -> None:
-    (vault / "Scripts" / "big.py").write_text("x = 1\n" * 10, encoding="utf-8")
+    (vault / "Scripts" / "big.py").write_text("x = 1\n" * 10, encoding="utf-8", newline="\n")
     (vault / "Scripts" / "bytes.py").write_bytes(b"\xff\xfe\x00")
     monkeypatch.setattr(workflowfiles, "FILE_LIMIT", 40)
     data, left_out = workflows.export_with_notes(db, report(db))
@@ -106,9 +106,9 @@ def test_import_on_another_computer_makes_the_agents_folders_and_scripts_and_the
     assert writer.name == "Report writer" and agents.output_of(writer)["folder"] == "Reports/Weekly"
 
     # The data is the person's own: they add it, and the Python step runs on the imported scripts.
-    (fresh / "Campaigns" / "Inputs" / "q2.csv").write_text("sku,units\nA,3\nB,4\n", encoding="utf-8")
+    (fresh / "Campaigns" / "Inputs" / "q2.csv").write_text("sku,units\nA,3\nB,4\n", encoding="utf-8", newline="\n")
     (fresh / "Lib").mkdir(exist_ok=True)
-    (fresh / "Lib" / "extra.py").write_text("X = 1\n", encoding="utf-8")
+    (fresh / "Lib" / "extra.py").write_text("X = 1\n", encoding="utf-8", newline="\n")
     only_python = workflows.create(db, {"name": "Sum only", "graph": {"nodes": [workflows.graph_of(flow)["nodes"][0]], "edges": []}})
     run = workflowrun.start(db, only_python.id, "Count")
     assert workflowrun.wait(run.id, 30)
@@ -152,7 +152,7 @@ def test_no_vault_imports_the_workflow_and_skips_the_files(env, db, vault) -> No
 
 def changed_file(db, vault) -> dict[str, Any]:
     data = json.loads(json.dumps(workflows.export(db, report(db))))
-    (vault / "Scripts" / "units.py").write_text("# mine\n" + UNITS, encoding="utf-8")
+    (vault / "Scripts" / "units.py").write_text("# mine\n" + UNITS, encoding="utf-8", newline="\n")
     return data
 
 
@@ -253,7 +253,7 @@ def test_the_routes(client, vault, db) -> None:
     exported = client.get(f"/api/workflows/{flow.id}/export")
     assert json.loads(exported.headers["x-left-out"]) == []
     data = exported.json()
-    (vault / "Scripts" / "units.py").write_text("# mine\n", encoding="utf-8")
+    (vault / "Scripts" / "units.py").write_text("# mine\n", encoding="utf-8", newline="\n")
     check = client.post("/api/workflows/import/check", json={"workflow": data}).json()["check"]
     assert check["conflicts"][0]["folder"] == "Scripts" and check["name"] == "Weekly report" and check["steps"] == 2
     made = client.post("/api/workflows/import", json={"workflow": data, "choices": {"Scripts": "replace"}}).json()

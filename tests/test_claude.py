@@ -668,7 +668,7 @@ def test_the_config_file_way_only_shows_the_lines(client, env) -> None:
 
 def test_export_workflow_gives_the_file_with_its_scripts_but_not_the_model_server(client, key, db, vault) -> None:
     (vault / "Scripts").mkdir()
-    (vault / "Scripts" / "units.py").write_text("X = 1\n", encoding="utf-8")
+    (vault / "Scripts" / "units.py").write_text("X = 1\n", encoding="utf-8", newline="\n")
     (vault / "Scripts" / "rows.csv").write_text("private,data\n", encoding="utf-8")
     writer = agents.create(db, {"name": "Writer", "model": {"kind": "local", "provider": "lmstudio", "label": "Desk box",
                                                             "baseUrl": "http://10.0.0.9:1234/v1", "model": "qwen3"}})
