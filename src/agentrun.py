@@ -243,7 +243,7 @@ def recover(db: Session) -> int:
         run.status = "interrupted"
         run.pending_json = None
         run.ended_at = run.ended_at or now_ms()
-        run.error = "Athena Lite was closed while this ran."
+        run.error = "Project Athena was closed while this ran."
         count += 1
     if count:
         db.commit()

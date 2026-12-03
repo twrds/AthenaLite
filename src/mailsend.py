@@ -293,7 +293,7 @@ def guess_smtp(imap_host: str) -> tuple[str, int, bool]:
 
 #: Known providers: (domains, domain prefixes, settings). `smtpTls` False means
 #: STARTTLS on 587. Only a prefill for fields the person can see and change.
-_MICROSOFT_NOTE = "Microsoft accounts need a Microsoft sign-in, which Athena Lite does not have. This account cannot be added."
+_MICROSOFT_NOTE = "Microsoft accounts need a Microsoft sign-in, which Project Athena does not have. This account cannot be added."
 _PROVIDERS: list[tuple[set[str], tuple[str, ...], dict[str, Any]]] = [
     ({"gmail.com", "googlemail.com"}, (), {
         "provider": "gmail", "imapHost": "imap.gmail.com", "imapPort": 993, "imapTls": True,

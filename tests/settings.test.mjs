@@ -104,7 +104,7 @@ const routes = {
   "POST /api/schedules/python/fetch": () => { python = { ...python, fetching: true }; return python; },
 };
 
-let python = { installed: true, docker: true, version: "29.1.0", image: false, imageName: "athena-lite-python:1", wanted: true, mode: "contained", fetching: false, fetchError: "" };
+let python = { installed: true, docker: true, version: "29.1.0", image: false, imageName: "project-athena-python:1", wanted: true, mode: "contained", fetching: false, fetchError: "" };
 
 const { document } = await startPage({ routes, hash: "#/settings" });
 const pane = () => document.querySelector(".spane");
@@ -719,7 +719,7 @@ await test("Updates: the version, what is new, and the Update button", async () 
   updateData = {
     status: "available", behind: 7, checkedAt: NOW, error: null, busy: null, message: null, blocked: null, launcher: true,
     commits: ["Mail: folders nest", "Outlook: odd text arrives", "Updates: one click", "Docs: Windows steps", "Tests: more", "Six"].map((title, i) => ({ sha: `abc000${i}`, title })),
-    local: { git: true, branch: "main", short: "5b9f5d5", dateMs: new Date(2026, 10, 27, 12).getTime(), repo: "twrds/AthenaLite" },
+    local: { git: true, branch: "main", short: "5b9f5d5", dateMs: new Date(2026, 10, 27, 12).getTime(), repo: "twrds/ProjectAthena" },
   };
   await goTo("#/settings/models");
   await goTo("#/settings/general");
@@ -749,13 +749,13 @@ await test("Updates: hand changes block it, and without the launcher it says to 
   assert.match(text(group().querySelector(".error")), /changed by hand \(app\.py\)/);
   updateData = { ...updateData, blocked: null, launcher: false };
   applyAnswer = () => ({ ...updateData, status: "current", behind: 0, commits: [], busy: null, restarting: false,
-    message: "Updated. Close Athena Lite and start it again." });
+    message: "Updated. Close Project Athena and start it again." });
   await goTo("#/settings/models");
   await goTo("#/settings/general");
   await settle(40);
   click(byText(".spane .group button", "Update"));
   await settle(40);
-  assert.equal(text(group().querySelector(".update-message")), "Updated. Close Athena Lite and start it again.");
+  assert.equal(text(group().querySelector(".update-message")), "Updated. Close Project Athena and start it again.");
   assert.match(text(group().querySelector(".update-state")), /^Up to date\./);
 });
 
@@ -778,7 +778,7 @@ await test("Updates: check now, and the daily check can be turned off", async ()
 await test("Updates in a desktop copy that cannot update itself: a link to the new release, no Update button", async () => {
   updateData = { status: "available", behind: 0, commits: [], checkedAt: NOW, error: null, busy: null, message: null, blocked: null,
     launcher: false, packaged: true, local: { git: false },
-    release: { version: "0.2.0", url: "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0" } };
+    release: { version: "0.2.0", url: "https://github.com/twrds/ProjectAthena/releases/tag/v0.2.0" } };
   await goTo("#/settings/models");
   await goTo("#/settings/general");
   await settle(40);
@@ -787,7 +787,7 @@ await test("Updates in a desktop copy that cannot update itself: a link to the n
   assert.equal(text(group().querySelector(".update-state")), "Version 0.2.0 is available.");
   const link = group().querySelector("a.update-download");
   assert.equal(text(link), "Download the new version");
-  assert.equal(link.getAttribute("href"), "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0");
+  assert.equal(link.getAttribute("href"), "https://github.com/twrds/ProjectAthena/releases/tag/v0.2.0");
   assert.equal(link.getAttribute("target"), "_blank");
   assert.equal(byText(".spane .group button", "Update"), null, "nothing installs itself");
   assert.equal(group().querySelector(".update-list"), null);
@@ -803,7 +803,7 @@ await test("Updates in a desktop copy that cannot update itself: a link to the n
 await test("Updates in the desktop app: Update installs the new version in place and shows how far it got", async () => {
   updateData = { status: "available", behind: 0, commits: [], checkedAt: NOW, error: null, busy: null, message: null, blocked: null,
     launcher: false, packaged: true, selfUpdate: true, local: { git: false }, percent: null,
-    release: { version: "0.2.0", url: "https://github.com/twrds/AthenaLite/releases/tag/v0.2.0" } };
+    release: { version: "0.2.0", url: "https://github.com/twrds/ProjectAthena/releases/tag/v0.2.0" } };
   applyAnswer = () => { updateData = { ...updateData, busy: "downloading", percent: 0 }; return { ...updateData, restarting: false }; };
   await goTo("#/settings/models");
   await goTo("#/settings/general");
@@ -823,7 +823,7 @@ await test("Updates in the desktop app: Update installs the new version in place
   updateData = { ...updateData, busy: "installing", percent: 100 };
   sources[0].emit("updates", { status: "available", busy: "installing", percent: 100 });
   await settle(40);
-  assert.equal(text(group().querySelector(".update-state")), "Installing the new version. Athena Lite starts again by itself.");
+  assert.equal(text(group().querySelector(".update-state")), "Installing the new version. Project Athena starts again by itself.");
   updateData = { ...updateData, busy: null, percent: null, error: "The update did not install: the signature did not match" };
   sources[0].emit("updates", { status: "available", busy: null });
   await settle(40);

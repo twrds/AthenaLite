@@ -119,7 +119,7 @@ async def app_guide(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return Outcome(guide(), "Read how apps are built")
 
 
-@tool("app_create", "Make a new app: a page in Athena Lite's Apps, saved in Vault/Apps/<name>. Give a page now, or make "
+@tool("app_create", "Make a new app: a page in Project Athena's Apps, saved in Vault/Apps/<name>. Give a page now, or make "
       "the app first, save its data with app_data_write, then write the page with app_page_write. "
       "Use this whenever the person asks for an app, a dashboard, a tracker or a tool of their own.",
       _schema({"name": {"type": "string", "description": "A short name, like Online Retail sales."},

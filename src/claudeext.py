@@ -1,4 +1,4 @@
-"""The `.mcpb` extension that puts Athena Lite in Claude Desktop.
+"""The `.mcpb` extension that puts Project Athena in Claude Desktop.
 
 An `.mcpb` is a zip with `manifest.json` at its root. Ours holds the manifest,
 the relay (`server/relay.js`, from src/claude/relay.js: Node built-ins only,
@@ -6,7 +6,7 @@ since Node ships with Claude Desktop) and the icon. The manifest names the
 fixed tools (src/claudeserver.py `TOOLS`) and gives the relay the address of
 `/mcp` on this computer and the key, in `mcp_config.env`.
 
-    <data>/claude-desktop/athena-lite.mcpb   what Install opens and Download gives
+    <data>/claude-desktop/project-athena.mcpb   what Install opens and Download gives
     <data>/claude-desktop/extension/          the same files unpacked, for the
                                               config-file way (`config_snippet`)
 
@@ -35,8 +35,8 @@ from src import claudeserver
 
 #: The MCPB manifest format this file follows.
 MANIFEST_VERSION = "0.3"
-EXTENSION_NAME = "athena-lite"
-BUNDLE_NAME = "athena-lite.mcpb"
+EXTENSION_NAME = "project-athena"
+BUNDLE_NAME = "project-athena.mcpb"
 SRC = Path(__file__).resolve().parent
 RELAY = SRC / "claude" / "relay.js"
 ICON = SRC.parent / "static" / "img" / "icon-512.png"
@@ -66,13 +66,13 @@ def manifest(key: str) -> dict[str, Any]:
         "name": EXTENSION_NAME,
         "display_name": config.APP_NAME,
         "version": config.VERSION,
-        "description": "Build agents, workflows, schedules and apps in Athena Lite on this computer. Changes wait for your OK there.",
+        "description": "Build agents, workflows, schedules and apps in Project Athena on this computer. Changes wait for your OK there.",
         "long_description": (
-            "Claude can list, read, create and edit Athena Lite's agents, workflows, schedules and apps. It never sees your mail, "
+            "Claude can list, read, create and edit Project Athena's agents, workflows, schedules and apps. It never sees your mail, "
             "calendar, chats, Vault files, what apps saved, connections, keys or what runs did, and it cannot start runs. Everything "
-            "it makes or changes waits under Needs you in Athena Lite until you turn it on. The extension only talks to Athena Lite "
+            "it makes or changes waits under Needs you in Project Athena until you turn it on. The extension only talks to Project Athena "
             "on this computer."),
-        "author": {"name": "Athena Lite contributors"},
+        "author": {"name": "Project Athena contributors"},
         "license": "Apache-2.0",
         "icon": "icon.png",
         "server": {

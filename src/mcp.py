@@ -305,7 +305,7 @@ class HttpTransport:
 
     def _headers(self) -> dict[str, str]:
         out = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-               "User-Agent": f"AthenaLite/{config.VERSION}", **self.headers}
+               "User-Agent": f"ProjectAthena/{config.VERSION}", **self.headers}
         if self.session_id:
             out["Mcp-Session-Id"] = self.session_id
         if self.protocol:
@@ -471,7 +471,7 @@ class Client:
         result = self.transport.request("initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": {"name": "Athena Lite", "version": config.VERSION},
+            "clientInfo": {"name": "Project Athena", "version": config.VERSION},
         }, timeout=timeout)
         if not isinstance(result.get("capabilities"), dict) and "protocolVersion" not in result:
             raise McpError("The server did not answer as an MCP server.")

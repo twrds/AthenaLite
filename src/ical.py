@@ -31,7 +31,7 @@ _FOLD = re.compile(r"\r?\n[ \t]")
 _NAME = re.compile(r"^([A-Za-z0-9-]+)((?:;[^:]*)?):(.*)$", re.DOTALL)
 _UTC = dt.UTC
 
-PRODID = "-//Athena Lite//Calendar//EN"
+PRODID = "-//Project Athena//Calendar//EN"
 
 #: Windows zone names (as Outlook and Exchange write TZID) to IANA names.
 #: The common ones; an unknown name falls back to UTC.
@@ -448,7 +448,7 @@ def _event_lines(event: VEvent, stamp: str) -> list[str]:
     return lines
 
 
-def write_events(events: list[VEvent], *, name: str = "Athena Lite", now: int | None = None) -> str:
+def write_events(events: list[VEvent], *, name: str = "Project Athena", now: int | None = None) -> str:
     """A complete VCALENDAR, CRLF throughout."""
     stamp = format_datetime(now if now is not None else int(dt.datetime.now(_UTC).timestamp() * 1000))
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", f"PRODID:{PRODID}", "CALSCALE:GREGORIAN", f"X-WR-CALNAME:{escape(name)}"]

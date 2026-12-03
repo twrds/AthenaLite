@@ -47,7 +47,7 @@ export function renderWelcome({ onDone }) {
 
   const el = h("section", { class: "welcome" }, h("div", { class: "wcard fade" },
     h("i", { class: "mark", "aria-hidden": "true" }),
-    h("h1", { class: "title", text: "Welcome to Athena Lite" }),
+    h("h1", { class: "title", text: "Welcome to Project Athena" }),
     h("p", { class: "lede", text: "Two choices and you are ready. The third is up to you." }),
     h("div", { class: "card steps" },
       h("div", { class: "steprow" }, vaultNum, h("div", null,

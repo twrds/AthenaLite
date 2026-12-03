@@ -17,7 +17,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-_SESSION = Path(tempfile.mkdtemp(prefix="athena-lite-tests-"))
+_SESSION = Path(tempfile.mkdtemp(prefix="project-athena-tests-"))
+# The tests set the old names, which are read when a new one is not set
+# (core/config.py env): a new one in this shell would win over them.
+for _name in [n for n in os.environ if n.startswith("PROJECT_ATHENA_")]:
+    del os.environ[_name]
 os.environ["ATHENA_LITE_DATA_DIR"] = str(_SESSION / "data")
 os.environ["ATHENA_LITE_OBSIDIAN_CONFIG"] = str(_SESSION / "obsidian.json")
 os.environ["HOME"] = str(_SESSION / "home")

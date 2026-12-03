@@ -4,7 +4,7 @@
 
 answers like api.github.com under /api and like raw.githubusercontent.com
 under /raw, for a made-up repository `example-owner/skills` with the skills
-`contract-review` and `meeting-notes` under `skills/`. Start Athena Lite with
+`contract-review` and `meeting-notes` under `skills/`. Start Project Athena with
 
     ATHENA_LITE_GITHUB_API=http://127.0.0.1:8932/api
     ATHENA_LITE_GITHUB_RAW=http://127.0.0.1:8932/raw

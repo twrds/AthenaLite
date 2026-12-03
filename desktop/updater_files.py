@@ -9,7 +9,7 @@ with the names the release uses, signs each with the updater key, and writes
 `out/updater-<system>.json`, which the release workflow merges into the
 release's `latest.json`:
 
-    macOS     Athena Lite.app packed as Athena-Lite_<version>_<arch>.app.tar.gz
+    macOS     Project Athena.app packed as Project-Athena_<version>_<arch>.app.tar.gz
     Windows   the -setup.exe and the .msi, as they are
     Linux     the .AppImage (a .deb or .rpm belongs to the package manager)
 
@@ -34,15 +34,15 @@ import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO_SLUG = "twrds/AthenaLite"
+REPO_SLUG = "twrds/ProjectAthena"
 BUNDLES = HERE / "src-tauri" / "target"
 
 
 def release_name(name: str) -> str:
     """The name a file has in the release, the same rule as the workflow's collect step."""
     name = name.replace(" ", "-")
-    if name.startswith(("athena-lite_", "athena-lite-")):
-        name = "Athena-Lite" + name[len("athena-lite"):]
+    if name.startswith(("project-athena_", "project-athena-")):
+        name = "Project-Athena" + name[len("project-athena"):]
     return name
 
 
@@ -59,7 +59,7 @@ def version() -> str:
 
 
 def mac_arch(app: Path) -> str:
-    binary = app / "Contents" / "MacOS" / "athena-lite"
+    binary = app / "Contents" / "MacOS" / "project-athena"
     try:
         archs = subprocess.run(["lipo", "-archs", str(binary)], capture_output=True, text=True, check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
@@ -71,7 +71,7 @@ def mac_arch(app: Path) -> str:
 def pack_app(app: Path, out: Path, arch: str) -> Path:
     """The .app as a .tar.gz with the app folder at its top, as the updater unpacks it.
     Symbolic links stay links (the bundled Python.framework needs them)."""
-    target = out / f"Athena-Lite_{version()}_{arch}.app.tar.gz"
+    target = out / f"Project-Athena_{version()}_{arch}.app.tar.gz"
     with tarfile.open(target, "w:gz") as archive:
         archive.add(app, arcname=app.name)
     return target
@@ -93,9 +93,9 @@ def collect(out: Path) -> dict[str, dict[str, str]]:
     """{platform key: {"file", "signature"}} for this system's update files."""
     files: dict[str, Path] = {}
     if sys.platform == "darwin":
-        app = newest("**/bundle/macos/Athena Lite.app")
+        app = newest("**/bundle/macos/Project Athena.app")
         if app is None:
-            raise SystemExit("No Athena Lite.app under desktop/src-tauri/target. Build it first.")
+            raise SystemExit("No Project Athena.app under desktop/src-tauri/target. Build it first.")
         arch = mac_arch(app)
         packed = pack_app(app, out, arch)
         files[f"darwin-{arch}"] = packed
@@ -143,7 +143,7 @@ def merge(folder: Path, tag: str, *, notes: str = "", when: str | None = None) -
         piece.unlink()
     if not platforms:
         return None
-    latest = {"version": tag.lstrip("v"), "notes": notes or f"Athena Lite {tag.lstrip('v')}",
+    latest = {"version": tag.lstrip("v"), "notes": notes or f"Project Athena {tag.lstrip('v')}",
               "pub_date": when or dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "platforms": platforms}
     (folder / "latest.json").write_text(json.dumps(latest, indent=2), encoding="utf-8")
     return latest

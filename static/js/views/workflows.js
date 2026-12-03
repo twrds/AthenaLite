@@ -382,7 +382,7 @@ function libraryScreen(selectedId, shared) {
       data.examples.length ? option("From a template", "Start from a ready-made workflow.", () => { newMenu.hidden = true; openGallery(); }) : null,
       h("div", { class: "menu-group" },
         data.workflows.length ? option("Copy an existing workflow", "Start from one you have.", () => openNew("copy")) : null,
-        option("Import from a file", "A workflow exported from Athena Lite.", () => { newMenu.hidden = true; fileInput.click(); })));
+        option("Import from a file", "A workflow exported from Project Athena.", () => { newMenu.hidden = true; fileInput.click(); })));
     newMenu.hidden = false;
   }
 

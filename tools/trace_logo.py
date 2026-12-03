@@ -291,7 +291,7 @@ def svg(loops: list[list[list[Point]]], box: tuple[float, float, float, float]) 
         parts.append("Z")
     body = "".join(parts).replace(".0 ", " ").replace(".0C", "C").replace(".0Z", "Z")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} {height:.0f}">'
-            f"<title>Athena Lite</title>"
+            f"<title>Project Athena</title>"
             f'<path fill="currentColor" fill-rule="evenodd" d="{body}"/></svg>\n')
 
 

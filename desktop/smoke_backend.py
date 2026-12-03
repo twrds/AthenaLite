@@ -1,6 +1,6 @@
 """Smoke test for a frozen backend: does the program the installer ships work?
 
-    python desktop/smoke_backend.py desktop/dist/athena-lite-backend/athena-lite-backend
+    python desktop/smoke_backend.py desktop/dist/project-athena-backend/project-athena-backend
 
 Standard library only, so any Python runs it (the release workflow runs it on
 each system right after the build). It uses a scratch data and home folder
@@ -66,7 +66,7 @@ def child_env(scratch: Path, **extra: str) -> dict[str, str]:
     """An environment with nothing of the real home or data folder in it."""
     home = scratch / "home"
     home.mkdir(parents=True, exist_ok=True)
-    # ATHENA_LITE_PORT is kept: a run next to an Athena Lite in use can pick another port.
+    # ATHENA_LITE_PORT is kept: a run next to a Project Athena in use can pick another port.
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("ATHENA_LITE_") or key == "ATHENA_LITE_PORT"}
     env.update({
@@ -240,7 +240,7 @@ def main(argv: list[str]) -> int:
     binary = Path(argv[0]).resolve()
     if not binary.is_file():
         fail(f"no backend at {binary}")
-    with tempfile.TemporaryDirectory(prefix="athena-lite-smoke-") as folder:
+    with tempfile.TemporaryDirectory(prefix="project-athena-smoke-") as folder:
         scratch = Path(folder)
         script_mode(binary, scratch)
         graphify(binary, scratch)

@@ -10,7 +10,7 @@ Python (`run_best`): every run's Python goes to a container when Docker is
 ready and the `pythonDocker` pref is on (the default), else to the contained
 process of src/sandbox.py. The container has no network, a read-only system,
 a memory, process and time limit, and only the run's working folder mounted.
-Its image, `athena-lite-python:1`, is built once (`fetch`) from
+Its image, `project-athena-python:1`, is built once (`fetch`) from
 `python:3.12-slim` with the packages the contained Python has, so code runs
 the same in both. Building it is recorded in the egress log so it shows in
 Settings, Privacy.
@@ -18,7 +18,7 @@ Settings, Privacy.
 Builds and tests (`run_commands`, the `docker_run` tool in
 src/dockertools.py): commands in any image, on one folder used in place.
 
-Docker is the person's own: Athena Lite does not install it. Never a shell on
+Docker is the person's own: Project Athena does not install it. Never a shell on
 this computer: commands only ever run inside a container.
 """
 
@@ -38,10 +38,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from core import config
 from src import sandbox
 
 BASE_IMAGE = "python:3.12-slim"
-IMAGE = "athena-lite-python:1"
+IMAGE = "project-athena-python:1"
+#: The image from before the rename, removed once the new one is built.
+OLD_IMAGES = ("athena-lite-python:1",)
 PACKAGES = ["openpyxl>=3.1", "python-docx>=1.1", "python-pptx>=1.0", "pypdf>=5.0", "beautifulsoup4>=4.12"]
 DOCKERFILE = (f"FROM {BASE_IMAGE}\n"
               "RUN pip install --no-cache-dir --disable-pip-version-check " + " ".join(f"'{p}'" for p in PACKAGES) + "\n")
@@ -100,7 +103,7 @@ def find() -> Path | None:
 def command() -> list[str] | None:
     if override:
         return list(override)
-    if os.environ.get("ATHENA_LITE_DOCKER") == "0":
+    if config.env("DOCKER") == "0":
         # Tests: this computer's own Docker is never used.
         return None
     found = find()
@@ -110,7 +113,7 @@ def command() -> list[str] | None:
 def env() -> dict[str, str]:
     """This process's environment with Docker's folders at the front of PATH."""
     out = dict(os.environ)
-    found = find() if not override and os.environ.get("ATHENA_LITE_DOCKER") != "0" else None
+    found = find() if not override and config.env("DOCKER") != "0" else None
     folders = ([str(found.parent)] if found else []) + [str(p) for p in places() if p.is_dir()]
     current = out.get("PATH", "")
     known = current.split(os.pathsep) if current else []
@@ -217,6 +220,8 @@ def build_now() -> dict[str, Any]:
     if done.returncode != 0:
         last = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or ["Docker could not build it."]
         raise RuntimeError(last[0][:300])
+    for old in OLD_IMAGES:
+        _call(["image", "rm", old], 60)
     return status(refresh=True)
 
 
@@ -275,7 +280,7 @@ async def run_python(code: str, *, work_root: Path, inputs: list[Path] | None = 
         prepare(work)
     (work / "main.py").write_text(code, encoding="utf-8")
     before = sandbox._snapshot(work)  # noqa: SLF001  the same rule for what counts as made
-    name = f"athena-lite-{uuid.uuid4().hex[:12]}"
+    name = f"project-athena-{uuid.uuid4().hex[:12]}"
     started = time.monotonic()
     process = await asyncio.create_subprocess_exec(*base, *_arguments(work.resolve(), name), stdin=asyncio.subprocess.DEVNULL,
                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env())
@@ -434,7 +439,7 @@ async def run_commands(image: str, commands: str, folder: Path, *, network: bool
     if network:
         with netlog.purpose("docker"):
             netlog.note_container(image)
-    name = f"athena-lite-{uuid.uuid4().hex[:12]}"
+    name = f"project-athena-{uuid.uuid4().hex[:12]}"
     started = time.monotonic()
     process = await asyncio.create_subprocess_exec(
         *base, *_run_arguments(image, commands, folder.resolve(), cache.resolve(), name, network=network),

@@ -5,7 +5,7 @@ no cookies, no storage, no reading the parent) and this policy, sent as a
 header and repeated in the page: script and style only inline, images only
 `data:` and `blob:`, and no connections at all. The kit's stylesheet and
 script are read from `src/appkit/` and inlined, because a page with no
-origin and `connect-src 'none'` can load nothing by URL. Athena Lite's own
+origin and `connect-src 'none'` can load nothing by URL. Project Athena's own
 colour tokens (the token blocks of `static/css/athena.css`) are inlined too,
 so an app follows light and dark like the rest of the app.
 

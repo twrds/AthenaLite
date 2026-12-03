@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
 
 const NOW = Date.now();
-const FILE = { format: "athena-lite-workflow", version: 2, name: "Weekly campaign report", graph: { nodes: [], edges: [] }, agents: [],
+const FILE = { format: "project-athena-workflow", version: 2, name: "Weekly campaign report", graph: { nodes: [], edges: [] }, agents: [],
   vault: { folders: ["Scripts"], files: [] } };
 const CHECK = {
   name: "Weekly campaign report", steps: 3, vault: true, skipped: 0,
@@ -53,7 +53,7 @@ async function choose(content) {
 
 await test("a file that is not JSON says so and opens nothing", async () => {
   await choose("not json");
-  assert.equal(text(document.querySelector(".toast")), "That file is not an Athena Lite workflow.");
+  assert.equal(text(document.querySelector(".toast")), "That file is not a Project Athena workflow.");
   assert.equal(dialog(), null);
 });
 

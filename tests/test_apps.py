@@ -339,7 +339,7 @@ def test_the_rendered_page_carries_its_policy_tokens_and_kit() -> None:
     page = apppage.render("<main class='app'>hi</main><script>athena.onData(function(){});</script>", theme="dark", title="A <b>")
     assert page.startswith("<!doctype html>") and 'data-theme="dark"' in page
     assert "connect-src 'none'" in page and "default-src 'none'" in page
-    assert "--c1:" in page and "[data-theme=\"dark\"]" in page, "Athena Lite's own tokens, both themes"
+    assert "--c1:" in page and "[data-theme=\"dark\"]" in page, "Project Athena's own tokens, both themes"
     assert "window.athena = athena" in page and ".app-content .tile" in page
     assert '<body class="app-content">' in page and "<title>A &lt;b&gt;</title>" in page
     assert "try {" in page and "athena.fail(error, \"page script\")" in page

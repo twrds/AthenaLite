@@ -1,4 +1,4 @@
-//! Athena Lite desktop shell.
+//! Project Athena desktop shell.
 //!
 //! It does four things: start the frozen backend with `ATHENA_LITE_DESKTOP=1`,
 //! read the port from the one line the backend prints when it is ready, open a
@@ -28,7 +28,7 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder}
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
-const APP_NAME: &str = "Athena Lite";
+const APP_NAME: &str = "Project Athena";
 /// How long the backend gets to print its ready line.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the backend gets to stop after its stdin closes, before a signal.
@@ -48,7 +48,7 @@ struct Backend {
 #[derive(Debug, Clone, PartialEq)]
 struct Ready {
     port: u16,
-    /// True when another Athena Lite already uses this data folder: the window
+    /// True when another Project Athena already uses this data folder: the window
     /// opens on its port and this shell has no backend of its own to stop.
     elsewhere: bool,
 }
@@ -154,12 +154,16 @@ async fn run_update(app: AppHandle) {
     app.restart();
 }
 
-/// The data folder, the same one `core/config.py` picks: ATHENA_LITE_DATA_DIR,
-/// else the per-user app data folder of this system.
+/// The data folder, the same one `core/config.py` picks: PROJECT_ATHENA_DATA_DIR
+/// (or the old ATHENA_LITE_DATA_DIR), else the per-user app data folder of this
+/// system. The backend moves the folder from its old name on its first start
+/// after the rename, beside this shell's log if that came first.
 fn data_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("ATHENA_LITE_DATA_DIR") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir.trim());
+    for name in ["PROJECT_ATHENA_DATA_DIR", "ATHENA_LITE_DATA_DIR"] {
+        if let Ok(dir) = std::env::var(name) {
+            if !dir.trim().is_empty() {
+                return PathBuf::from(dir.trim());
+            }
         }
     }
     let home = std::env::var("HOME")
@@ -179,8 +183,8 @@ fn data_dir() -> PathBuf {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         match std::env::var("XDG_DATA_HOME") {
-            Ok(base) if !base.is_empty() => PathBuf::from(base).join("athena-lite"),
-            _ => PathBuf::from(home).join(".local").join("share").join("athena-lite"),
+            Ok(base) if !base.is_empty() => PathBuf::from(base).join("project-athena"),
+            _ => PathBuf::from(home).join(".local").join("share").join("project-athena"),
         }
     }
 }
@@ -202,7 +206,7 @@ fn log_line(message: &str) {
         let _ = writeln!(file, "{secs} {message}");
     }
     #[cfg(debug_assertions)]
-    eprintln!("[athena-lite-shell] {message}");
+    eprintln!("[project-athena-shell] {message}");
 }
 
 /// Keeps one older log beside the current one.
@@ -213,7 +217,7 @@ fn rotate_log() {
     }
 }
 
-/// `<resources>/backend/athena-lite-backend`. ATHENA_LITE_BACKEND points
+/// `<resources>/backend/project-athena-backend`. ATHENA_LITE_BACKEND points
 /// elsewhere while developing (anything that prints the ready line).
 fn backend_path(app: &AppHandle) -> Result<PathBuf, String> {
     if let Ok(explicit) = std::env::var("ATHENA_LITE_BACKEND") {
@@ -225,7 +229,7 @@ fn backend_path(app: &AppHandle) -> Result<PathBuf, String> {
         .path()
         .resource_dir()
         .map_err(|e| format!("The app's files were not found ({e})."))?;
-    let name = if cfg!(windows) { "athena-lite-backend.exe" } else { "athena-lite-backend" };
+    let name = if cfg!(windows) { "project-athena-backend.exe" } else { "project-athena-backend" };
     let path = resources.join("backend").join(name);
     if path.is_file() {
         Ok(path)
@@ -293,7 +297,7 @@ fn start_backend(app: &AppHandle, backend: &Backend) -> Result<Ready, String> {
         match receiver.recv_timeout(Duration::from_millis(200)) {
             Ok(ready) => {
                 if ready.elsewhere {
-                    // That backend belongs to another Athena Lite; this one exits by itself.
+                    // That backend belongs to another Project Athena; this one exits by itself.
                     backend.stdin.lock().unwrap().take();
                     let _ = child.wait();
                 } else {
@@ -386,7 +390,7 @@ fn watch_backend(app: AppHandle, backend: Arc<Backend>) {
             log_line(&format!("the backend stopped by itself ({status})"));
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || {
-                fatal(&handle, &format!("Athena Lite stopped working ({status})."));
+                fatal(&handle, &format!("Project Athena stopped working ({status})."));
             });
             return;
         }
@@ -583,7 +587,7 @@ pub fn run() {
                     log_line(&format!(
                         "backend ready on port {}{}",
                         ready.port,
-                        if ready.elsewhere { " (another Athena Lite)" } else { "" }
+                        if ready.elsewhere { " (another Project Athena)" } else { "" }
                     ));
                     if !ready.elsewhere {
                         watch_backend(handle.clone(), backend.clone());
@@ -606,7 +610,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("the Athena Lite window could not be set up")
+        .expect("the Project Athena window could not be set up")
         .run(move |_app, event| match event {
             // Closing the window, Cmd+Q or Quit from the Dock: the backend stops too.
             RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_backend(&for_events),
@@ -640,7 +644,7 @@ mod tests {
 
     #[test]
     fn ignores_other_lines() {
-        assert!(parse_line("Athena Lite 0.1.0 on http://127.0.0.1:7300").is_none());
+        assert!(parse_line("Project Athena 0.1.0 on http://127.0.0.1:7300").is_none());
         assert!(parse_line("ATHENA_LITE_READY not-json").is_none());
         assert!(parse_line(r#"ATHENA_LITE_READY {"pid": 1}"#).is_none());
         assert!(parse_line(r#"ATHENA_LITE_READY {"port": 0}"#).is_none());

@@ -61,7 +61,7 @@ function showView() {
   mount(main, view.el);
   disposeView = view.dispose ?? null;
   current = { name: route.name, view };
-  document.title = route.name === "settings" ? "Settings · Athena Lite" : `${AREAS.find((a) => a.name === route.name)?.label} · Athena Lite`;
+  document.title = route.name === "settings" ? "Settings · Project Athena" : `${AREAS.find((a) => a.name === route.name)?.label} · Project Athena`;
 }
 
 function showShell() {
@@ -87,7 +87,7 @@ function showWelcome() {
   });
   mount($("#main"), view.el);
   disposeView = view.dispose ?? null;
-  document.title = "Welcome · Athena Lite";
+  document.title = "Welcome · Project Athena";
 }
 
 function showError(message) {

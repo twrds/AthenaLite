@@ -74,8 +74,10 @@ INSERTS = {
     "item": "The current task",
 }
 _INSERT = re.compile(r"\{\{\s*([A-Za-z_][\w.]*)\s*\}\}")
-EXPORT_FORMAT = "athena-lite-workflow"
+EXPORT_FORMAT = "project-athena-workflow"
 #: 2 carries the Vault folders and scripts (src/workflowfiles.py); 1 still imports.
+#: Files made before the rename say this, and still import.
+OLD_FORMATS = ("athena-lite-workflow",)
 EXPORT_VERSION = 2
 LIVE = ("working", "needs_you")
 
@@ -583,14 +585,14 @@ def read_file(data: Any) -> dict[str, Any]:
     """A workflow file, checked: its graph, the agents it carries, its folders and scripts."""
     from src import workflowfiles
 
-    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
-        raise BadRequest("That file is not an Athena Lite workflow.")
+    if not isinstance(data, dict) or data.get("format") not in (EXPORT_FORMAT, *OLD_FORMATS):
+        raise BadRequest("That file is not a Project Athena workflow.")
     try:
         version = int(data.get("version") or 0)
     except (TypeError, ValueError):
         version = 0
     if version > EXPORT_VERSION:
-        raise BadRequest("That workflow was made by a newer Athena Lite. Update first.")
+        raise BadRequest("That workflow was made by a newer Project Athena. Update first.")
     graph = data.get("graph") if isinstance(data.get("graph"), dict) else {}
     raw_nodes = [n for n in graph.get("nodes") or [] if isinstance(n, dict)]
     validate({**graph, "nodes": [{k: v for k, v in n.items() if k != "agentName"} for n in raw_nodes]})

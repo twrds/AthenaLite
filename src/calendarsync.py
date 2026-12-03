@@ -131,7 +131,7 @@ def resource(db: Session, source_id: str, uid: str) -> list[CalendarEvent]:
     return sorted(rows, key=lambda r: (r.recurrence_at is not None, r.recurrence_at or 0))
 
 
-def ics_of(rows: list[CalendarEvent], name: str = "Athena Lite") -> str:
+def ics_of(rows: list[CalendarEvent], name: str = "Project Athena") -> str:
     return ical.write_events([vevent_of(r) for r in rows if r.pending != "delete"], name=name)
 
 

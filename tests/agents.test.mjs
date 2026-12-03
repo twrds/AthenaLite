@@ -22,7 +22,7 @@ let agents = [
 let needs = [
   { kind: "ok", runId: "r9", agentId: "a1", agentName: "Weekly summary", task: "Sum up the week", title: "Change files outside your Vault?",
     detail: "~/Elsewhere/x.md", at: NOW },
-  { kind: "interrupted", runId: "r8", agentId: "a2", agentName: "Inbox helper", task: "Digest", title: "Stopped when Athena Lite closed",
+  { kind: "interrupted", runId: "r8", agentId: "a2", agentName: "Inbox helper", task: "Digest", title: "Stopped when Project Athena closed",
     detail: "Digest", at: NOW },
 ];
 const runs = {
@@ -128,7 +128,7 @@ await test("the library lists agents, selects the first and says what is working
   assert.equal(text(items[1].querySelector(".chip")), "Off");
   assert.equal(window.location.hash, "#/agents/a1");
   assert.equal(items[0].getAttribute("aria-current"), "page");
-  assert.equal(document.title, "Agents · Athena Lite");
+  assert.equal(document.title, "Agents · Project Athena");
 });
 
 await test("the selected agent shows what it can use and its recent runs", () => {
@@ -393,7 +393,7 @@ await test("Import reads an exported file and opens the new agent", async () => 
   };
   routes["GET /api/agents/a4"] = () => ({ agent: agents.find((a) => a.id === "a4"), runs: [] });
   const input = document.querySelector(".ag-side input[type='file']");
-  const exported = { format: "athena-lite-agent", version: 1, name: "Shared helper", abilities: { web: true } };
+  const exported = { format: "project-athena-agent", version: 1, name: "Shared helper", abilities: { web: true } };
   Object.defineProperty(input, "files", { value: [{ name: "helper.agent.json", text: async () => JSON.stringify(exported) }], configurable: true });
   input.dispatchEvent(new window.Event("change"));
   await settle(80);

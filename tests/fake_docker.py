@@ -39,7 +39,7 @@ def main(argv: list[str]) -> int:
     images = (state / "images").read_text(encoding="utf-8").split() if (state / "images").exists() else []
     if argv[:2] == ["image", "inspect"]:
         name = argv[-1]
-        if (name == "athena-lite-python:1" and (state / "image").exists()) or name in images:
+        if (name == "project-athena-python:1" and (state / "image").exists()) or name in images:
             print("sha256:0000")
             return 0
         print("Error: No such image", file=sys.stderr)
@@ -50,7 +50,7 @@ def main(argv: list[str]) -> int:
             print("ERROR: failed to solve: pip install failed", file=sys.stderr)
             return 1
         (state / "image").write_text("here", encoding="utf-8")
-        print("Successfully tagged athena-lite-python:1")
+        print("Successfully tagged project-athena-python:1")
         return 0
     if argv[0] == "pull":
         if (state / "pull-fails").exists():

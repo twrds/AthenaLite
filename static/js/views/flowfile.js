@@ -25,7 +25,7 @@ export function takeSummary(flowId) {
   return summary;
 }
 
-const NOT_A_FILE = "That file is not an Athena Lite workflow.";
+const NOT_A_FILE = "That file is not a Project Athena workflow.";
 const CHOICE_WORDS = {
   both: (c) => `Your folder stays as it is. A copy, ${c.copy}, gets the imported scripts, and the workflow uses the copy.`,
   replace: () => "The imported scripts overwrite yours. Other files in the folder stay.",

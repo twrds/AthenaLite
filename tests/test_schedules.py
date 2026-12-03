@@ -205,11 +205,11 @@ def test_a_time_missed_while_closed_runs_once_if_it_is_newer_than_12_hours(db, s
     # Closed from 07:00 until 19:30: 08:00 was missed 11.5 hours ago.
     assert scheduler.tick(db, now=at(1, 19, 30))["started"] == [s.id]
     db.expire_all()
-    assert db.get(Schedule, s.id).last_status == "Ran when Athena Lite opened. It was due Mon, Jun 1 at 08:00."
+    assert db.get(Schedule, s.id).last_status == "Ran when Project Athena opened. It was due Mon, Jun 1 at 08:00."
     # Closed again until Wednesday 07:00: Tuesday 08:00 was 23 hours ago.
     assert scheduler.tick(db, now=at(3, 7)) == {"started": [], "skipped": [s.id]}
     db.expire_all()
-    assert db.get(Schedule, s.id).last_status == "Skipped: it was due Tue, Jun 2 at 08:00 while Athena Lite was closed."
+    assert db.get(Schedule, s.id).last_status == "Skipped: it was due Tue, Jun 2 at 08:00 while Project Athena was closed."
     assert len(starts.calls) == 1
     assert scheduler.tick(db, now=at(3, 8, 0, 5))["started"] == [s.id]
 
@@ -523,6 +523,8 @@ def test_the_python_image_is_built_with_the_packages_logged_and_says_when_it_fai
     status = dockerbox.build_now()
     assert status["image"] is True and status["mode"] == "docker"
     assert ["build", "--pull", "-t", dockerbox.IMAGE, "-"] in docker.calls()
+    assert dockerbox.IMAGE == "project-athena-python:1"
+    assert ["image", "rm", "athena-lite-python:1"] in docker.calls(), "the image from before the rename goes"
     dockerfile = (docker.state / "dockerfile").read_text()
     assert dockerfile.startswith("FROM python:3.12-slim\n")
     for package in ("openpyxl", "python-docx", "python-pptx", "pypdf", "beautifulsoup4"):

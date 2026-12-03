@@ -21,7 +21,7 @@ def test_health_and_headers(client) -> None:
 
 def test_index_and_static_are_not_cached(client) -> None:
     index = client.get("/")
-    assert index.status_code == 200 and "Athena Lite" in index.text
+    assert index.status_code == 200 and "Project Athena" in index.text
     assert index.headers["cache-control"] == "no-cache"
     script = client.get("/static/js/main.js")
     assert script.status_code == 200 and script.headers["cache-control"] == "no-cache"

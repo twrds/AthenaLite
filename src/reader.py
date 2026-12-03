@@ -41,7 +41,7 @@ from core import netlog
 from core.egress import Guard, assert_allowed
 from core.exceptions import BadRequest, NetworkFailure
 
-USER_AGENT = "AthenaLite/0.1 (+https://github.com/twrds/AthenaLite)"
+USER_AGENT = "ProjectAthena/0.1 (+https://github.com/twrds/ProjectAthena)"
 TIMEOUT = httpx.Timeout(connect=6.0, read=20.0, write=10.0, pool=5.0)
 MAX_BYTES = 3_000_000
 MAX_REDIRECTS = 5

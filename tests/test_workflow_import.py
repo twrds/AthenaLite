@@ -221,7 +221,7 @@ def test_the_code_rewrite_touches_only_that_folder() -> None:
 
 
 def base_file(**vault_part: Any) -> dict[str, Any]:
-    return {"format": "athena-lite-workflow", "version": 2, "name": "X",
+    return {"format": "project-athena-workflow", "version": 2, "name": "X",
             "graph": {"nodes": [{"id": "p", "kind": "python", "label": "P", "code": "print(1)"}], "edges": []},
             "agents": [], "vault": {"folders": [], "files": [], **vault_part}}
 
@@ -242,7 +242,7 @@ def test_paths_and_sizes_in_the_file_are_checked(db, vault, part, message) -> No
 
 
 def test_a_version_1_file_still_imports(db, vault) -> None:
-    old = {"format": "athena-lite-workflow", "version": 1, "name": "Old",
+    old = {"format": "project-athena-workflow", "version": 1, "name": "Old",
            "graph": {"nodes": [{"id": "p", "kind": "python", "label": "P", "code": "print(1)"}], "edges": []}, "agents": []}
     flow, summary = workflows.import_with_summary(db, old)
     assert flow.name == "Old" and summary["files"] == [] and summary["folders"] == []

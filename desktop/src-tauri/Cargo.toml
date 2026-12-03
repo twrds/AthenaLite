@@ -1,9 +1,9 @@
 [package]
-name = "athena-lite-shell"
+name = "project-athena-shell"
 # The app's version lives in core/config.py. desktop/build.sh hands it to Tauri
 # (TAURI_CONFIG), so this number is never shown anywhere.
 version = "0.0.0"
-description = "Athena Lite desktop shell: a window around the local backend"
+description = "Project Athena desktop shell: a window around the local backend"
 license = "Apache-2.0"
 edition = "2021"
 publish = false
@@ -12,7 +12,7 @@ publish = false
 # Python backend it starts, so the Rust code stays small enough to read.
 
 [lib]
-name = "athena_lite_shell_lib"
+name = "project_athena_shell_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

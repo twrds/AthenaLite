@@ -100,7 +100,7 @@ def proposed_apps(db: Session) -> list[ClaudeProposal]:
 def _room(db: Session) -> None:
     count = len(list(db.scalars(select(ClaudeProposal.id).where(ClaudeProposal.status == "pending"))))
     if count >= PENDING_LIMIT:
-        raise BadRequest(f"{PENDING_LIMIT} changes already wait for the person. Ask them to look at Needs you in Athena Lite first.")
+        raise BadRequest(f"{PENDING_LIMIT} changes already wait for the person. Ask them to look at Needs you in Project Athena first.")
 
 
 def propose_create(db: Session, kind: str, target_id: str | None, name: str, payload: dict[str, Any] | None = None) -> ClaudeProposal:

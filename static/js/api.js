@@ -33,8 +33,8 @@ async function request(method, path, body, { timeoutMs } = {}) {
     });
     text = await response.text();
   } catch {
-    if (controller.signal.aborted) throw new ApiError("timeout", "Athena Lite did not answer in time. Try again.");
-    throw new ApiError("network", "Lost the connection to Athena Lite. Is it still running?");
+    if (controller.signal.aborted) throw new ApiError("timeout", "Project Athena did not answer in time. Try again.");
+    throw new ApiError("network", "Lost the connection to Project Athena. Is it still running?");
   } finally {
     clearTimeout(timer);
   }
@@ -61,7 +61,7 @@ async function upload(path, file) {
   try {
     response = await fetch(path, { method: "POST", body: form, credentials: "same-origin" });
   } catch {
-    throw new ApiError("network", "Lost the connection to Athena Lite. Is it still running?");
+    throw new ApiError("network", "Lost the connection to Project Athena. Is it still running?");
   }
   const text = await response.text();
   let payload = null;
@@ -104,7 +104,7 @@ export function streamSSE(path, body, { onEvent, onClose, method = "POST" } = {}
         signal: controller.signal,
       });
     } catch (error) {
-      if (error?.name !== "AbortError") onEvent?.({ type: "error", kind: "network", message: "Lost the connection to Athena Lite." });
+      if (error?.name !== "AbortError") onEvent?.({ type: "error", kind: "network", message: "Lost the connection to Project Athena." });
       onClose?.();
       return;
     }

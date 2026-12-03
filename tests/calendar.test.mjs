@@ -82,7 +82,7 @@ await test("the rail opens Calendar on the week, starting on the system's first 
   assert.equal(document.querySelector('[aria-pressed="true"]').textContent, "Week");
   const query = calls.filter((c) => c.path === "/api/calendar/agenda").at(-1).query;
   assert.match(query, new RegExp(`start=${cal.addDays(week, -1).getTime()}&end=${cal.addDays(week, 8).getTime()}`));
-  assert.equal(document.title, "Calendar · Athena Lite");
+  assert.equal(document.title, "Calendar · Project Athena");
 });
 
 await test("timed events sit at their time, side by side when they overlap, all-day ones in their own row", () => {

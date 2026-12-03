@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for the Athena Lite backend.
+"""PyInstaller spec for the Project Athena backend.
 
-    python -m PyInstaller --noconfirm desktop/athena-lite.spec
+    python -m PyInstaller --noconfirm desktop/project-athena.spec
 
 `desktop/build.sh` runs exactly that. Choices that matter:
 
@@ -146,7 +146,7 @@ exe = EXE(  # noqa: F821
     # The spelling PyInstaller documents ("X utf8"); "X utf8_mode=1" was ignored.
     [("X utf8", None, "OPTION")],
     exclude_binaries=True,
-    name="athena-lite-backend",
+    name="project-athena-backend",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -165,5 +165,5 @@ coll = COLLECT(  # noqa: F821
     a.datas,
     strip=False,
     upx=False,
-    name="athena-lite-backend",
+    name="project-athena-backend",
 )

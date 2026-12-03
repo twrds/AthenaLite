@@ -1,6 +1,6 @@
 """Outlook on this PC: mail read and written through classic Outlook.
 
-For a work mailbox where IMAP and app passwords are switched off, Athena Lite
+For a work mailbox where IMAP and app passwords are switched off, Project Athena
 can use the Outlook that is already signed in on this Windows PC. It talks to
 Outlook's object model over COM (pywin32): no password, no sign-in of its own,
 no macros, and no change to Outlook's settings or rules. Mail it reads becomes
@@ -1207,7 +1207,7 @@ def check(bridge: OutlookBridge | None = None, out: Callable[[str], None] = prin
     if form:
         out(f"Date filter: works ({dt.datetime(2026, 11, 27, 14, 5).strftime(form)} style).")
     else:
-        out("Date filter: not understood. Athena Lite reads the newest mail instead, which is slower on big folders.")
+        out("Date filter: not understood. Project Athena reads the newest mail instead, which is slower on big folders.")
     from src import outlookcalendar
 
     try:

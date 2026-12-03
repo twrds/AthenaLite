@@ -179,7 +179,7 @@ async def _send(http: httpx.AsyncClient, method: str, url: str, guard: Guard, lo
             raise LoginNeeded("The calendar server did not accept that user name and password.")
         raise LoginNeeded("The calendar server wants a user name and password.")
     if fetched.cut:
-        raise CalendarError("That calendar is larger than Athena Lite reads in one go.")
+        raise CalendarError("That calendar is larger than Project Athena reads in one go.")
     return fetched
 
 

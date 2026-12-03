@@ -1,6 +1,6 @@
 # Third-party notices
 
-Athena Lite is licensed under Apache-2.0. It ships the packages below, each under its own licence.
+Project Athena is licensed under Apache-2.0. It ships the packages below, each under its own licence.
 `tests/test_licenses.py` checks that every package the app installs is listed here and that none
 is under the GPL or AGPL.
 
@@ -136,5 +136,5 @@ screen. Its licence texts are in `static/vendor/prosemirror/LICENSES.txt`.
 
 ## Artwork
 
-The Athena Lite mark (`static/img/mark.svg`) and the app icons made from it are part of this
+The Project Athena mark (`static/img/mark.svg`) and the app icons made from it are part of this
 project and covered by its licence.

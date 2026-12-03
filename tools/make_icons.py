@@ -1,4 +1,4 @@
-"""Render every Athena Lite icon from the vector mark, `static/img/mark.svg`.
+"""Render every Project Athena icon from the vector mark, `static/img/mark.svg`.
 
     python tools/make_icons.py
 

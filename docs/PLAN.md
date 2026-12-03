@@ -545,6 +545,21 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.5.0**: Athena Lite is now Project Athena (plan `docs/PLAN-project-athena.md`, part 1, choices 1A to 4A).
+   - Every name a person or a model sees, the installers (`Project-Athena_x.y.z_...`), the desktop app's name and
+     binary, the backend (`project-athena-backend`), the Claude Desktop extension (`project-athena.mcpb`), the
+     Python image (`project-athena-python:1`; the old one is removed once the new one is built) and the GitHub repo
+     (`twrds/ProjectAthena`, where the updater now looks; GitHub sends the old address on).
+   - Kept, so nothing breaks: the app identifier `app.athenalite.desktop`, the database file name, the page's saved
+     settings, the relay's `X-Athena-Lite` header and settings (extensions already installed keep working), and
+     internal names. `tests/test_rename.py` checks the old name is gone from everything else.
+   - Settings in the environment are `PROJECT_ATHENA_*` (DATA_DIR, PORT, DOCKER); the `ATHENA_LITE_*` names are
+     still read when a new one is not set (`config.env`).
+   - The data folder moves from `Athena Lite` (`athena-lite` on Linux) to `Project Athena` (`project-athena`) on
+     the first start, only when the old one has a database and the new one has none. What the desktop app already
+     wrote in the new one (its log) stays; the old folder goes once empty.
+   - Agent and workflow files say `project-athena-agent` and `project-athena-workflow`; the old formats still import.
+
    **0.4.5**: Docker for everything (plan `docs/PLAN-docker.md`, choices 1A to 4A).
    - Fix: the desktop app on a Mac said to install Docker while Docker Desktop ran. An app opened from the Finder or
      Dock gets a PATH without `/usr/local/bin` or `/opt/homebrew/bin`. `dockerbox.find` also looks where Docker is

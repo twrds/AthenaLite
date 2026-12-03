@@ -240,7 +240,7 @@ def test_a_source_start_opens_the_one_already_running(desktop_env, tmp_path) -> 
         done = subprocess.run([sys.executable, str(ROOT / "app.py"), "--no-open"], cwd=str(ROOT), env=env,
                               capture_output=True, text=True, timeout=60, check=False)
         assert done.returncode == 0
-        assert "Athena Lite is already running on http://127.0.0.1:7399" in done.stdout
+        assert "Project Athena is already running on http://127.0.0.1:7399" in done.stdout
     finally:
         lock.release()
 

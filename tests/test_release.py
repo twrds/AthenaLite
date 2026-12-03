@@ -52,7 +52,7 @@ def test_every_system_builds_and_smoke_tests_its_backend() -> None:
     build = _workflow()["jobs"]["build"]
     systems = {entry["name"]: entry for entry in build["strategy"]["matrix"]["include"]}
     assert set(systems) == {"macos", "windows", "linux"}
-    assert systems["windows"]["backend"].endswith("athena-lite-backend.exe")
+    assert systems["windows"]["backend"].endswith("project-athena-backend.exe")
     assert "nsis" in systems["windows"]["tauri_args"] and "msi" in systems["windows"]["tauri_args"]
     assert "appimage" in systems["linux"]["tauri_args"] and "deb" in systems["linux"]["tauri_args"]
     names = [step.get("name") for step in _steps(build)]
@@ -115,9 +115,9 @@ def test_the_shell_and_backend_agree_on_the_ready_line_and_data_folder() -> None
     assert f'"{desktop.READY}"' in shell and f'"{desktop.RUNNING}"' in shell
     assert '"ATHENA_LITE_DESKTOP", "1"' in shell and "ATHENA_LITE_DATA_DIR" in shell
     assert '.join("Application Support").join(APP_NAME)' in shell and f'const APP_NAME: &str = "{config.APP_NAME}"' in shell
-    assert '.join("athena-lite")' in shell, "Linux: the same folder name as core/config.py"
-    spec = (ROOT / "desktop" / "athena-lite.spec").read_text(encoding="utf-8")
-    assert 'name="athena-lite-backend"' in spec and '"athena-lite-backend"' in shell
+    assert '.join("project-athena")' in shell, "Linux: the same folder name as core/config.py"
+    spec = (ROOT / "desktop" / "project-athena.spec").read_text(encoding="utf-8")
+    assert 'name="project-athena-backend"' in spec and '"project-athena-backend"' in shell
 
 
 # Updates in the desktop app.
@@ -161,15 +161,15 @@ def test_update_files_are_signed_after_all_signing_and_merged_into_latest_json()
 def test_latest_json_links_each_system_to_its_signed_file(tmp_path) -> None:
     module = _updater_module()
     (tmp_path / "updater-macos.json").write_text(json.dumps({
-        "darwin-aarch64": {"file": "Athena-Lite_0.2.0_aarch64.app.tar.gz", "signature": "sig-mac"}}))
+        "darwin-aarch64": {"file": "Project-Athena_0.2.0_aarch64.app.tar.gz", "signature": "sig-mac"}}))
     (tmp_path / "updater-windows.json").write_text(json.dumps({
-        "windows-x86_64": {"file": "Athena-Lite_0.2.0_x64-setup.exe", "signature": "sig-win"},
-        "windows-x86_64-msi": {"file": "Athena-Lite_0.2.0_x64_en-US.msi", "signature": "sig-msi"}}))
+        "windows-x86_64": {"file": "Project-Athena_0.2.0_x64-setup.exe", "signature": "sig-win"},
+        "windows-x86_64-msi": {"file": "Project-Athena_0.2.0_x64_en-US.msi", "signature": "sig-msi"}}))
     latest = module.merge(tmp_path, "v0.2.0", when="2026-11-28T12:00:00Z")
     assert latest["version"] == "0.2.0" and latest["pub_date"] == "2026-11-28T12:00:00Z"
     assert latest["platforms"]["darwin-aarch64"] == {
-        "signature": "sig-mac", "url": "https://github.com/twrds/AthenaLite/releases/download/v0.2.0/Athena-Lite_0.2.0_aarch64.app.tar.gz"}
-    assert latest["platforms"]["windows-x86_64-msi"]["url"].endswith("/v0.2.0/Athena-Lite_0.2.0_x64_en-US.msi")
+        "signature": "sig-mac", "url": "https://github.com/twrds/ProjectAthena/releases/download/v0.2.0/Project-Athena_0.2.0_aarch64.app.tar.gz"}
+    assert latest["platforms"]["windows-x86_64-msi"]["url"].endswith("/v0.2.0/Project-Athena_0.2.0_x64_en-US.msi")
     assert json.loads((tmp_path / "latest.json").read_text()) == latest
     assert not list(tmp_path.glob("updater-*.json")), "the pieces are not released"
     assert module.merge(tmp_path, "v0.2.1") is None, "no signed files, no latest.json"
@@ -180,18 +180,18 @@ def test_update_file_names_match_the_installers_and_the_app_keeps_its_links(tmp_
     import tarfile
 
     module = _updater_module()
-    assert module.release_name("Athena Lite_0.2.0_x64-setup.exe") == "Athena-Lite_0.2.0_x64-setup.exe"
-    assert module.release_name("athena-lite_0.2.0_amd64.AppImage") == "Athena-Lite_0.2.0_amd64.AppImage"
-    app = tmp_path / "Athena Lite.app"
+    assert module.release_name("Project Athena_0.2.0_x64-setup.exe") == "Project-Athena_0.2.0_x64-setup.exe"
+    assert module.release_name("project-athena_0.2.0_amd64.AppImage") == "Project-Athena_0.2.0_amd64.AppImage"
+    app = tmp_path / "Project Athena.app"
     (app / "Contents" / "Resources" / "Python.framework" / "Versions" / "3.12").mkdir(parents=True)
     (app / "Contents" / "Resources" / "Python.framework" / "Versions" / "Current").symlink_to("3.12")
     monkeypatch.setattr(module, "version", lambda: "0.2.0")
     packed = module.pack_app(app, tmp_path, "aarch64")
-    assert packed.name == "Athena-Lite_0.2.0_aarch64.app.tar.gz"
+    assert packed.name == "Project-Athena_0.2.0_aarch64.app.tar.gz"
     with tarfile.open(packed) as archive:
         names = archive.getnames()
-        link = archive.getmember("Athena Lite.app/Contents/Resources/Python.framework/Versions/Current")
-    assert names[0] == "Athena Lite.app", "the app folder is at the top, as the updater unpacks it"
+        link = archive.getmember("Project Athena.app/Contents/Resources/Python.framework/Versions/Current")
+    assert names[0] == "Project Athena.app", "the app folder is at the top, as the updater unpacks it"
     assert link.issym() and link.linkname == "3.12"
 
 
@@ -204,7 +204,7 @@ def test_without_the_key_a_build_makes_no_update_files(tmp_path, monkeypatch, ca
 
 
 def test_the_frozen_backend_uses_utf8_mode_with_the_option_pyinstaller_documents() -> None:
-    spec = (ROOT / "desktop" / "athena-lite.spec").read_text(encoding="utf-8")
+    spec = (ROOT / "desktop" / "project-athena.spec").read_text(encoding="utf-8")
     assert '[("X utf8", None, "OPTION")]' in spec, "the documented spelling; X utf8_mode=1 is ignored"
     assert "utf8_mode=1\", None" not in spec
 

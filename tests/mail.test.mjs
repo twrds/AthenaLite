@@ -353,7 +353,7 @@ await test("Show images loads remote images through the server", async () => {
   assert.match(text(bar), /1 image not loaded, 1 tracking pixel removed\./);
   click(byText(".mailbar button", "Show images"));
   assert.equal(reader().querySelector('.mailhtml img[alt="Logo"]').getAttribute("src"), "/api/mail/messages/m1/remote/0");
-  assert.match(text(reader().querySelector(".mailbar")), /Images loaded through Athena Lite\. 1 tracking pixel removed\./);
+  assert.match(text(reader().querySelector(".mailbar")), /Images loaded through Project Athena\. 1 tracking pixel removed\./);
 });
 
 await test("attachments: download, Save to Vault and the text inside", async () => {

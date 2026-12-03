@@ -581,7 +581,7 @@ BROWSE_MAX = 40
 def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
     return httpx.AsyncClient(trust_env=False, transport=transport or TRANSPORT, follow_redirects=False,
                              timeout=httpx.Timeout(30.0, connect=10.0),
-                             headers={"User-Agent": f"AthenaLite/{config.VERSION}", "Accept-Encoding": "identity"})
+                             headers={"User-Agent": f"ProjectAthena/{config.VERSION}", "Accept-Encoding": "identity"})
 
 
 async def _tree(client: httpx.AsyncClient, guard: Guard, source: Source) -> tuple[str, dict[str, int]]:

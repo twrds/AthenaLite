@@ -1,14 +1,14 @@
 """The packaged backend's entry point: PyInstaller freezes this file into
-`athena-lite-backend` (see athena-lite.spec).
+`project-athena-backend` (see project-athena.spec).
 
-Started with no Python options, it is Athena Lite (`app.main()`, with the
+Started with no Python options, it is Project Athena (`app.main()`, with the
 desktop app's `ATHENA_LITE_DESKTOP=1`). A packaged app has no other Python, so
 the same program also stands in for `python` where the app starts one, through
 `sys.executable`:
 
-    athena-lite-backend -I script.py ...   the Python sandbox (src/sandbox.py)
-    athena-lite-backend -m graphify ...    the knowledge graph (src/graph.py)
-    athena-lite-backend -c "code" ...
+    project-athena-backend -I script.py ...   the Python sandbox (src/sandbox.py)
+    project-athena-backend -m graphify ...    the knowledge graph (src/graph.py)
+    project-athena-backend -c "code" ...
 
 Options that change nothing here (-I, -u, -E, -s, -B, -P) are accepted and
 skipped. Scripts get the standard library and the packages the app ships.

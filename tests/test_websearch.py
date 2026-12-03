@@ -150,7 +150,7 @@ def test_duckduckgo_parses_unwraps_and_skips_ads() -> None:
     assert request.method == "POST"
     assert str(request.url) == "https://html.duckduckgo.com/html/"
     assert parse_qs(request.content.decode()) == {"q": ["widget guide"], "kl": ["wt-wt"]}
-    assert request.headers["user-agent"] == "AthenaLite/0.1 (+https://github.com/twrds/AthenaLite)"
+    assert request.headers["user-agent"] == "ProjectAthena/0.1 (+https://github.com/twrds/ProjectAthena)"
     assert "cookie" not in request.headers
 
 

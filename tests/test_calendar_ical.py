@@ -80,7 +80,7 @@ def test_what_is_written_reads_back_the_same() -> None:
         assert [a["address"] for a in copy.attendees] == [a["address"] for a in event.attendees]
         assert [a["response"] for a in copy.attendees] == [a["response"] for a in event.attendees]
         assert copy.organizer == event.organizer
-    assert "PRODID:-//Athena Lite//Calendar//EN" in text
+    assert "PRODID:-//Project Athena//Calendar//EN" in text
 
 
 def test_a_repeating_event_with_a_zone_keeps_it_when_written() -> None:

@@ -200,7 +200,7 @@ def resolve(ctx: ToolContext, raw: Any) -> Path:
     path = path.resolve()
     data = _data_dir()
     if path == data or data in path.parents:
-        raise ToolError("That folder belongs to Athena Lite itself and cannot be used.")
+        raise ToolError("That folder belongs to Project Athena itself and cannot be used.")
     return path
 
 
@@ -960,7 +960,7 @@ async def skill_read(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     return Outcome(_cap(text, 60_000), step)
 
 
-@tool("skill_list", "List the skills installed in Athena Lite: each one's name, whether it is turned on, where it came from and "
+@tool("skill_list", "List the skills installed in Project Athena: each one's name, whether it is turned on, where it came from and "
       "when it was installed. Check this before saying a skill is or is not installed: skills can be installed in Settings or "
       "from an earlier chat, and the list in your instructions shows only the ones turned on.",
       _schema({"query": {"type": "string", "description": "Optional: words to look for in names and descriptions."}}, []), "read")

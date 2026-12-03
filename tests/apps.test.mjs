@@ -71,7 +71,7 @@ const lastCall = (method, path) => calls.filter((c) => c.method === method && c.
 const live = (topic, data) => { sources[0].emit(topic, data); };
 
 await test("#/apps: the home is a card for each app, with name, kind and last changed, and no side list", () => {
-  assert.equal(document.title, "Apps · Athena Lite");
+  assert.equal(document.title, "Apps · Project Athena");
   assert.equal(text(document.querySelector(".bar .faint")), "2 apps in Vault/Apps");
   assert.equal(document.querySelector(".bar").hidden, false);
   const cards = [...document.querySelectorAll(".app-gallery .app-card")];
@@ -227,7 +227,7 @@ await test("checkMessage: the shapes a page may send", () => {
   assert.equal(A.checkMessage({ type: "athena:save", id: "a", collection: "tasks", record: { id: "Plan 2", data: { a: 1 }, body: "x" } }).ok, true);
 });
 
-await test("The theme follows Athena Lite into the frame", async () => {
+await test("The theme follows Project Athena into the frame", async () => {
   posted.length = 0;
   document.documentElement.dataset.theme = "dark";
   await settle();

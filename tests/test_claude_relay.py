@@ -1,6 +1,6 @@
 """End to end: the `.mcpb`'s real Node relay as an MCP stdio server, driven by
-the stage 7 client (src/mcp.py), against Athena Lite running on a free port.
-Also the relay when Athena Lite is not running, when another program holds the
+the stage 7 client (src/mcp.py), against Project Athena running on a free port.
+Also the relay when Project Athena is not running, when another program holds the
 port, with an old key, and with the connector off."""
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def free_port() -> int:
 
 @pytest.fixture
 def server(env, monkeypatch):
-    """Athena Lite on a free port, as `python app.py --port N` runs it."""
+    """Project Athena on a free port, as `python app.py --port N` runs it."""
     import uvicorn
 
     import app as app_module
@@ -94,7 +94,7 @@ def test_claude_desktop_through_the_relay(server, tmp_path) -> None:
     assert manifest["server"]["mcp_config"]["env"]["ATHENA_LITE_URL"] == f"http://127.0.0.1:{server}/mcp"
     session = relay(folder, manifest)
     try:
-        assert session.server["name"] == "athena-lite" and "Needs you" in session.instructions
+        assert session.server["name"] == "project-athena" and "Needs you" in session.instructions
         tools = session.list_tools()
         assert [t["name"] for t in tools] == PINNED
         assert tools[2]["inputSchema"]["properties"]["abilities"]["properties"]["web"]["type"] == "boolean"
@@ -143,7 +143,7 @@ def test_the_relay_says_when_athena_lite_is_not_running(env, tmp_path, monkeypat
         # The tools come from the manifest, so Claude Desktop still lists them.
         assert [t["name"] for t in session.list_tools()] == PINNED
         text, error = tool(session, "list_agents")
-        assert error and "Athena Lite is not running on this computer" in text
+        assert error and "Project Athena is not running on this computer" in text
     finally:
         session.close()
 
@@ -211,7 +211,7 @@ def test_the_relay_refuses_an_address_off_this_computer(env, tmp_path) -> None:
 
 
 def test_the_relay_tells_claude_when_the_tools_are_back(env, tmp_path, monkeypatch) -> None:
-    """Tools listed while Athena Lite was closed have no schemas; once it answers, Claude Desktop is told to list them again."""
+    """Tools listed while Project Athena was closed have no schemas; once it answers, Claude Desktop is told to list them again."""
     import uvicorn
 
     import app as app_module

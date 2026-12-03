@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Athena Lite",
-  "mainBinaryName": "athena-lite",
+  "productName": "Project Athena",
+  "mainBinaryName": "project-athena",
   "identifier": "app.athenalite.desktop",
   "build": {
     "beforeBuildCommand": "",
@@ -38,7 +38,7 @@
     "category": "Productivity",
     "copyright": "Apache-2.0",
     "shortDescription": "An AI workspace for office work that runs on your own computer",
-    "longDescription": "Athena Lite is a free, open-source AI workspace: chat, mail, calendar, agents, apps and your Obsidian vault, with local or cloud models.",
+    "longDescription": "Project Athena is a free, open-source AI workspace: chat, mail, calendar, agents, apps and your Obsidian vault, with local or cloud models.",
     "macOS": {
       "minimumSystemVersion": "11.0",
       "entitlements": "entitlements.plist",
@@ -60,7 +60,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyQkQ1QjEzNzU5Qzg5MTkKUldRWmlaeDFFMXU5WXJyNnNEM3JmejIxL0IwbjlXamFWNnE5c3JOeWVWMDg4YitGZG9GWlg5RlEK",
       "endpoints": [
-        "https://github.com/twrds/AthenaLite/releases/latest/download/latest.json"
+        "https://github.com/twrds/ProjectAthena/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

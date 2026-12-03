@@ -756,7 +756,7 @@ export function renderApps(route) {
       clearTimeout(liveTimer);
       liveTimer = setTimeout(() => frame?.push(), 250);
     });
-    // Files changed outside Athena Lite (in Obsidian, say) reach the page too.
+    // Files changed outside Project Athena (in Obsidian, say) reach the page too.
     const offVault = store.on("live:vault", (event) => {
       if (!event?.scan || !frame) return;
       clearTimeout(liveTimer);

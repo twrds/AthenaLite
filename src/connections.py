@@ -178,7 +178,7 @@ def plan(argv: list[str], env: dict[str, str]) -> dict[str, Any]:
     """Exactly what will run, for the confirm."""
     found = shutil.which(argv[0])
     return {"program": argv[0], "found": found or "", "args": argv[1:], "variables": sorted(env),
-            "folder": "A folder of its own in Athena Lite's data", "proxy": True}
+            "folder": "A folder of its own in Project Athena's data", "proxy": True}
 
 
 def slug(name: str, limit: int = 24) -> str:
@@ -620,7 +620,7 @@ def call_tool(connection_id: str, tool: str, arguments: dict[str, Any]) -> tuple
 
 
 def _api_headers(snap: Snapshot) -> dict[str, str]:
-    headers = {"Accept": "application/json, text/plain;q=0.9, */*;q=0.5", "User-Agent": f"AthenaLite/{config.VERSION}",
+    headers = {"Accept": "application/json, text/plain;q=0.9, */*;q=0.5", "User-Agent": f"ProjectAthena/{config.VERSION}",
                "Accept-Encoding": "identity"}
     if snap.key:
         name = snap.key_name or "Authorization"

@@ -1,6 +1,6 @@
 /* The app kit: the look every app page starts from.
 
-   Athena Lite's own tokens (--bg, --surface, --ink, --line, --c1 to --c5
+   Project Athena's own tokens (--bg, --surface, --ink, --line, --c1 to --c5
    and the rest) are put in front of this file, so an app follows light and
    dark with the app. No colour is written here: only tokens. The body has
    the class app-content, where the colours --c1 to --c5 are allowed.

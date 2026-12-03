@@ -1,4 +1,4 @@
-How to write an app page in Athena Lite. An app is one HTML page that runs in a sandboxed frame inside Athena Lite, on the person's own computer, with its files in Vault/Apps/<app name>/.
+How to write an app page in Project Athena. An app is one HTML page that runs in a sandboxed frame inside Project Athena, on the person's own computer, with its files in Vault/Apps/<app name>/.
 
 # How to build one
 

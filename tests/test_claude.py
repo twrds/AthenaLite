@@ -192,7 +192,7 @@ def test_reset_key_stops_the_old_one(client, key) -> None:
 def test_protocol_basics(client, key) -> None:
     r = rpc(client, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}, token=key)
     result = r.json()["result"]
-    assert result["protocolVersion"] == "2025-06-18" and result["serverInfo"]["name"] == "athena-lite"
+    assert result["protocolVersion"] == "2025-06-18" and result["serverInfo"]["name"] == "project-athena"
     assert result["capabilities"] == {"tools": {"listChanged": False}}
     assert "Needs you" in result["instructions"] and "athena.onData" in result["instructions"]
     assert rpc(client, "initialize", {"protocolVersion": "1999-01-01"}, token=key).json()["result"]["protocolVersion"] == "2025-06-18"
@@ -217,7 +217,7 @@ def test_the_stage_7_client_talks_to_it(client, key) -> None:
 
     session = mcp.Client(mcp.HttpTransport("http://127.0.0.1:7300/mcp", headers={"Authorization": f"Bearer {key}"}, transport=Via(client))).open()
     try:
-        assert session.server["name"] == "athena-lite"
+        assert session.server["name"] == "project-athena"
         assert [t["name"] for t in session.list_tools()] == PINNED
         text, error = mcp.result_text(session.call_tool("list_agents", {}))
         assert not error and json.loads(text) == {"agents": []}
@@ -595,8 +595,8 @@ def test_the_extension_is_a_valid_mcpb(client, key) -> None:
     assert sorted(bundle.namelist()) == ["icon.png", "manifest.json", "server/relay.js"]
     manifest = json.loads(bundle.read("manifest.json"))
     assert manifest["manifest_version"] == claudeext.MANIFEST_VERSION
-    assert manifest["name"] == "athena-lite" and manifest["display_name"] == "Athena Lite" and manifest["version"] == config.VERSION
-    assert manifest["description"] and manifest["author"]["name"] == "Athena Lite contributors" and manifest["license"] == "Apache-2.0"
+    assert manifest["name"] == "project-athena" and manifest["display_name"] == "Project Athena" and manifest["version"] == config.VERSION
+    assert manifest["description"] and manifest["author"]["name"] == "Project Athena contributors" and manifest["license"] == "Apache-2.0"
     server = manifest["server"]
     assert server["type"] == "node" and server["entry_point"] == "server/relay.js"
     assert server["mcp_config"]["command"] == "node" and server["mcp_config"]["args"] == ["${__dirname}/server/relay.js"]
@@ -646,7 +646,7 @@ def test_download_gives_the_file_and_not_to_other_sites(client) -> None:
     assert client.get("/api/claude/extension").status_code == 404
     client.post("/api/claude/build")
     r = client.get("/api/claude/extension")
-    assert r.status_code == 200 and "athena-lite.mcpb" in r.headers["content-disposition"]
+    assert r.status_code == 200 and "project-athena.mcpb" in r.headers["content-disposition"]
     assert zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert client.get("/api/claude/extension", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 
@@ -654,7 +654,7 @@ def test_download_gives_the_file_and_not_to_other_sites(client) -> None:
 def test_the_config_file_way_only_shows_the_lines(client, env) -> None:
     answer = client.post("/api/claude/config").json()
     snippet = json.loads(answer["config"]["text"])
-    entry = snippet["mcpServers"]["athena-lite"]
+    entry = snippet["mcpServers"]["project-athena"]
     assert entry["command"] == "node" and Path(entry["args"][0]).is_file() and entry["args"][0].endswith("relay.js")
     assert entry["env"]["ATHENA_LITE_KEY"] == claudeserver.read_key() and entry["env"]["ATHENA_LITE_URL"].endswith("/mcp")
     assert answer["config"]["file"].endswith("claude_desktop_config.json")
@@ -684,12 +684,12 @@ def test_export_workflow_gives_the_file_with_its_scripts_but_not_the_model_serve
 
 
 def test_check_workflow_import_says_what_is_wrong_and_what_it_would_make(client, key, db, vault) -> None:
-    good = {"format": "athena-lite-workflow", "version": 2, "name": "Report",
+    good = {"format": "project-athena-workflow", "version": 2, "name": "Report",
             "graph": {"nodes": [{"id": "p", "kind": "python", "label": "Sum", "code": "print(1)", "vaultFiles": ["Scripts"]},
                                 {"id": "w", "kind": "agent", "agentName": "Writer", "label": "Write", "prompt": "{{previous}}"},
                                 {"id": "c", "kind": "agent", "agentName": "Checker", "label": "Check", "prompt": "{{previous}}"}],
                       "edges": [{"from": "p", "to": "w"}, {"from": "w", "to": "c"}]},
-            "agents": [{"format": "athena-lite-agent", "version": 1, "name": "Writer", "abilities": {"vault_read": True, "teleport": True}}],
+            "agents": [{"format": "project-athena-agent", "version": 1, "name": "Writer", "abilities": {"vault_read": True, "teleport": True}}],
             "vault": {"folders": ["Scripts"], "files": [{"path": "Scripts/units.py", "text": "X = 1\n"}]}}
     got = ok(client, key, "check_workflow_import", {"file": good})
     assert got["ok"] is True and got["problems"] == []

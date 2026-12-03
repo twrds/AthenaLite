@@ -230,7 +230,7 @@ def test_a_small_room_is_asked_once_and_the_message_says_how_much_fits_in_one_st
     # The server is asked for its room once (kept for five minutes), not for every message.
     assert server.gets == ["/api/v0/models/local-model"] and len(server.chats) == 2
     sent = server.chats[1][-1]["content"]
-    assert sent.startswith("Build me a notebook app\n\n(From Athena Lite: one step of your answer holds about ")
+    assert sent.startswith("Build me a notebook app\n\n(From Project Athena: one step of your answer holds about ")
     assert sent.endswith("Write anything longer in parts, a step each, and do work over many rows of data in run_python, "
                          "and hand work that reads a lot to a helper.)")
     # It goes with the message being answered, not into the instructions or the saved chat.
@@ -258,7 +258,7 @@ def test_a_long_chat_is_summarized_saved_and_the_summary_used_next_time(db, vaul
     assert [(s["label"], s["status"]) for s in steps] == [(chat.SUMMARIZING, "running"), (chat.SUMMARIZED, "done")]
     sent = server.chats[0]
     assert contextfit.SUMMARY_HEAD in sent[0]["content"] and f"SUMMARY {len(server.summaries)}" in sent[0]["content"]
-    assert "Turn 1." not in words(sent) and "Turn 14." in words(sent) and sent[-1]["content"].startswith("What now?\n\n(From Athena Lite")
+    assert "Turn 1." not in words(sent) and "Turn 14." in words(sent) and sent[-1]["content"].startswith("What now?\n\n(From Project Athena")
     assert contextfit.tokens(sent, chat.chattools.definitions(chat.tool_context(db, session, web=True, mode="auto"))) \
         <= contextfit.budget(40_000)
     db.expire_all()

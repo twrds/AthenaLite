@@ -1024,7 +1024,7 @@ def step_line(room: contextfit.Room, request: int, *, helpers: bool = False) -> 
     words = max(500, round(free * 0.75 / 500) * 500)
     lines = max(50, round(free / 12 / 50) * 50)
     helper = ", and hand work that reads a lot to a helper" if helpers else ""
-    return (f"(From Athena Lite: one step of your answer holds about {words:,} words here, or about {lines:,} lines of "
+    return (f"(From Project Athena: one step of your answer holds about {words:,} words here, or about {lines:,} lines of "
             f"code. Write anything longer in parts, a step each, and do work over many rows of data in run_python{helper}.)")
 
 
@@ -1040,7 +1040,7 @@ def _parts_note(kind: str, step: str, model: str) -> str:
     why = ("ran out of room" if kind == "room" else f"reached the most {model} writes in one answer")
     what = (f"{step} was cut off before it was complete, so it did not run" if step else
             "Your answer was cut off before it was complete")
-    return (f"(From Athena Lite, not the person: {what}: it {why}. Go on in smaller parts, each in its own step: "
+    return (f"(From Project Athena, not the person: {what}: it {why}. Go on in smaller parts, each in its own step: "
             "for an app page, a working first version with app_page_write, then app_page_edit for each further part; "
             "for a file, write_file then write_file with append; for a workbook, create_spreadsheet with the first rows, "
             "then edit_spreadsheet with append_rows; for Word, append_markdown; for slides, add_slides. Work over many "

@@ -22,7 +22,7 @@ function homeData() {
       { kind: "ok", runId: "r7", agentId: "a2", agentName: "Reader", task: "Read", title: "Save Vault/Report.md?", detail: "", at: NOW,
         workflowId: "w1", workflowRunId: "wr1", workflowName: "Weekly report", step: "Read the notes" },
       { kind: "interrupted", runId: "wr7", workflowId: "w1", workflowRunId: "wr7", workflowName: "Weekly report", agentName: "Weekly report", task: "Last week",
-        title: "Stopped when Athena Lite closed", detail: "Last week", at: NOW },
+        title: "Stopped when Project Athena closed", detail: "Last week", at: NOW },
     ],
     working: [
       { kind: "workflow", id: "wr1", workflowId: "w1", name: "Weekly report", task: "This week\nand more", status: "working", createdAt: NOW - 134_000, startedBy: "claude",
@@ -98,7 +98,7 @@ await test("#/agents opens Home: one sentence and the way to the library", () =>
   assert.equal(text(document.querySelector(".hm-sentence")), "2 working now. 3 need you.");
   const all = byText(".hm-head a.btn", "All agents and workflows");
   assert.equal(all.getAttribute("href"), "#/agents/library");
-  assert.equal(document.title, "Agents · Athena Lite");
+  assert.equal(document.title, "Agents · Project Athena");
   const order = [...document.querySelectorAll(".hm-main > section h3")].map(text);
   assert.deepEqual(order, ["Needs you", "Working now", "Finished today"]);
   assert.equal(text(document.querySelector(".hm-side h3")), "Schedule");

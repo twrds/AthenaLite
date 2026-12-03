@@ -1,7 +1,7 @@
 {
-  "name": "athena-lite",
+  "name": "project-athena",
   "private": true,
-  "description": "Test tooling for the Athena Lite browser code. The app itself has no build step.",
+  "description": "Test tooling for the Project Athena browser code. The app itself has no build step.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {

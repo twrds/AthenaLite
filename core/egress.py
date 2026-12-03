@@ -173,7 +173,7 @@ def _enforce(host: str, scope: HostScope, guard: Guard) -> None:
     if guard.policy is NetworkPolicy.OPEN or scope is HostScope.LOOPBACK:
         return
     if guard.policy is NetworkPolicy.LOOPBACK_ONLY:
-        raise _deny(host, f"Blocked '{host}'. Athena Lite is set to this computer only.")
+        raise _deny(host, f"Blocked '{host}'. Project Athena is set to this computer only.")
     # ALLOWED: your own network, and the internet hosts you turned on.
     if scope is HostScope.PRIVATE:
         return
@@ -200,7 +200,7 @@ def assert_allowed(url: str, guard: Guard | None = None) -> Destination:
     return Destination(url=url, host=host, scheme=scheme, scope=scope)
 
 
-#: Protocols other than HTTP that Athena Lite speaks. Listed, so this cannot
+#: Protocols other than HTTP that Project Athena speaks. Listed, so this cannot
 #: become a general socket opener.
 SERVICE_PORTS: dict[str, tuple[int, ...]] = {
     "imap": (143, 993),

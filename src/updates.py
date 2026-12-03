@@ -1,6 +1,6 @@
 """Updates: is there newer code on GitHub, and taking it with one click.
 
-Athena Lite runs from a Git clone. The check asks GitHub's API how the branch
+Project Athena runs from a Git clone. The check asks GitHub's API how the branch
 on GitHub compares with the commit running here: one request, through the
 network guard, listed in Settings, Privacy. It runs at start and once a day
 while the `updateCheck` preference is on, and when the person asks.
@@ -8,7 +8,7 @@ while the `updateCheck` preference is on, and when the person asks.
 Updating is `git pull --ff-only` with Git sent through the egress proxy, so it
 meets the same guard and log. Then the app restarts: it exits with
 `RESTART` (or `RESTART_PACKAGES` when requirements.txt changed) and the
-launcher, `Athena Lite.cmd`, installs the new packages while nothing is
+launcher, `Project Athena.cmd`, installs the new packages while nothing is
 running (Windows locks a package in use) and starts it again. Started any
 other way, the page says to start it again.
 
@@ -58,7 +58,7 @@ RESTART_PACKAGES = 76
 
 API = "https://api.github.com"
 #: Where the installers are published.
-RELEASES = "twrds/AthenaLite"
+RELEASES = "twrds/ProjectAthena"
 #: What the desktop app's updater reads: the list of the latest release's
 #: files and signatures, then the file itself (GitHub sends it from its file host).
 UPDATER_URLS = (f"https://github.com/{RELEASES}/releases/latest/download/latest.json",
@@ -144,7 +144,7 @@ def blocked(here: dict[str, Any]) -> str | None:
     if not here.get("git") and here.get("error"):
         if "dubious ownership" in here["error"]:
             return ("Git won't work in this folder because the computer lists another account as its owner. Run this "
-                    f"once in a terminal, then restart Athena Lite: git config --global --add safe.directory {here['path']}")
+                    f"once in a terminal, then restart Project Athena: git config --global --add safe.directory {here['path']}")
         return f"Git could not read this copy. {here['error']}"
     if not here.get("git"):
         return "This copy was not installed with Git. Download it again to update."
@@ -206,7 +206,7 @@ async def check(*, root: Path | None = None, transport: httpx.AsyncBaseTransport
         with netlog.purpose("update"):
             async with httpx.AsyncClient(transport=transport, trust_env=False, timeout=20) as client:
                 fetched = await request(client, "GET", url, _guard(), headers={
-                    "Accept": "application/vnd.github+json", "User-Agent": "athena-lite"}, label="GitHub",
+                    "Accept": "application/vnd.github+json", "User-Agent": "project-athena"}, label="GitHub",
                     max_bytes=MAX_ANSWER)
     except AthenaError as exc:
         return _set(error=exc.message, checkedAt=_now(), publish=publish)
@@ -241,7 +241,7 @@ async def check_release(*, transport: httpx.AsyncBaseTransport | None = None, pu
         with netlog.purpose("update"):
             async with httpx.AsyncClient(transport=transport, trust_env=False, timeout=20) as client:
                 fetched = await request(client, "GET", url, _guard(), headers={
-                    "Accept": "application/vnd.github+json", "User-Agent": "athena-lite"}, label="GitHub",
+                    "Accept": "application/vnd.github+json", "User-Agent": "project-athena"}, label="GitHub",
                     max_bytes=MAX_ANSWER)
     except AthenaError as exc:
         return _set(error=exc.message, checkedAt=_now(), publish=publish)
@@ -341,9 +341,9 @@ async def apply(*, root: Path | None = None) -> dict[str, Any]:
         _set(busy="restarting", status="current", behind=0, commits=[])
         request_restart(packages=packages)
         return {**snapshot(), "restarting": True}
-    message = "Updated. Close Athena Lite and start it again."
+    message = "Updated. Close Project Athena and start it again."
     if packages:
-        message = "Updated. Close Athena Lite, run pip install -r requirements.txt, and start it again."
+        message = "Updated. Close Project Athena, run pip install -r requirements.txt, and start it again."
     return {**_set(busy=None, status="current", behind=0, commits=[], message=message), "restarting": False}
 
 

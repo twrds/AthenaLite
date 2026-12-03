@@ -947,7 +947,7 @@ def seed_mailbox(store: Store, address: str = TEST_ADDRESS) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="A fake IMAP and SMTP server for trying Athena Lite's Mail.")
+    parser = argparse.ArgumentParser(description="A fake IMAP and SMTP server for trying Project Athena's Mail.")
     parser.add_argument("--imap-port", type=int, default=1143)
     parser.add_argument("--smtp-port", type=int, default=1025)
     parser.add_argument("--no-idle", action="store_true", help="do not offer IMAP IDLE")

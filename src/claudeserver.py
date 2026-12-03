@@ -1,4 +1,4 @@
-"""Athena Lite's MCP server for Claude Desktop, at `POST /mcp`.
+"""Project Athena's MCP server for Claude Desktop, at `POST /mcp`.
 
 Streamable HTTP, stateless, plain JSON answers: JSON-RPC 2.0 with
 `initialize`, `ping`, `tools/list` and `tools/call`. The `.mcpb` extension's
@@ -60,13 +60,13 @@ log = logging.getLogger("athena.claude")
 
 PATH = "/mcp"
 #: Every answer from `/mcp` carries this header, so the relay can tell
-#: Athena Lite from another program that holds the port.
-MARK_HEADER = "X-Athena-Lite"
+#: Project Athena from another program that holds the port.
+MARK_HEADER = "X-Athena-Lite"  # kept from the old name: extensions already installed look for it
 MARK_VALUE = "mcp"
 ON_PREF = "claudeDesktopOn"
 #: Claude may make agents and workflows ready, run them and read their runs.
 RUNS_PREF = "claudeDesktopRuns"
-RUNS_OFF = "The person turned running off in Athena Lite (Settings, Claude Desktop, advanced). Changes wait under Needs you."
+RUNS_OFF = "The person turned running off in Project Athena (Settings, Claude Desktop, advanced). Changes wait under Needs you."
 STARTED_BY = "claude"
 #: How much of an answer, a step's text and a Python error Claude reads.
 ANSWER_LIMIT = 6_000
@@ -80,17 +80,17 @@ LOG_KEEP = 200
 #: The largest message taken (an app page is at most 600 KB).
 MAX_BODY = 2_000_000
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-SERVER_NAME = "athena-lite"
+SERVER_NAME = "project-athena"
 
-OFF_MESSAGE = "Claude Desktop is turned off in Athena Lite. Turn it on in Settings, Claude Desktop."
-KEY_MESSAGE = "Athena Lite did not accept the key. Install the extension again from Athena Lite, Settings, Claude Desktop."
-NEW_WAITS = ("It is switched off and waits under Needs you in Athena Lite until the person turns it on. "
+OFF_MESSAGE = "Claude Desktop is turned off in Project Athena. Turn it on in Settings, Claude Desktop."
+KEY_MESSAGE = "Project Athena did not accept the key. Install the extension again from Project Athena, Settings, Claude Desktop."
+NEW_WAITS = ("It is switched off and waits under Needs you in Project Athena until the person turns it on. "
              "Nothing runs until then.")
-EDIT_WAITS = ("The change waits under Needs you in Athena Lite until the person applies it. "
+EDIT_WAITS = ("The change waits under Needs you in Project Athena until the person applies it. "
               "Until then the {word} stays as it is.")
 NEW_STILL = "It is still switched off and waits under Needs you. Your change is in it."
 NEW_APP_STILL = "It is not made yet and waits under Needs you. Your change is in it."
-STATUS_NEW = "proposed by Claude: off until the person turns it on in Athena Lite"
+STATUS_NEW = "proposed by Claude: off until the person turns it on in Project Athena"
 READY = "It is on and ready: run_agent or run_workflow starts a run, and read_run shows how it went."
 APPLIED = "The change is applied."
 
@@ -289,7 +289,7 @@ _WAIT = {"type": "integer", "description": f"Seconds to wait for the run to end 
 def _run_tools() -> list[dict[str, Any]]:
     return [
         _tool("run_agent", "Run an agent", "Start a run of an agent on a task, as the person's Run button does. An OK it needs waits for "
-              "the person in Athena Lite. Follow it with read_run.",
+              "the person in Project Athena. Follow it with read_run.",
               {"id": _ID, "task": {"type": "string", "description": "What it works on, so it makes sense on its own."}, "wait": _WAIT},
               ["id", "task"], reads=False),
         _tool("run_workflow", "Run a workflow", "Start a run of a workflow on a request. Each run gets a folder in the Vault. Follow it "
@@ -314,10 +314,10 @@ def _tools(runs: bool = False) -> list[dict[str, Any]]:
 
     templates = [k for k in apps.KINDS if k != "custom"]
     made = ("It is made on and ready to run." if runs else
-            "It is made switched off and waits for the person to turn it on under Needs you in Athena Lite.")
+            "It is made switched off and waits for the person to turn it on under Needs you in Project Athena.")
     changed = "The change applies at once." if runs else "It stays as it is until the person applies the change."
     return [
-        _tool("list_agents", "List agents", "The agents in Athena Lite: id, name, description and whether each is on.", reads=True),
+        _tool("list_agents", "List agents", "The agents in Project Athena: id, name, description and whether each is on.", reads=True),
         _tool("read_agent", "Read an agent", "One agent's definition: instructions, what it may use, mode and where results go.",
               {"id": _ID}, ["id"], reads=True),
         _tool("create_agent", "Create an agent", f"Make a new agent. {made} The default model runs it.", _agent_props(), ["name"], reads=False),
@@ -416,16 +416,16 @@ time limit (timeout, 5 to 600 seconds, 60 by default). A failed Python step goes
 
 ## A workflow file
 
-A workflow file is one JSON object the person imports in Athena Lite (Workflows, New, Import from a file). The
+A workflow file is one JSON object the person imports in Project Athena (Workflows, New, Import from a file). The
 import makes the workflow, the agents its steps name, the Vault folders it lists and its scripts in them. Before it
 writes anything, the person sees what it makes and decides about a folder that already holds some of its scripts
 with other text. export_workflow gives the file of a workflow here; check_workflow_import checks one you wrote.
 
-- format "athena-lite-workflow", version 2, name, description.
+- format "project-athena-workflow", version 2, name, description.
 - graph: as for create_workflow, except that an agent step names its agent with agentName instead of agentId.
-- agents: one object per agent the steps name: format "athena-lite-agent", version 1, name, description,
+- agents: one object per agent the steps name: format "project-athena-agent", version 1, name, description,
   instructions, abilities (an object of true and false), mode ("auto" or "ask"), output ({"kind": "none" | "note" |
-  "draft", "folder": a Vault folder for notes}). An agent already in Athena Lite with the same name is used instead.
+  "draft", "folder": a Vault folder for notes}). An agent already in Project Athena with the same name is used instead.
 - vault: {"folders": Vault folders to make, "files": [{"path": "Scripts/forecast.py", "text": the whole script}]}.
   Paths are inside the Vault, with forward slashes. Each script at most 1 MB, at most 50 and 5 MB in all. Put a
   script's folder in the Python step's vaultFiles so the step can import it. Data files (CSV, Excel) are the
@@ -436,19 +436,19 @@ with other text. export_workflow gives the file of a workflow here; check_workfl
 def instructions(runs: bool = False) -> str:
     if runs:
         lead = (
-            "Athena Lite is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
+            "Project Athena is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
             "workflows, schedules and apps, run agents and workflows, and read how each run went: its steps, its answer, the "
             "files it made and why it failed. Agents and workflows you make are on and ready, and your changes to them apply "
-            "at once. Schedules and apps you make or change wait under Needs you in Athena Lite until the person turns them "
+            "at once. Schedules and apps you make or change wait under Needs you in Project Athena until the person turns them "
             "on or applies them. You never see mail, calendar, chats, the Vault's files, what apps saved, connections, keys "
             "or settings, except what a run's steps and answer show. Test what you make with a short run, and read the run "
             "before you say it works. Read before you edit, and keep names short and plain.\n\n")
     else:
         lead = (
-            "Athena Lite is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
+            "Project Athena is the person's workspace on their own computer. Here you can list, read, create and edit its agents, "
             "workflows, schedules and apps. You only see definitions: never mail, calendar, chats, files, what apps saved, "
             "connections, keys, settings or what runs did, and you cannot start runs. Everything you create or change waits under "
-            "Needs you in Athena Lite until the person turns it on or applies it; tell them to look there. Read before you edit, "
+            "Needs you in Project Athena until the person turns it on or applies it; tell them to look there. Read before you edit, "
             "and keep names short and plain.\n\n")
     return (
         lead + WORKFLOW_GUIDE + "\n"
@@ -544,7 +544,7 @@ def _app_def(app: dict[str, Any], *, page: str | None = None, status: str = "on"
 def _proposed_app_def(p: Any, *, page: bool) -> dict[str, Any]:
     payload = proposals.payload_of(p)
     data = {"id": proposals.PROPOSED_ID + p.id, "name": payload.get("name") or p.name, "kind": payload.get("kind") or "custom",
-            "description": payload.get("description") or "", "status": "proposed by Claude: made when the person adds it in Athena Lite"}
+            "description": payload.get("description") or "", "status": "proposed by Claude: made when the person adds it in Project Athena"}
     if page:
         data["page"] = payload.get("page") or ""
     return data
@@ -684,7 +684,7 @@ def _vault(db: Session) -> Path:
 
     raw = get_pref(db, "vaultPath")
     if not raw or not Path(raw).is_dir():
-        raise BadRequest("Athena Lite has no Vault yet, so it has no apps. The person chooses one in Settings, General.")
+        raise BadRequest("Project Athena has no Vault yet, so it has no apps. The person chooses one in Settings, General.")
     return apps.vault_root(raw)
 
 
@@ -781,7 +781,7 @@ def check_workflow_import(db: Session, args: dict[str, Any]) -> Any:
         return {"ok": False, "problems": [exc.message]}
     notes = [note for agent in read["shipped"].values() for note in agents.check_file(agent)]
     names = workflowfiles.agents_plan(db, read["graph"], read["shipped"])
-    notes += [f"{name} is not in the file and not in Athena Lite: the import makes it with no instructions." for name in names["plain"]]
+    notes += [f"{name} is not in the file and not in Project Athena: the import makes it with no instructions." for name in names["plain"]]
     # Agents are matched by name at import, so the step checks leave them out (known=None).
     graph = {**read["graph"], "nodes": [{k: v for k, v in n.items() if k != "agentName"} for n in read["graph"]["nodes"]]}
     stops = [p["text"] for p in workflows.problems(workflows.validate(graph), None)]
@@ -907,7 +907,7 @@ def create_app(db: Session, args: dict[str, Any]) -> Any:
     payload, notes = _app_payload(args, creating=True)
     p = proposals.propose_create(db, "app", None, payload["name"], payload)
     out: dict[str, Any] = {"app": _proposed_app_def(p, page=False),
-                           "note": "The app is made when the person adds it under Needs you in Athena Lite. Until then edit_app and "
+                           "note": "The app is made when the person adds it under Needs you in Project Athena. Until then edit_app and "
                                    "read_app take this id."}
     if notes:
         out["changed"] = notes
@@ -1022,7 +1022,7 @@ def _agent_run_view(db: Session, run: Any, *, detail: bool) -> dict[str, Any]:
         data["error"] = run.error[:STEP_TEXT_LIMIT]
     pending = AgentRun.loads(run.pending_json, None)
     if pending:
-        data["waitingFor"] = "The person's OK in Athena Lite, under Needs you: " + str(pending.get("title") or "a step")[:200]
+        data["waitingFor"] = "The person's OK in Project Athena, under Needs you: " + str(pending.get("title") or "a step")[:200]
     if not detail:
         return data
     vault = get_pref(db, "vaultPath")
@@ -1055,7 +1055,7 @@ def _workflow_run_view(db: Session, run: Any, *, detail: bool) -> dict[str, Any]
     states = item["steps"] or {}
     waiting = [st.get("label") or n for n, st in states.items() if st.get("status") == "needs_you"]
     if waiting:
-        data["waitingFor"] = f"The person's OK in Athena Lite, under Needs you, for {', '.join(waiting)}."
+        data["waitingFor"] = f"The person's OK in Project Athena, under Needs you, for {', '.join(waiting)}."
     if not detail:
         return data
     vault = get_pref(db, "vaultPath")
@@ -1235,7 +1235,7 @@ def call_tool(db: Session, name: str, arguments: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001  Claude reads what failed, never a trace
         db.rollback()
         log.warning("claude tool %s failed: %s", name, exc.__class__.__name__)
-        return _result_text(f"Something went wrong in Athena Lite ({exc.__class__.__name__}).", error=True)
+        return _result_text(f"Something went wrong in Project Athena ({exc.__class__.__name__}).", error=True)
 
 
 def answer(db: Session, message: Any) -> dict[str, Any] | None:
@@ -1273,7 +1273,7 @@ def answer(db: Session, message: Any) -> dict[str, Any] | None:
         note(db, name, not result["isError"])
         return {"jsonrpc": "2.0", "id": msg_id, "result": result}
     note(db, "(other)", False)
-    return _error(msg_id, -32601, "Athena Lite does not offer that.")
+    return _error(msg_id, -32601, "Project Athena does not offer that.")
 
 
 def handle(db: Session, raw: bytes, authorization: str | None) -> tuple[int, Any]:

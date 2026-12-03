@@ -1,5 +1,5 @@
 /**
- * The icon set: drawn for Athena Lite on a 24 px grid with one stroke
+ * The icon set: drawn for Project Athena on a 24 px grid with one stroke
  * weight (set in CSS on `svg.i`). No icon library.
  */
 

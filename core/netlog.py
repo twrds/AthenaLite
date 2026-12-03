@@ -161,11 +161,11 @@ def note_container(image: str) -> None:
     """A Docker container given the internet (src/dockertools.py). What it reaches is
     not seen here, so it is listed as going out, once per run."""
     _record(method="DOCKER RUN", host=f"container {image}", path="", scope="public", result="sent",
-            reason="A build with the internet on. Athena Lite does not see where it connects.")
+            reason="A build with the internet on. Project Athena does not see where it connects.")
 
 
 def note_outside(method: str, url: str, reason: str) -> None:
-    """A request another program makes for Athena Lite (the desktop app's
+    """A request another program makes for Project Athena (the desktop app's
     updater), allowed by the guard first, so it is listed like the rest."""
     parts = urlsplit(url)
     host = parts.hostname or ""

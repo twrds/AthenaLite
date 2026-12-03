@@ -1,8 +1,11 @@
-<p align="center"><img src="docs/mockups/assets/icon-light.png" width="96" alt="Athena Lite"></p>
+<p align="center"><img src="docs/mockups/assets/icon-light.png" width="96" alt="Project Athena"></p>
 
-# Athena Lite
+# Project Athena
 
 An AI workspace for office work that runs on your own computer. Free and open source.
+
+Project Athena was called Athena Lite before 0.5.0. Updating keeps everything: the data folder moves to its new
+name on the first start, and agent and workflow files made before still import.
 
 Chat with a local or cloud model, keep your files in an Obsidian vault, read your mail, keep your
 calendar, and let agents and workflows do the repeat work. Every request that leaves your computer
@@ -58,12 +61,12 @@ deletes files, installs software, or spends money.
 ## Install
 
 Download the installer for your computer from
-[Releases](https://github.com/twrds/AthenaLite/releases):
+[Releases](https://github.com/twrds/ProjectAthena/releases):
 
 | System | File |
 |---|---|
-| macOS (Apple silicon) | `Athena-Lite_x.y.z_aarch64.dmg` |
-| Windows 10 and 11 | `Athena-Lite_x.y.z_x64-setup.exe` or `.msi` |
+| macOS (Apple silicon) | `Project-Athena_x.y.z_aarch64.dmg` |
+| Windows 10 and 11 | `Project-Athena_x.y.z_x64-setup.exe` or `.msi` |
 | Linux | `.AppImage`, `.deb` or `.rpm` |
 
 The installers are not signed yet, so macOS and Windows ask before the first start.
@@ -107,7 +110,7 @@ sign-in: it uses the Outlook that is already signed in.
 
 1. Install from source on Windows (see [On Windows](#on-windows)). Installing the requirements
    adds pywin32, which Athena uses to talk to Outlook.
-2. With Outlook open, run `.\venv\Scripts\python -m src.outlookbridge check` in the AthenaLite folder. It shows
+2. With Outlook open, run `.\venv\Scripts\python -m src.outlookbridge check` in the ProjectAthena folder. It shows
    whether Outlook answers, your mailboxes, the newest mail in your Inbox, and whether Outlook
    understands the date filter used for quick syncs on your Windows date format, your calendars and
    how many events are in the next 7 days. It changes nothing.
@@ -120,7 +123,7 @@ removed from your calendar, not changed. Repeating events are set up in Outlook.
 
 Classic Outlook must be running. The new Outlook for Windows and Outlook for Mac cannot be used
 this way. On first use Outlook may ask whether to allow a program to access your mail; that
-question comes from Outlook. Do not start Athena Lite from a window opened as administrator:
+question comes from Outlook. Do not start Project Athena from a window opened as administrator:
 Windows then keeps it from reaching Outlook.
 
 ## Connections and skills
@@ -129,12 +132,12 @@ Windows then keeps it from reaching Outlook.
 
 - an **MCP link**, such as `https://mcp.example.com/mcp`, for a server that runs elsewhere;
 - an **MCP command**, such as `npx -y @scope/server`, for a server that runs on this computer.
-  Athena Lite shows exactly what will run and waits for your OK. It starts the program when a tool
+  Project Athena shows exactly what will run and waits for your OK. It starts the program when a tool
   is used and stops it after 5 minutes without use. The program gets no keys from your computer,
   and what it fetches goes through the same network guard and shows in Privacy. Pipes, `;` and
   `&&` are not run: there is no shell;
 - an **API address**, such as `https://api.example.com/v1`. Chat gets one tool that sends requests
-  under that address, with your key added by Athena Lite.
+  under that address, with your key added by Project Athena.
 
 A key or token is optional. It is stored encrypted and never shown again. For a link or an API it
 is sent as `Authorization: Bearer`; for a command it is the variable `API_KEY`. Show advanced
@@ -144,7 +147,7 @@ connections you pick for them.
 
 **Skills** are folders with a `SKILL.md` ([Agent Skills](https://agentskills.io) format), kept in
 the app's data folder under `skills/`. Paste a GitHub link to a repository, a folder or a SKILL.md;
-Athena Lite shows what the skill holds before anything is installed. Chat lists the skills you turned
+Project Athena shows what the skill holds before anything is installed. Chat lists the skills you turned
 on and loads one when a task needs it. A skill's scripts run only in the Python sandbox. New agent,
 **From a skill** makes an agent that follows one.
 
@@ -153,10 +156,10 @@ To try both without the internet, `tests/fake_mcp_server.py`, `tests/fake_api_se
 
 ## Use it from Claude Desktop
 
-Settings, Claude Desktop, **Install in Claude Desktop**. Athena Lite builds a small extension
-(`athena-lite.mcpb`, in its data folder) and opens it, and Claude Desktop offers to install it. The
-extension runs with the Node that comes with Claude Desktop and only talks to Athena Lite on this
-computer, with a key from the data folder. Athena Lite must be running when Claude uses it; if it is
+Settings, Claude Desktop, **Install in Claude Desktop**. Project Athena builds a small extension
+(`project-athena.mcpb`, in its data folder) and opens it, and Claude Desktop offers to install it. The
+extension runs with the Node that comes with Claude Desktop and only talks to Project Athena on this
+computer, with a key from the data folder. Project Athena must be running when Claude uses it; if it is
 not, Claude says so.
 
 Claude can list, read, create and edit your **agents, workflows, schedules and apps** (an app's
@@ -173,7 +176,7 @@ changes until you press **Apply** (or **Discard**). A new app is only made when 
 app**, and a change to an app's page becomes a new version you can undo.
 
 The same page has **Download the extension**, **Use the config file instead** (the lines to add to
-Claude Desktop's `claude_desktop_config.json`, for which Node.js must be installed; Athena Lite never
+Claude Desktop's `claude_desktop_config.json`, for which Node.js must be installed; Project Athena never
 touches that file), **Reset key** (the old key stops working; install the extension again), the
 last request from Claude (its time and tool, nothing else), and a switch that turns it all off.
 
@@ -182,8 +185,8 @@ last request from Claude (its time and tool, nothing else), and a switch that tu
 Needs Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/twrds/AthenaLite.git
-cd AthenaLite
+git clone https://github.com/twrds/ProjectAthena.git
+cd ProjectAthena
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 python app.py
@@ -191,7 +194,7 @@ python app.py
 
 The app opens in your browser at http://127.0.0.1:7300. `python app.py --no-open` starts it
 without opening a browser. Your data is kept in the per-user app data folder (on macOS,
-`~/Library/Application Support/Athena Lite`).
+`~/Library/Application Support/Project Athena`).
 
 ### On Windows
 
@@ -200,18 +203,18 @@ on ARM PC, pick the x64 Python: some packages have no ready-made ARM build. Then
 PowerShell window that is **not** run as administrator:
 
 ```powershell
-cd $HOME; git clone https://github.com/twrds/AthenaLite.git
-cd $HOME\AthenaLite; py -3.13 -m venv venv
+cd $HOME; git clone https://github.com/twrds/ProjectAthena.git
+cd $HOME\ProjectAthena; py -3.13 -m venv venv
 .\venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Start it by double-clicking **Athena Lite.cmd** in the AthenaLite folder, and keep its window
+Start it by double-clicking **Project Athena.cmd** in the ProjectAthena folder, and keep its window
 open while you use the app. If `py` is not found, use the full path to python.exe instead.
 
 ### Updates
 
 Settings, General, Updates shows the version you run and whether GitHub has newer code. With
-**Update**, Athena Lite downloads it with Git and restarts; started from `Athena Lite.cmd`, it
+**Update**, Project Athena downloads it with Git and restarts; started from `Project Athena.cmd`, it
 also installs new packages first. It refuses when files in the folder were changed by hand. The
 check asks GitHub once a day and can be turned off there. Started with `python app.py`, it
 updates and then asks you to start it again.
@@ -225,14 +228,14 @@ To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - No telemetry, analytics or remote fonts.
 - Every outbound request goes through one guard and is logged in Settings, Privacy.
-- Once a day Athena Lite asks GitHub whether there is newer code (the desktop app: a newer
+- Once a day Project Athena asks GitHub whether there is newer code (the desktop app: a newer
   release). Turn it off in Settings, General. New packages after an update come from pypi.org.
-- The desktop app's window shows only Athena Lite on this computer; other links open in your
+- The desktop app's window shows only Project Athena on this computer; other links open in your
   browser. Its logs stay in the data folder, under `logs/`.
 - Keys are encrypted on disk.
 - Connections and skill installs are listed in Privacy too, and so is what a command connection
   fetches.
-- The Claude Desktop extension only reaches Athena Lite on this computer, and only with its key.
+- The Claude Desktop extension only reaches Project Athena on this computer, and only with its key.
 
 ## Licence
 

@@ -148,7 +148,7 @@ await test("the rail has Notes between Calendar and Agents, with the pen", () =>
   assert.equal(link.getAttribute("href"), "#/notes");
   assert.equal(link.getAttribute("aria-current"), "page");
   assert.ok(link.querySelector("svg.i path"), "the pen icon");
-  assert.equal(document.title, "Notes · Athena Lite");
+  assert.equal(document.title, "Notes · Project Athena");
 });
 
 await test("the folders: All notes, Pinned, each folder with its count, and New folder", () => {

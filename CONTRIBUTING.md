@@ -1,12 +1,12 @@
 # Contributing
 
-Thanks for helping. A few things keep Athena Lite small and safe.
+Thanks for helping. A few things keep Project Athena small and safe.
 
 ## Set up
 
 ```bash
-git clone https://github.com/twrds/AthenaLite.git
-cd AthenaLite
+git clone https://github.com/twrds/ProjectAthena.git
+cd ProjectAthena
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements-dev.txt
 npm ci

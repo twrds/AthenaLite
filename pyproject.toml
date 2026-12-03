@@ -1,5 +1,5 @@
 [project]
-name = "athena-lite"
+name = "project-athena"
 version = "0.1.0"
 description = "A local AI workspace for office work: chat, mail, calendar, agents, apps and an Obsidian vault."
 license = "Apache-2.0"

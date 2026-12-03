@@ -1,4 +1,4 @@
-"""Desktop mode, and one Athena Lite per data folder.
+"""Desktop mode, and one Project Athena per data folder.
 
 The desktop app (desktop/src-tauri) starts the packaged backend with
 `ATHENA_LITE_DESKTOP=1`, its stdin a pipe it holds open and its stdout a pipe
@@ -186,7 +186,7 @@ class Lock:
 
 
 def claim(folder: Path) -> Lock | None:
-    """The data folder's lock, or None when another Athena Lite holds it."""
+    """The data folder's lock, or None when another Project Athena holds it."""
     folder.mkdir(parents=True, exist_ok=True)
     handle = open(folder / LOCK_FILE, "a+b")  # noqa: SIM115 - held until the process ends
     try:
@@ -206,7 +206,7 @@ def claim(folder: Path) -> Lock | None:
 
 
 def running_port(folder: Path) -> int | None:
-    """The port of the Athena Lite that holds this data folder, if it said."""
+    """The port of the Project Athena that holds this data folder, if it said."""
     try:
         port = int(json.loads((folder / RUNNING_FILE).read_text(encoding="utf-8"))["port"])
     except (OSError, ValueError, KeyError, TypeError):

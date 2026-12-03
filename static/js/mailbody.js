@@ -12,7 +12,7 @@
  *
  * Remote images never load by themselves. One the sender hosts arrives as
  * `data-remote="3"`, an index and not an address. Loading it points an `<img>`
- * at Athena Lite's own server, which fetches it through the network guard, so
+ * at Project Athena's own server, which fetches it through the network guard, so
  * the page's `img-src 'self'` still holds. Inline `cid:` images load at once:
  * they came inside the message, so showing one asks nobody for anything.
  */
@@ -89,7 +89,7 @@ function build(node, context, depth) {
       const href = safeHref(value);
       if (!href) continue;
       element.setAttribute("href", href);
-      // Away from Athena Lite, with no handle back to this page and no referrer.
+      // Away from Project Athena, with no handle back to this page and no referrer.
       element.setAttribute("target", "_blank");
       element.setAttribute("rel", "noopener noreferrer nofollow");
       element.setAttribute("referrerpolicy", "no-referrer");
@@ -170,8 +170,8 @@ export function remoteBar(doc, { loaded, onLoad }) {
   text.className = "mailbar-text";
   if (loaded) {
     text.textContent = pixels
-      ? `Images loaded through Athena Lite. ${pixels} tracking pixel${pixels === 1 ? "" : "s"} removed.`
-      : "Images loaded through Athena Lite.";
+      ? `Images loaded through Project Athena. ${pixels} tracking pixel${pixels === 1 ? "" : "s"} removed.`
+      : "Images loaded through Project Athena.";
   } else {
     const parts = [];
     if (blocked) parts.push(`${blocked} image${blocked === 1 ? "" : "s"} not loaded`);

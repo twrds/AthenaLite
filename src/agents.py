@@ -44,7 +44,9 @@ INSTRUCTIONS_LIMIT = 50_000
 TASK_LIMIT = 20_000
 FOLDER_LIMIT = 10
 #: The format an export says it is. Import refuses anything else.
-EXPORT_FORMAT = "athena-lite-agent"
+EXPORT_FORMAT = "project-athena-agent"
+#: Files made before the rename say this, and still import.
+OLD_FORMATS = ("athena-lite-agent",)
 EXPORT_VERSION = 1
 
 MODES = ("auto", "ask")
@@ -485,10 +487,10 @@ def export(agent: Agent) -> dict[str, Any]:
 
 
 def import_agent(db: Session, data: Any) -> Agent:
-    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
-        raise BadRequest("That file is not an Athena Lite agent.")
+    if not isinstance(data, dict) or data.get("format") not in (EXPORT_FORMAT, *OLD_FORMATS):
+        raise BadRequest("That file is not a Project Athena agent.")
     if int(data.get("version") or 0) > EXPORT_VERSION:
-        raise BadRequest("That agent was made by a newer Athena Lite. Update first.")
+        raise BadRequest("That agent was made by a newer Project Athena. Update first.")
     payload: dict[str, Any] = {
         "name": str(data.get("name") or "Imported agent"),
         "description": data.get("description") or "",
@@ -512,8 +514,8 @@ def import_agent(db: Session, data: Any) -> Agent:
 
 def check_file(data: Any) -> list[str]:
     """An agent as a file carries it: BadRequest when it is not one, else what an import would drop (a line each)."""
-    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
-        raise BadRequest("An agent in the file is not an Athena Lite agent: it needs \"format\": \"athena-lite-agent\".")
+    if not isinstance(data, dict) or data.get("format") not in (EXPORT_FORMAT, *OLD_FORMATS):
+        raise BadRequest("An agent in the file is not a Project Athena agent: it needs \"format\": \"project-athena-agent\".")
     name = str(data.get("name") or "").strip()
     if not name:
         raise BadRequest("An agent in the file has no name.")
@@ -721,14 +723,14 @@ def needs(db: Session) -> list[dict[str, Any]]:
         if run.dismissed or run.workflow_run_id:
             continue
         out.append({"kind": "interrupted", "runId": run.id, "agentId": run.agent_id, "agentName": run.agent_name, "task": run.task,
-                    "title": "Stopped when Athena Lite closed", "detail": run.task, "at": run.created_at})
+                    "title": "Stopped when Project Athena closed", "detail": run.task, "at": run.created_at})
     for flow in db.scalars(select(WorkflowRun).where(WorkflowRun.status == "interrupted", WorkflowRun.created_at >= since)
                            .order_by(WorkflowRun.created_at.desc())):
         if flow.dismissed:
             continue
         out.append({"kind": "interrupted", "runId": flow.id, "workflowId": flow.workflow_id, "workflowRunId": flow.id,
                     "workflowName": flow.workflow_name, "agentName": flow.workflow_name, "task": flow.request,
-                    "title": "Stopped when Athena Lite closed", "detail": flow.request, "at": flow.created_at})
+                    "title": "Stopped when Project Athena closed", "detail": flow.request, "at": flow.created_at})
     return out
 
 

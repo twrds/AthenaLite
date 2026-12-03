@@ -88,15 +88,15 @@ jobs:
         include:
           - name: macos
             os: macos-15  # Apple silicon
-            backend: desktop/dist/athena-lite-backend/athena-lite-backend
+            backend: desktop/dist/project-athena-backend/project-athena-backend
             tauri_args: ""
           - name: windows
             os: windows-latest
-            backend: desktop/dist/athena-lite-backend/athena-lite-backend.exe
+            backend: desktop/dist/project-athena-backend/project-athena-backend.exe
             tauri_args: "--bundles nsis,msi"
           - name: linux
             os: ubuntu-22.04  # the oldest supported Ubuntu: the widest reach
-            backend: desktop/dist/athena-lite-backend/athena-lite-backend
+            backend: desktop/dist/project-athena-backend/project-athena-backend
             tauri_args: "--bundles deb,rpm,appimage"
     defaults:
       run:
@@ -156,7 +156,7 @@ jobs:
           security import certificate.p12 -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           rm certificate.p12
-          APP="desktop/src-tauri/target/release/bundle/macos/Athena Lite.app"
+          APP="desktop/src-tauri/target/release/bundle/macos/Project Athena.app"
           ENTITLEMENTS=desktop/src-tauri/entitlements.plist
           # Inside out: every library and program in the backend, then the app.
           find "$APP/Contents/Resources" -type f \( -name '*.so' -o -name '*.dylib' \) \
@@ -173,7 +173,7 @@ jobs:
           DMG="$(ls desktop/dist/*.dmg)"
           rm -f "$DMG"
           mkdir dmg-root && cp -R "$APP" dmg-root/ && ln -s /Applications dmg-root/Applications
-          hdiutil create -quiet -volname "Athena Lite" -srcfolder dmg-root -fs HFS+ -format UDZO -ov "$DMG"
+          hdiutil create -quiet -volname "Project Athena" -srcfolder dmg-root -fs HFS+ -format UDZO -ov "$DMG"
           codesign --force --timestamp --sign "$IDENTITY" "$DMG"
           xcrun notarytool submit "$DMG" --wait --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID"
           xcrun stapler staple "$DMG"
@@ -211,7 +211,7 @@ jobs:
             while IFS= read -r -d '' file; do
               name="$(basename "$file")"
               name="${name// /-}"
-              case "$name" in athena-lite[_-]*) name="Athena-Lite${name#athena-lite}" ;; esac
+              case "$name" in project-athena[_-]*) name="Project-Athena${name#project-athena}" ;; esac
               cp "$file" "out/$name"
             done
           ls -la out
@@ -244,5 +244,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
-          name: Athena Lite ${{ github.ref_name }}
+          name: Project Athena ${{ github.ref_name }}
           files: artifacts/*

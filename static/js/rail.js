@@ -170,7 +170,7 @@ export function renderRail(root) {
 
   mount(
     root,
-    h("div", { class: "brand" }, h("i", { class: "mark", "aria-hidden": "true" }), h("span", { text: "Athena Lite" })),
+    h("div", { class: "brand" }, h("i", { class: "mark", "aria-hidden": "true" }), h("span", { text: "Project Athena" })),
     h("a", {
       class: "newchat", href: "#/chat",
       // Already on a new chat: start over anyway.

@@ -9,7 +9,7 @@ under Needs you, and its Python runs in Docker when that is ready
 (src/dockerbox.py).
 
 The worker (`start_worker`, from app.py's lifespan) looks every TICK_SECONDS
-for times that came. A time missed while Athena Lite was closed runs once
+for times that came. A time missed while Project Athena was closed runs once
 when it opens, if it was missed in the last MISSED_HOURS; older ones are
 skipped and the schedule says so. "Pause all" (the `schedulesPaused`
 preference) holds everything; resuming, switching one on or changing its
@@ -389,7 +389,7 @@ def tick(db: Session, *, now: int | None = None) -> dict[str, list[str]]:
                     break
                 missed = at
                 at = cron.next_ms(expression, at)
-            s.last_status = f"Skipped: it was due {_when(missed)} while Athena Lite was closed."
+            s.last_status = f"Skipped: it was due {_when(missed)} while Project Athena was closed."
             db.commit()
             out["skipped"].append(s.id)
             continue
@@ -397,7 +397,7 @@ def tick(db: Session, *, now: int | None = None) -> dict[str, list[str]]:
         if started:
             out["started"].append(s.id)
             if now - latest > LATE_MS:
-                s.last_status = f"Ran when Athena Lite opened. It was due {_when(latest)}."
+                s.last_status = f"Ran when Project Athena opened. It was due {_when(latest)}."
                 db.commit()
         else:
             db.commit()

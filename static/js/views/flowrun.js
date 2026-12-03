@@ -236,7 +236,7 @@ export function cardState(run, order) {
     return at ? `Failed at ${steps[at].label}` : "Failed";
   }
   if (run.status === "stopped") return "Stopped";
-  if (run.status === "interrupted") return "Stopped when Athena Lite closed";
+  if (run.status === "interrupted") return "Stopped when Project Athena closed";
   return run.status;
 }
 
@@ -329,7 +329,7 @@ export function workflowCard(runId, { fresh = false, onAgain = null } = {}) {
       }
     }
     if (run.error) parts.push(errorLine(run.error));
-    else if (run.status === "interrupted") parts.push(errorLine("This run was interrupted when Athena Lite closed."));
+    else if (run.status === "interrupted") parts.push(errorLine("This run was interrupted when Project Athena closed."));
     if (r.problem) parts.push(errorLine(r.problem));
     for (const text of r.notes ?? []) parts.push(h("p", { class: "notice", text }));
     mount(result, parts.length ? h("div", { class: "wfc-answer" }, parts) : null);

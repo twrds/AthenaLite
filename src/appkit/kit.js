@@ -1,7 +1,7 @@
 /* The app kit: the `athena` object an app page talks to.
  *
  * The page runs in a sandboxed frame with no network and no origin. Its
- * records arrive from Athena Lite by message, and it saves the same way.
+ * records arrive from Project Athena by message, and it saves the same way.
  * There is no fetch, no storage and no cookie: athena.save is how an app
  * keeps anything, as files in Vault/Apps/<app name>/.
  *
@@ -125,7 +125,7 @@
     return new Promise(function (resolve, reject) {
       seq += 1;
       var id = "r" + seq;
-      var timer = setTimeout(function () { delete waiting[id]; reject(new Error("Athena Lite did not answer.")); }, 30000);
+      var timer = setTimeout(function () { delete waiting[id]; reject(new Error("Project Athena did not answer.")); }, 30000);
       waiting[id] = { resolve: resolve, reject: reject, timer: timer };
       var message = { type: type, id: id };
       for (var key in body) if (Object.prototype.hasOwnProperty.call(body, key)) message[key] = body[key];

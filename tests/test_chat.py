@@ -143,7 +143,7 @@ def test_the_data_folder_is_never_reachable(db, vault, env) -> None:
     events = run(session.id, "Read the key", fake, answer=True)
     assert not any(e["type"] == "confirm" for e in events)
     step = [e for e in events if e["type"] == "step"][-1]
-    assert step["status"] == "failed" and "Athena Lite itself" in step["label"]
+    assert step["status"] == "failed" and "Project Athena itself" in step["label"]
 
 
 def test_obsidian_settings_are_not_changed(db, vault) -> None:
@@ -544,7 +544,7 @@ def test_an_answer_cut_off_at_a_length_limit_is_asked_again_goes_on_in_parts_the
     assert parts == ["The answer was more than fits in one step: going on in smaller parts"] * 2
     told = fake.requests[2]["body"]["messages"][-1]
     assert told["role"] == "user" and told["content"].startswith(
-        "(From Athena Lite, not the person: Your answer was cut off before it was complete: it ran out of room. "
+        "(From Project Athena, not the person: Your answer was cut off before it was complete: it ran out of room. "
         "Go on in smaller parts, each in its own step:")
     notes = [e["text"] for e in events if e["type"] == "notice"]
     assert len(notes) == 1 and re.fullmatch(

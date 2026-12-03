@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /*
- * Athena Lite for Claude Desktop: the relay.
+ * Project Athena for Claude Desktop: the relay.
  *
  * Claude Desktop starts this with its own Node and speaks MCP over stdin and
- * stdout, one JSON message per line. Each message goes to Athena Lite on this
+ * stdout, one JSON message per line. Each message goes to Project Athena on this
  * computer (ATHENA_LITE_URL, always a loopback address) as an HTTP POST with
  * the key (ATHENA_LITE_KEY) as a bearer token, and each answer comes back the
  * same way. Node built-ins only: nothing to install.
  *
- * When Athena Lite is not running, or another program holds its port, the
+ * When Project Athena is not running, or another program holds its port, the
  * relay answers by itself so Claude Desktop stays connected and says why:
  * `initialize` and `tools/list` still work (the tools come from manifest.json)
- * and every tool call is an error result with the reason. Once Athena Lite
+ * and every tool call is an error result with the reason. Once Project Athena
  * answers again it tells Claude Desktop to read the tools again.
  */
 
@@ -51,12 +51,12 @@ const FALLBACK_TOOLS = (Array.isArray(manifest.tools) ? manifest.tools : [])
   .map((t) => ({ name: t.name, description: String(t.description || ""), inputSchema: { type: "object" } }));
 
 const WORDS = {
-  notRunning: `Athena Lite is not running on this computer (port ${port}). Open Athena Lite, then try again.`,
-  otherProgram: `Another program answers on port ${port}, not Athena Lite. Start Athena Lite, then install the extension again from its Settings, Claude Desktop.`,
-  slow: `Athena Lite did not answer in ${Math.round(TIMEOUT_MS / 1000)} seconds.`,
-  noKey: "This extension has no Athena Lite key. Install it again from Athena Lite, Settings, Claude Desktop.",
-  badUrl: "This extension points somewhere other than this computer, so it does nothing. Install it again from Athena Lite.",
-  unreadable: "Athena Lite sent an answer the extension could not read.",
+  notRunning: `Project Athena is not running on this computer (port ${port}). Open Project Athena, then try again.`,
+  otherProgram: `Another program answers on port ${port}, not Project Athena. Start Project Athena, then install the extension again from its Settings, Claude Desktop.`,
+  slow: `Project Athena did not answer in ${Math.round(TIMEOUT_MS / 1000)} seconds.`,
+  noKey: "This extension has no Project Athena key. Install it again from Project Athena, Settings, Claude Desktop.",
+  badUrl: "This extension points somewhere other than this computer, so it does nothing. Install it again from Project Athena.",
+  unreadable: "Project Athena sent an answer the extension could not read.",
 };
 
 let servedFallbackTools = false;
@@ -65,7 +65,7 @@ let ended = false;
 
 function log(text) {
   try {
-    process.stderr.write(`athena-lite relay: ${text}\n`);
+    process.stderr.write(`project-athena relay: ${text}\n`);
   } catch (error) {
     /* nowhere to say it */
   }
@@ -84,7 +84,7 @@ function isRequest(message) {
     && Object.prototype.hasOwnProperty.call(message, "id");
 }
 
-/** An answer made here, when Athena Lite cannot give one. */
+/** An answer made here, when Project Athena cannot give one. */
 function fallback(message, reason) {
   const id = message.id;
   const params = message.params && typeof message.params === "object" ? message.params : {};
@@ -93,7 +93,7 @@ function fallback(message, reason) {
       return { jsonrpc: "2.0", id, result: {
         protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
         capabilities: { tools: { listChanged: true } },
-        serverInfo: { name: "athena-lite", title: "Athena Lite", version: VERSION },
+        serverInfo: { name: "project-athena", title: "Project Athena", version: VERSION },
         instructions: reason,
       } };
     case "ping":
@@ -121,7 +121,7 @@ function post(body) {
         Accept: "application/json, text/event-stream",
         Authorization: `Bearer ${KEY}`,
         "Content-Length": Buffer.byteLength(body),
-        "User-Agent": `athena-lite-relay/${VERSION}`,
+        "User-Agent": `project-athena-relay/${VERSION}`,
       },
     }, (response) => {
       const chunks = [];
@@ -196,7 +196,7 @@ async function relay(message) {
     return;
   }
   if (response.status >= 400) {
-    const said = data && data.error && typeof data.error.message === "string" ? data.error.message : `Athena Lite answered HTTP ${response.status}.`;
+    const said = data && data.error && typeof data.error.message === "string" ? data.error.message : `Project Athena answered HTTP ${response.status}.`;
     if (asks) write(fallback(message, said));
     return;
   }

@@ -162,7 +162,7 @@ def choose_vault(db: Session, raw_path: str | None, *, create: bool = False, hom
     if not path.is_dir():
         raise BadRequest("That folder does not exist.")
     if not os.access(path, os.W_OK):
-        raise BadRequest("Athena Lite cannot write to that folder.")
+        raise BadRequest("Project Athena cannot write to that folder.")
     set_pref(db, "vaultPath", str(path))
     db.commit()
     return vault_info(str(path))

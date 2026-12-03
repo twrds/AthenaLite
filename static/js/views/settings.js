@@ -1047,7 +1047,7 @@ function updateGroup() {
     if (data.busy === "restarting") return "Restarting with the new version...";
     if (data.busy === "updating") return "Updating...";
     if (data.busy === "downloading") return data.percent ? `Downloading the new version: ${data.percent}%` : "Downloading the new version...";
-    if (data.busy === "installing") return "Installing the new version. Athena Lite starts again by itself.";
+    if (data.busy === "installing") return "Installing the new version. Project Athena starts again by itself.";
     if (data.status === "available" && data.packaged) return `Version ${data.release?.version ?? ""} is available.`;
     if (data.status === "available") return data.behind === 1 ? "1 update available." : `${data.behind} updates available.`;
     if (data.status === "current") return data.checkedAt ? `Up to date. Checked ${dayLabel(data.checkedAt).toLowerCase()} at ${clockTime(data.checkedAt)}.` : "Up to date.";
@@ -1062,7 +1062,7 @@ function updateGroup() {
     waiting = setInterval(async () => {
       if (Date.now() - started > 600_000) {
         clearInterval(waiting);
-        error = "Athena Lite did not come back. Start it again from Athena Lite.cmd.";
+        error = "Project Athena did not come back. Start it again from Project Athena.cmd.";
         data = { ...data, busy: null };
         render();
         return;

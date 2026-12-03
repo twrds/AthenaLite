@@ -1,4 +1,4 @@
-"""Athena Lite: start the local server and open the app.
+"""Project Athena: start the local server and open the app.
 
     python app.py              start and open the browser
     python app.py --no-open    start without opening a browser
@@ -89,7 +89,7 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
 
     # Schedules: times that come, and missed ones from while the app was closed.
     await scheduler.start_worker()
-    if os.environ.get("ATHENA_LITE_DOCKER", "1") != "0":
+    if config.env("DOCKER", "1") != "0":
         from src import dockerbox
 
         # Ask Docker once now, in the background, so the first chat already knows.
@@ -180,12 +180,12 @@ def server_config(port: int, *, own_log: bool = False) -> Any:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Athena Lite")
+    parser = argparse.ArgumentParser(description="Project Athena")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser")
     parser.add_argument("--port", type=int, help=f"port (default {config.DEFAULT_PORT})")
     args = parser.parse_args()
     if args.port:
-        os.environ["ATHENA_LITE_PORT"] = str(args.port)
+        os.environ["PROJECT_ATHENA_PORT"] = str(args.port)
         config.reload()
 
     import uvicorn
@@ -193,6 +193,9 @@ def main() -> None:
     from src import desktop
 
     on_desktop = desktop.enabled()
+    if not config.env("DATA_DIR"):
+        # The first start after the rename moves the data folder to its new name.
+        config.move_old_data(config.default_data_dir(), config.old_data_dir())
     data_dir = config.settings.data_dir
     if on_desktop:
         desktop.log_to_file(data_dir)
@@ -200,12 +203,12 @@ def main() -> None:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
     lock = desktop.claim(data_dir)
     if lock is None:
-        # Another Athena Lite has this data folder: use that one.
+        # Another Project Athena has this data folder: use that one.
         other = desktop.running_port(data_dir) or config.settings.port
         if on_desktop:
             desktop.say(desktop.running_line(other))
         else:
-            print(f"Athena Lite is already running on http://{config.HOST}:{other}")
+            print(f"Project Athena is already running on http://{config.HOST}:{other}")
             if not args.no_open:
                 webbrowser.open(f"http://{config.HOST}:{other}")
         return
@@ -214,13 +217,13 @@ def main() -> None:
         # The usual port when it is free, else any free one.
         sock = desktop.listen(config.settings.port)
         sockets = [sock]
-        os.environ["ATHENA_LITE_PORT"] = str(sock.getsockname()[1])
+        os.environ["PROJECT_ATHENA_PORT"] = str(sock.getsockname()[1])
         config.reload()
     port = config.settings.port
     url = f"http://{config.HOST}:{port}"
     # On the desktop, stdout carries only the ready line.
     say = log.info if on_desktop else print
-    say(f"Athena Lite {config.VERSION} on {url}")
+    say(f"Project Athena {config.VERSION} on {url}")
     say(f"Data: {data_dir}")
     if not on_desktop and not args.no_open:
         _open_when_ready(url, port)

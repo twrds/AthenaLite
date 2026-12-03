@@ -10,7 +10,7 @@ Three guards on every request:
   domain at 127.0.0.1 (DNS rebinding) sends its own name as Host and is
   refused, so it cannot read anything.
 - **Origin check.** A write (POST, PUT, PATCH, DELETE) sent by another web
-  page is refused. Athena Lite has no login on this computer, so without
+  page is refused. Project Athena has no login on this computer, so without
   this, any open tab could change a setting.
 
 Plain ASGI rather than `BaseHTTPMiddleware`, so streamed responses pass
@@ -90,7 +90,7 @@ class SecurityMiddleware:
             return
         headers = _headers(scope)
         if _hostname(headers.get("host", "")) not in LOCAL_HOSTNAMES:
-            await _refuse(scope, receive, send, "forbidden-host", "Athena Lite only answers on this computer.")
+            await _refuse(scope, receive, send, "forbidden-host", "Project Athena only answers on this computer.")
             return
         if scope.get("method", "GET").upper() in _WRITE_METHODS and self._foreign_write(headers):
             await _refuse(scope, receive, send, "forbidden", "This request came from another web page, so it was refused.")
@@ -100,7 +100,7 @@ class SecurityMiddleware:
             if message["type"] == "http.response.start":
                 given = message.get("headers", [])
                 # An app's page (routes/app_routes.py) brings a stricter policy of
-                # its own and must be framed by Athena Lite: it keeps both.
+                # its own and must be framed by Project Athena: it keeps both.
                 own = (_is_app_page(scope) and any(k.lower() == b"content-security-policy" for k, _ in given))
                 mine = {b"content-security-policy", b"x-frame-options"} if own else set()
                 kept = [(k, v) for k, v in given if k.lower() not in {n for n, _ in _SECURITY_HEADERS} or k.lower() in mine]

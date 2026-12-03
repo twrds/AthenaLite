@@ -122,7 +122,7 @@ def delete(app_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
 @router.get("/{app_id}/page")
 def page(app_id: str, theme: str = "light", db: Session = Depends(get_db)) -> HTMLResponse:
     """The page in its sandbox: inline script and style may run, nothing may be
-    fetched, only Athena Lite may frame it."""
+    fetched, only Project Athena may frame it."""
     app = apps.get_app(_vault(db), app_id)
     html = app["html"] or apppage.empty_page("This app has no page yet. Describe it below.")
     return HTMLResponse(apppage.render(html, theme=theme, title=app["name"]), headers={

@@ -415,7 +415,7 @@ def test_export_and_import_keep_the_agent_but_not_this_computer(db, env) -> None
     agent = make(db, description="Writes reports.", instructions="Use tables.", abilities={"web": True, "vault_write": True},
                  folders=[str(project)], mode="ask", output={"kind": "draft", "to": ["lena@nordvik.example"]}, model=LOCAL)
     data = agents.export(agent)
-    assert data["format"] == "athena-lite-agent" and data["version"] == 1
+    assert data["format"] == "project-athena-agent" and data["version"] == 1
     assert "folders" not in data and "to" not in data["output"]
     copy = agents.import_agent(db, json.loads(json.dumps(data)))
     out = agents.to_dict(copy)

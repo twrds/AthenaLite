@@ -54,9 +54,9 @@ const { document } = await startPage({ routes });
 const start = () => byText("button", "Start");
 
 await test("first run shows the welcome and no rail", () => {
-  assert.equal(text(document.querySelector("h1.title")), "Welcome to Athena Lite");
+  assert.equal(text(document.querySelector("h1.title")), "Welcome to Project Athena");
   assert.ok(document.querySelector("#app").classList.contains("bare"));
-  assert.equal(document.title, "Welcome · Athena Lite");
+  assert.equal(document.title, "Welcome · Project Athena");
   assert.equal(start().disabled, true);
 });
 

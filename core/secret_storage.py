@@ -1,4 +1,4 @@
-"""Encryption for the credentials Athena Lite keeps in its database.
+"""Encryption for the credentials Project Athena keeps in its database.
 
 Each secret is sealed with Fernet before it reaches the column, and the key
 that opens it lives outside the database, in `<data>/.app_key`. A copied

@@ -1,5 +1,5 @@
 # Secret scan for CI (.github/workflows/ci.yml). Uses gitleaks' built-in rules.
-title = "Athena Lite"
+title = "Project Athena"
 
 [extend]
 useDefault = true

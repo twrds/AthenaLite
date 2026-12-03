@@ -18,8 +18,8 @@ import { errorLine, switchEl, toast } from "../ui.js";
 const REFUSED = {
   "(turned off)": "refused while it was off",
   "(wrong key)": "refused: an old key",
-  "(unknown tool)": "a tool Athena Lite does not have",
-  "(other)": "something Athena Lite does not offer",
+  "(unknown tool)": "a tool Project Athena does not have",
+  "(other)": "something Project Athena does not offer",
 };
 
 const TOOL_WORDS = {
@@ -98,12 +98,12 @@ export function claudeSection() {
 
   const install = () => act("install", async () => {
     st.status = await api.post("/api/claude/install", {});
-    toast("Claude Desktop should now offer to install Athena Lite. Say Install there.");
+    toast("Claude Desktop should now offer to install Project Athena. Say Install there.");
   });
 
   const download = () => act("download", async () => {
     st.status = await api.post("/api/claude/build", {});
-    const link = h("a", { href: "/api/claude/extension", download: "athena-lite.mcpb", hidden: true });
+    const link = h("a", { href: "/api/claude/extension", download: "project-athena.mcpb", hidden: true });
     document.body.append(link);
     link.click();
     link.remove();

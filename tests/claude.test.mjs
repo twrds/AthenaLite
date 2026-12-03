@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { baseState, byText, calls, click, done, goTo, settle, startPage, test, text } from "./_env.mjs";
 
 const NOW = Date.now();
-const SNIPPET = JSON.stringify({ mcpServers: { "athena-lite": { command: "node", args: ["/data/claude-desktop/extension/server/relay.js"],
+const SNIPPET = JSON.stringify({ mcpServers: { "project-athena": { command: "node", args: ["/data/claude-desktop/extension/server/relay.js"],
   env: { ATHENA_LITE_URL: "http://127.0.0.1:7300/mcp", ATHENA_LITE_KEY: "test-key" } } } }, null, 2);
 
 let status = {
@@ -113,7 +113,7 @@ await test("Install builds and opens the extension, and the status says so", asy
   assert.ok(lastCall("POST", "/api/claude/install"));
   assert.match(text(pane().querySelector(".claude-status")), /^On, extension built today at /);
   assert.equal(pane().querySelector('[role="switch"]').getAttribute("aria-checked"), "true");
-  assert.match(text(document.body), /Claude Desktop should now offer to install Athena Lite\./);
+  assert.match(text(document.body), /Claude Desktop should now offer to install Project Athena\./);
   assert.ok(byText(".spane button", "Reset key"));
 });
 
@@ -121,7 +121,7 @@ await test("Download builds it and hands over the file", async () => {
   click(byText(".spane button", "Download the extension"));
   await settle(40);
   assert.ok(lastCall("POST", "/api/claude/build"));
-  assert.deepEqual(clicked.at(-1), { href: "/api/claude/extension", download: "athena-lite.mcpb" });
+  assert.deepEqual(clicked.at(-1), { href: "/api/claude/extension", download: "project-athena.mcpb" });
 });
 
 await test("the config file way shows the lines and where the file is, with Copy", async () => {

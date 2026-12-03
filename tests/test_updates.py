@@ -64,11 +64,11 @@ def clean_state(env, monkeypatch):
 
 
 def test_github_addresses() -> None:
-    assert updates.github_repo("https://github.com/twrds/AthenaLite.git") == "twrds/AthenaLite"
-    assert updates.github_repo("https://github.com/twrds/AthenaLite") == "twrds/AthenaLite"
-    ssh = "git" + "@github.com:twrds/AthenaLite.git"  # split so the address check in test_public_safe skips it
-    assert updates.github_repo(ssh) == "twrds/AthenaLite"
-    assert updates.github_repo("https://gitlab.com/twrds/AthenaLite.git") is None
+    assert updates.github_repo("https://github.com/twrds/ProjectAthena.git") == "twrds/ProjectAthena"
+    assert updates.github_repo("https://github.com/twrds/ProjectAthena") == "twrds/ProjectAthena"
+    ssh = "git" + "@github.com:twrds/ProjectAthena.git"  # split so the address check in test_public_safe skips it
+    assert updates.github_repo(ssh) == "twrds/ProjectAthena"
+    assert updates.github_repo("https://gitlab.com/twrds/ProjectAthena.git") is None
     assert updates.github_repo("https://github.com.evil.example/a/b") is None
 
 
@@ -103,7 +103,7 @@ def test_the_check_lists_what_is_new(repos) -> None:
     ]}
     result = asyncio.run(updates.check(root=repos["here"], transport=_github(answer, seen=seen), publish=False))
     assert str(seen[0].url) == f"https://api.github.com/repos/acme/athena-lite/compare/{current}...main"
-    assert seen[0].headers["user-agent"] == "athena-lite"
+    assert seen[0].headers["user-agent"] == "project-athena"
     assert result["status"] == "available" and result["behind"] == 2 and result["error"] is None
     assert [c["title"] for c in result["commits"]] == ["Outlook: odd text arrives", "Mail: folders nest"], "newest first"
     assert updates.summary() == {"available": True, "behind": 2, "busy": None}
@@ -159,7 +159,7 @@ def test_without_the_launcher_the_page_says_to_start_again(repos) -> None:
     _push_change(repos, "requirements.txt", "fastapi\nhttpx\n", "Packages: httpx")
     result = asyncio.run(updates.apply(root=repos["here"]))
     assert result["restarting"] is False and updates.exit_code() == 0
-    assert result["message"] == "Updated. Close Athena Lite, run pip install -r requirements.txt, and start it again."
+    assert result["message"] == "Updated. Close Project Athena, run pip install -r requirements.txt, and start it again."
     again = asyncio.run(updates.apply(root=repos["here"]))
     assert again["message"] == "Already up to date."
 
@@ -205,7 +205,7 @@ def packaged(monkeypatch):
 
 def _release(tag: str, status: int = 200, seen: list | None = None) -> httpx.MockTransport:
     """A stand-in for GitHub's latest-release answer."""
-    return _github({"tag_name": tag, "name": f"Athena Lite {tag}", "draft": False, "prerelease": False,
+    return _github({"tag_name": tag, "name": f"Project Athena {tag}", "draft": False, "prerelease": False,
                     "html_url": "https://evil.example/phish", "assets": []}, status, seen)
 
 
@@ -220,10 +220,10 @@ def test_version_numbers() -> None:
 def test_the_desktop_app_checks_the_latest_release(packaged) -> None:
     seen: list[httpx.Request] = []
     newer = asyncio.run(updates.check(transport=_release("v0.3.0", seen=seen), publish=False))
-    assert str(seen[0].url) == "https://api.github.com/repos/twrds/AthenaLite/releases/latest"
-    assert seen[0].headers["user-agent"] == "athena-lite"
+    assert str(seen[0].url) == "https://api.github.com/repos/twrds/ProjectAthena/releases/latest"
+    assert seen[0].headers["user-agent"] == "project-athena"
     assert newer["status"] == "available" and newer["error"] is None and newer["commits"] == []
-    assert newer["release"] == {"version": "0.3.0", "url": "https://github.com/twrds/AthenaLite/releases/tag/v0.3.0"}, \
+    assert newer["release"] == {"version": "0.3.0", "url": "https://github.com/twrds/ProjectAthena/releases/tag/v0.3.0"}, \
         "the link is made here, never taken from the answer"
     assert updates.summary()["available"] is True
     same = asyncio.run(updates.check(transport=_release("v0.2.0"), publish=False))
@@ -291,7 +291,7 @@ def test_update_asks_the_desktop_app_to_install_the_new_version(self_update, cli
     assert again.status_code == 400 and again.json()["error"]["message"] == "An update is already running."
     netlog.flush()
     logged = db.query(EgressEvent).filter(EgressEvent.purpose == "update").all()
-    assert [(e.host, e.path) for e in logged] == [("github.com", "/twrds/AthenaLite/releases/latest/download/latest.json")], \
+    assert [(e.host, e.path) for e in logged] == [("github.com", "/twrds/ProjectAthena/releases/latest/download/latest.json")], \
         "the updater's download is listed in Privacy"
 
 
@@ -327,7 +327,7 @@ def test_a_clone_is_not_the_desktop_app(client, monkeypatch, repos) -> None:
 
 
 def test_the_windows_launcher_restarts_on_the_update_codes() -> None:
-    launcher = (updates.ROOT / "Athena Lite.cmd").read_bytes()
+    launcher = (updates.ROOT / "Project Athena.cmd").read_bytes()
     assert b"\r\n" in launcher and b"\n" not in launcher.replace(b"\r\n", b""), "CRLF only"
     text = launcher.decode("ascii")
     assert f'if "%CODE%"=="{updates.RESTART_PACKAGES}" goto packages' in text
@@ -390,14 +390,14 @@ def test_git_trusts_the_apps_own_folder(repos, monkeypatch) -> None:
 
 def test_a_folder_git_refuses_says_why_and_how_to_fix_it(repos, monkeypatch) -> None:
     def refuse(*args, **kwargs):
-        raise updates.UpdateError("Git stopped: fatal: detected dubious ownership in repository at 'D:/Work/AthenaLite'")
+        raise updates.UpdateError("Git stopped: fatal: detected dubious ownership in repository at 'D:/Work/ProjectAthena'")
 
     monkeypatch.setattr(updates, "_git", refuse)
     here = updates.local(repos["here"])
     assert here["git"] is False
     path = repos["here"].resolve().as_posix()
     assert updates.blocked(here) == ("Git won't work in this folder because the computer lists another account as its owner. "
-                                     "Run this once in a terminal, then restart Athena Lite: git config --global --add "
+                                     "Run this once in a terminal, then restart Project Athena: git config --global --add "
                                      f"safe.directory {path}")
 
     def broken(*args, **kwargs):

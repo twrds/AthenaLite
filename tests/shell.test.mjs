@@ -44,7 +44,7 @@ const rail = () => document.querySelector("#rail");
 await test("the rail lists the areas in order, then Settings", () => {
   const labels = [...rail().querySelectorAll(".nav")].map(text);
   assert.deepEqual(labels, ["Chat", "Mail", "Calendar", "Notes", "Agents", "Apps", "Vault", "Settings"]);
-  assert.equal(text(rail().querySelector(".brand")), "Athena Lite");
+  assert.equal(text(rail().querySelector(".brand")), "Project Athena");
   assert.equal(rail().querySelector(".newchat").getAttribute("href"), "#/chat");
   assert.equal(document.querySelector("#app").classList.contains("bare"), false);
 });
@@ -52,7 +52,7 @@ await test("the rail lists the areas in order, then Settings", () => {
 await test("the hash picks the area and marks it", () => {
   assert.equal(text(document.querySelector(".bar h1")), "Mail");
   assert.equal(rail().querySelector('[aria-current="page"]').dataset.area, "mail");
-  assert.equal(document.title, "Mail · Athena Lite");
+  assert.equal(document.title, "Mail · Project Athena");
 });
 
 await test("moving between areas updates the view and the rail", async () => {

@@ -679,7 +679,7 @@ export function renderAgents(route) {
         h("div", { class: "menu-label", text: "Templates" }),
         data.templates.map((t) => option(t.name, t.description, () => create({ template: t.slug }), t.ready, t.setup)),
         h("div", { class: "menu-group" },
-          option("Import from a file", "An agent exported from Athena Lite.", () => fileInput.click())));
+          option("Import from a file", "An agent exported from Project Athena.", () => fileInput.click())));
       newMenu.hidden = false;
     }
 
@@ -691,7 +691,7 @@ export function renderAgents(route) {
       try {
         agent = JSON.parse(await file.text());
       } catch {
-        toast("That file is not an Athena Lite agent.");
+        toast("That file is not a Project Athena agent.");
         return;
       }
       try {
