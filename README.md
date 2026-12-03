@@ -53,7 +53,10 @@ is listed in Settings, Privacy.
   folder or a zip file. Chat and agents follow the skills you turn on.
 - **Claude Desktop.** Install a small extension and Claude can build your agents, workflows,
   schedules and apps. What it makes waits for your OK.
-- **Settings.** Models, mail, calendar, connections, skills, Claude Desktop and privacy.
+- **Other devices and your phone.** Reach the same Project Athena, with one chat history, from your
+  laptop, tablet or phone over your own [Tailscale](https://tailscale.com) or Headscale network. On a
+  phone it has a layout of its own with Chat, Notes, Vault and Apps.
+- **Settings.** Models, mail, calendar, connections, skills, Claude Desktop, other devices and privacy.
 
 Athena works without asking for permission. It always asks before it sends mail or invites,
 deletes files, installs software, or spends money.
@@ -154,6 +157,24 @@ on and loads one when a task needs it. A skill's scripts run only in the Python 
 To try both without the internet, `tests/fake_mcp_server.py`, `tests/fake_api_server.py` and
 `tests/fake_github.py` are stand-ins; their files say how to use them.
 
+## Use it from your phone and other devices
+
+Project Athena runs on one computer. Your other devices reach it over your tailnet, so nothing is
+opened to the internet and there is no account with us.
+
+1. Install [Tailscale](https://tailscale.com) on the computer Project Athena runs on and on each
+   device, signed in to the same tailnet. With Tailscale, turn on HTTPS certificates in its admin
+   page. Headscale works too; its address starts with `http://`, and the tailnet still encrypts it.
+2. On the computer, open Settings, Other devices and choose Turn on. It checks each step, then
+   shows the address and a QR code. Closing the window keeps Project Athena running in the menu bar
+   (the tray on Windows and Linux), and you can have it open at login.
+3. On the device, open the address. Choose Add a device on the computer and enter the 6-digit code
+   it shows. The device stays signed in until you remove it in the same list.
+
+On a phone the page has its own layout: Chat, Notes, Vault and Apps, with Full version in More. Add
+it to the home screen to open it like an app. Settings that belong to the computer (model servers,
+connections, updates, remote access) can be seen from another device and changed only on the computer.
+
 ## Use it from Claude Desktop
 
 Settings, Claude Desktop, **Install in Claude Desktop**. Project Athena builds a small extension
@@ -233,6 +254,8 @@ To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - The desktop app's window shows only Project Athena on this computer; other links open in your
   browser. Its logs stay in the data folder, under `logs/`.
 - Keys are encrypted on disk.
+- Remote access is off until you turn it on. Then only devices on your tailnet that signed in with a
+  code from this computer get in, and each sign-in is in Privacy's log.
 - Connections and skill installs are listed in Privacy too, and so is what a command connection
   fetches.
 - The Claude Desktop extension only reaches Project Athena on this computer, and only with its key.

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from core.database import get_db, get_pref, now_ms, set_pref
@@ -307,6 +307,16 @@ async def open_file(payload: dict[str, Any] = Body(...), db: Session = Depends(g
     else:
         _launch(["xdg-open", str(path)])
     return {"ok": True}
+
+
+@router.get("/files/download")
+def download_file(path: str, sessionId: str | None = None, db: Session = Depends(get_db)) -> FileResponse:  # noqa: N803
+    """The file itself, for another device, where Open and Show in folder would act on this computer."""
+    target = _checked_path(db, path, sessionId)
+    if not target.is_file():
+        raise BadRequest("That is a folder, not a file.")
+    return FileResponse(target, media_type="application/octet-stream", filename=target.name,
+                        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/files/reveal")

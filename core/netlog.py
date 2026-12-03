@@ -172,6 +172,17 @@ def note_outside(method: str, url: str, reason: str) -> None:
     _record(method=method, host=host, path=_path_of(url), scope=classify_host(host).value, result="sent", reason=reason)
 
 
+def note_device(name: str, login: str = "") -> None:
+    """Another device signed in over the tailnet (src/devices.py). Always listed,
+    whatever the log keeps, so a new device never goes unseen."""
+    _enqueue({
+        "at": int(time.time() * 1000), "method": "SIGN IN", "host": f"device {name}"[:255], "path": "",
+        "scope": "private", "purpose": "devices", "bytes_out": 0, "bytes_in": 0, "status": 0, "ms": 0,
+        "result": "sent", "reason": (f"A new device signed in over your tailnet as {login}." if login
+                                     else "A new device signed in over your tailnet.")[:300],
+    })
+
+
 def note_blocked(host: str, reason: str) -> None:
     _record(method="", host=host, path="", scope=classify_host(host).value, result="blocked", reason=reason)
 

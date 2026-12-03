@@ -8,11 +8,15 @@ it reads. In that mode the backend:
   port keeps the page's own settings, which the webview keeps per address, and
   the Claude Desktop extension's address the same from one start to the next);
 - prints one line when it answers, `ATHENA_LITE_READY {"port": N, "pid": P}`,
-  and nothing else on stdout;
+  just after `ATHENA_LITE_BACKGROUND {"keep": ...}` (src/background.py, also
+  printed when that setting changes), and nothing else on stdout but update
+  requests;
 - never opens a browser;
 - writes its log to `<data>/logs/backend.log`;
-- stops when its stdin closes, which happens when the window closes and also
-  when the desktop app dies in any way, so it is never left running alone;
+- stops when its stdin closes, which happens when the desktop app quits and
+  also when it dies in any way, so it is never left running alone. Closing the
+  window quits it, unless keep running in the background is on: then the window
+  only hides and an icon in the menu bar stays, with Open and Quit;
 - installs updates through the desktop app when it can update itself
   (`ATHENA_LITE_SELF_UPDATE=1`: macOS, Windows, and Linux as an AppImage):
   it prints `ATHENA_LITE_UPDATE {}`, the desktop app downloads, checks the

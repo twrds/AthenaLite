@@ -1,0 +1,94 @@
+/* The phone layout (static/js/phone/shell.js): only under `.phone`, which the
+   page sets under 720 px unless this device chose the full version. The same
+   theme tokens as athena.css; light and dark both follow them. Touch targets
+   are 44 px, the notch and the home bar are kept clear, and fields use 16 px
+   text so iOS does not zoom into them. */
+
+.vault-back, .chat-back, .phone-note-box { display: none; }
+.phone-switch { display: flex; align-items: center; gap: 6px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); color: var(--ink-2); font-size: 12.5px; }
+.phone-switch:hover { background: var(--hover); color: var(--ink); }
+
+.app.phone { display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.app.phone > .side { display: none; }
+.app.phone > main { flex: 1; min-height: 0; overflow: hidden; }
+
+/* The bottom bar. */
+.tabs { display: flex; flex: none; align-items: stretch; border-top: 1px solid var(--line); background: var(--surface); padding-bottom: env(safe-area-inset-bottom); }
+.tabs .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 0 4px; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 11px; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.tabs .tab svg { width: 20px; height: 20px; }
+.tabs .tab.on { color: var(--ink); font-weight: 500; }
+.tabs .tab:active { background: var(--press); }
+.tabs .tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: var(--r); }
+.tabs .tab-more { position: relative; flex: 1; display: flex; }
+.tabs .tab-more > .tab { width: 100%; }
+.tabs-menu { min-width: 220px; right: 8px; }
+.tabs-menu .menu-item { min-height: 44px; }
+
+/* Shared pieces at touch size. */
+.phone .bar { height: 52px; padding: 0 12px; gap: 8px; }
+.phone .btn { min-height: 40px; }
+.phone .btn.sm { min-height: 36px; }
+.phone .icon-btn { min-width: 40px; min-height: 40px; }
+.phone .menu-item { min-height: 44px; }
+.phone .input, .phone textarea, .phone select, .phone [contenteditable="true"] { font-size: 16px; }
+.phone .input { height: 40px; }
+
+/* Chat: the list as a screen, then the chat full width with the box above the keyboard. */
+.pchat-list { overflow: hidden; }
+.pchats-search { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.pchats { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
+.pchat { display: flex; flex-direction: column; gap: 3px; min-height: 56px; justify-content: center; padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.pchat:active { background: var(--press); }
+.pchat-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pchat-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.pchat-when { flex: none; font-size: 12px; color: var(--ink-3); }
+.pchat-app, .pchat-snip { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pchats-empty { padding: 24px 16px; margin: 0; }
+.phone .chat .thread { padding: 16px 14px 8px; }
+.phone .composer-wrap { padding: 6px 10px 10px; }
+.phone .composer { padding: 10px 10px 6px 12px; }
+.phone .composer .crow { flex-wrap: wrap; row-gap: 6px; }
+.phone .composer .send { min-width: 40px; min-height: 40px; }
+.phone .guard .acts { display: flex; flex-direction: column; gap: 8px; }
+.phone .guard .acts .btn { width: 100%; justify-content: center; min-height: 44px; }
+.phone .file-card { flex-wrap: wrap; }
+
+/* Notes: the list, then the note full screen; the toolbar is one scrolling row. */
+.phone .notes { grid-template-columns: minmax(0, 1fr); }
+.phone .notes > .nt-folders { display: none; }
+.phone .notes > .nt-pane { display: none; }
+.phone .notes.has-open > .nt-list { display: none; }
+.phone .notes.has-open > .nt-pane, .phone .notes.no-vault > .nt-pane { display: flex; }
+.phone .nt-back { display: grid; }
+.phone .nt-doc { padding: 16px 16px 40px; }
+.phone .nt-tools, .phone .nt-toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* Vault: the files, then the file; no links pane. */
+.phone .vault { grid-template-columns: minmax(0, 1fr); }
+.phone .vault > .vault-aside { display: none; }
+.phone .vault > .note-pane { display: none; }
+.phone .vault.has-file > .tree { display: none; }
+.phone .vault.has-file > .note-pane { display: flex; overflow: auto; }
+.phone .vault > .tree { border-right: 0; }
+.phone .vault-back { display: inline-flex; }
+.phone .chat-back { display: inline-grid; margin-left: -6px; }
+.phone .note { padding: 14px 16px 40px; }
+.phone .note img, .phone .note video { max-width: 100%; height: auto; }
+.phone .tree-list [role="treeitem"], .phone .tree-list .row { min-height: 40px; }
+
+/* Apps: the list, then the app full screen in its frame. */
+.phone .apps-page.page { padding: 16px 14px 40px; }
+.phone .app-gallery, .phone .app-templates { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.phone .app-card { min-height: 0; }
+.phone .app-top { padding: 10px 12px; flex-wrap: wrap; row-gap: 8px; }
+.phone .app-top-text { flex: 1 1 calc(100% - 56px); }
+.phone .app-top .app-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.phone .app-lede.lede { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.phone .app-body.with-chat > .app-chat { position: absolute; inset: 0; width: auto; border-left: 0; z-index: 5; }
+.phone .app-body { position: relative; }
+.phone .phone-note-box { display: block; }
+.phone .phone-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--sunken); color: var(--ink-2); font-size: 12.5px; }
+.phone .phone-note svg { flex: none; color: var(--ink-3); }
+
+/* The areas left out. */
+.phone-elsewhere .empty { padding: 32px 24px; }

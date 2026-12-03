@@ -48,7 +48,11 @@ async function request(method, path, body, { timeoutMs } = {}) {
   }
   if (!response.ok) {
     const error = payload?.error ?? {};
-    throw new ApiError(error.kind ?? "unknown", error.message ?? `Request failed (${response.status}).`);
+    // Another device whose key was removed: the page shows sign-in again (static/js/main.js).
+    if (response.status === 401 && error.kind === "signin") window.dispatchEvent(new Event("athena:signin"));
+    const failure = new ApiError(error.kind ?? "unknown", error.message ?? `Request failed (${response.status}).`);
+    if (error.link) failure.link = error.link;
+    throw failure;
   }
   return payload ?? {};
 }

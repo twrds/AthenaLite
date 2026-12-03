@@ -42,10 +42,12 @@ body.app-content { font: 14px/1.55 var(--sans); color: var(--ink); background: v
 .app-content .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .app-content .grid.two { grid-template-columns: 1.6fr 1fr; }
 .app-content .split { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+.app-content .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 @media (max-width: 760px) {
   .app-content .app { padding: 20px 16px 40px; }
   .app-content .grid.two, .app-content .split { grid-template-columns: 1fr; }
 }
+
 
 /* Cards */
 .app-content .card { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
@@ -177,3 +179,17 @@ body.app-content { font: 14px/1.55 var(--sans); color: var(--ink); background: v
 .app-content .readout { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 20px; margin-bottom: 8px; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .app-content .readout b { color: var(--ink); font-weight: 600; }
 .app-content .chart-empty { display: grid; place-items: center; min-height: 160px; color: var(--ink-3); font-size: 13px; }
+
+/* A phone: one column, finger-sized controls, 16 px field text so iOS does not zoom. */
+@media (max-width: 600px) {
+  .app-content .app { padding: 16px 12px 32px; gap: 12px; }
+  .app-content .app-head h1 { font-size: 22px; }
+  .app-content .grid, .app-content .cols { grid-template-columns: minmax(0, 1fr); }
+  .app-content .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .app-content .btn { height: 44px; padding: 0 14px; }
+  .app-content .btn.sm { height: 36px; }
+  .app-content .icon-btn { width: 44px; height: 44px; }
+  .app-content .input { height: 44px; font-size: 16px; }
+  .app-content textarea.input { font-size: 16px; }
+  .app-content .md table { display: block; overflow-x: auto; }
+}

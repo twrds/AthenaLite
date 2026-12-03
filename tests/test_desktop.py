@@ -207,8 +207,8 @@ def test_desktop_mode_from_start_to_stop(desktop_env, tmp_path) -> None:
         port = ready["port"]
         assert port != taken.getsockname()[1], "the usual port was taken, so another one"
         assert ready["pid"] == first.process.pid
-        assert first.lines == [f'ATHENA_LITE_READY {{"port": {port}, "pid": {first.process.pid}}}'], \
-            "stdout carries the ready line and nothing else"
+        assert first.lines == ['ATHENA_LITE_BACKGROUND {"keep": false}', f'ATHENA_LITE_READY {{"port": {port}, "pid": {first.process.pid}}}'], \
+            "stdout carries whether to keep running in the background, then the ready line, and nothing else"
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=10) as answer:
             assert json.loads(answer.read())["ok"] is True
         assert desktop.running_port(tmp_path / "data") == port

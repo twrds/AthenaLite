@@ -19,7 +19,7 @@ const TEMPLATES = [
 ];
 const summary = (id, kind, kindLabel, extra = {}) => ({ id, name: id, kind, kindLabel, description: "", createdAt: NOW, updatedAt: NOW - 60_000, source: "",
   folder: `Apps/${id}`, display: `Vault/Apps/${id}`, ...extra });
-let appList = [summary("Team tasks", "tasks", "Tasks"), summary("Reading list", "custom", "Made with AI", { updatedAt: NOW - 3 * 86_400_000 })];
+let appList = [summary("Team tasks", "tasks", "Tasks", { fitsPhone: true }), summary("Reading list", "custom", "Made with AI", { updatedAt: NOW - 3 * 86_400_000, fitsPhone: false })];
 let versions = [];
 let appChats = [{ id: "c-app", title: "Weekly view", createdAt: NOW, updatedAt: NOW, model: null, folders: [], running: false, memory: true, app: "Team tasks" }];
 const dataFiles = { weekly: { name: "weekly", path: "Apps/Team tasks/_data/weekly.json", columns: ["week", "done"], rows: [{ week: "W48", done: 4 }], total: 1 } };
@@ -85,6 +85,14 @@ await test("#/apps: the home is a card for each app, with name, kind and last ch
   assert.equal(byText(".apps-head a.btn", "New app").getAttribute("href"), "#/apps/new", "New app sits at the top right");
   assert.equal(document.querySelector(".app-gallery a[href='#/apps/new']"), null, "and not as a card at the end");
   assert.equal(document.querySelector(".applist"), null, "no list of apps beside the cards");
+});
+
+await test("an app whose page works on a phone says so on its card", () => {
+  const cards = [...document.querySelectorAll(".app-gallery .app-card")];
+  const fits = cards[0].querySelector(".app-fits");
+  assert.equal(text(fits), "Fits a phone");
+  assert.equal(fits.getAttribute("title"), "This page works on a phone too");
+  assert.equal(cards[1].querySelector(".app-fits"), null);
 });
 
 await test("New app: the four templates and Describe your own (Notes has its own area), then a name, then the app opens", async () => {

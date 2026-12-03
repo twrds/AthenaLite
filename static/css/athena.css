@@ -32,6 +32,7 @@
   --hover: rgba(0, 0, 0, .035);
   --press: rgba(0, 0, 0, .065);
   --on-ink: #FFFFFF;
+  --qr-bg: #FFFFFF;
   --scrim: rgba(0, 0, 0, .32);
   --c1: #2F6DB5; --c1-bg: #E8F0FA;
   --c2: #2E7D4F; --c2-bg: #E7F3EC;
@@ -53,6 +54,7 @@
   --hover: rgba(255, 255, 255, .04);
   --press: rgba(255, 255, 255, .08);
   --on-ink: #111111;
+  --qr-bg: #FFFFFF; /* a QR code scans dark on light, in both themes */
   --scrim: rgba(0, 0, 0, .55);
   --c1: #7DB0EE; --c1-bg: rgba(125, 176, 238, .13);
   --c2: #6CC795; --c2-bg: rgba(108, 199, 149, .13);
@@ -1669,6 +1671,7 @@ textarea.input.wf-area { height: auto; padding: 8px 10px; resize: vertical; line
 .app-card-icon { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunken); color: var(--ink-2); }
 .app-card-name { font-size: 14.5px; font-weight: 500; overflow-wrap: anywhere; }
 .app-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.app-card-meta .app-fits { gap: 4px; color: var(--ink-2); }
 .app-template { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; text-align: left; transition: border-color .15s, background .15s; }
 .app-template[aria-checked="true"] { border-color: var(--ink); }
 .app-template-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2070,3 +2073,32 @@ textarea.input.wf-area { height: auto; padding: 8px 10px; resize: vertical; line
 .wfi-done .wfi-line { grid-template-columns: 104px 1fr; gap: 8px; }
 .wfi-done .wfi-list { font-size: 13px; }
 .wfi-done-head .sp { flex: 1; }
+
+/* ---------- Other devices (views/devices.js, views/signin.js) ---------- */
+.signin { display: flex; justify-content: center; align-items: center; flex: 1; overflow: auto; padding: 40px 20px; }
+.signin-card { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 380px; }
+.signin-card .mark { width: 40px; height: 40px; background: var(--line-2); }
+.signin-card .title { margin: 4px 0 0; font-size: 26px; }
+.signin-card .lede { margin: 0 0 8px; }
+.signin-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.signin-field .input { font-size: 16px; }
+.signin-code { font-family: var(--mono); font-size: 22px !important; letter-spacing: 0.3em; text-align: center; }
+.signin-card .btn { margin-top: 8px; min-height: 44px; }
+.rsteps { display: flex; flex-direction: column; gap: 10px; }
+.rstep { display: flex; align-items: flex-start; gap: 10px; }
+.rstep-mark { display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin-top: 1px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--on-ink); }
+.rstep.done .rstep-mark { background: var(--ink); border-color: var(--ink); }
+.rstep .t { font-weight: 500; }
+.rstep .s { font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+.racts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.reach-on { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.reach-on .qr { width: 148px; height: 148px; padding: 8px; border-radius: var(--r); background: var(--qr-bg); border: 1px solid var(--line); }
+.reach-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.reach-text .t { font-weight: 500; }
+.reach-url { font-size: 14px; color: var(--ink); overflow-wrap: anywhere; }
+.device-code { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.code-digits { font-family: var(--mono); font-size: 34px; font-weight: 600; letter-spacing: 0.12em; color: var(--ink); }
+.device-row .t { display: flex; align-items: center; gap: 8px; }
+.host-note { margin-bottom: 16px; }
+.host-note .srow { border-bottom: 0; }
+.host-locked { opacity: 0.6; }

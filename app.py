@@ -59,6 +59,10 @@ def _startup() -> None:
     db = database.SessionLocal()
     try:
         netlog.configure(database.get_pref(db, "egressLog", "public"))
+        from src import remote
+
+        # Reaching this computer from other devices: the address check reads this.
+        remote.load(database.get_pref(db, "remote"))
         netlog.prune(db)
         from src import agentrun, endpoints, workflowrun
 
@@ -68,6 +72,25 @@ def _startup() -> None:
         workflowrun.recover(db)
     finally:
         db.close()
+
+
+def _refresh_remote() -> None:
+    from src import remote
+
+    checked = remote.status()
+    if not checked["running"]:
+        return
+    saved = remote.snapshot()
+    hosts = list(remote.hosts_for(checked["dnsName"]))
+    if hosts and hosts != saved["hosts"]:
+        db = database.SessionLocal()
+        try:
+            value = {**saved, "hosts": hosts, "url": remote.address(saved["kind"], checked["dnsName"])}
+            database.set_pref(db, "remote", value)
+            db.commit()
+            remote.load(value)
+        finally:
+            db.close()
 
 
 @asynccontextmanager
@@ -94,6 +117,11 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
 
         # Ask Docker once now, in the background, so the first chat already knows.
         dockerbox.seen_running()
+    from src import remote
+
+    if remote.is_on():
+        # This computer's tailnet name may have changed while the app was closed.
+        threading.Thread(target=_refresh_remote, name="remote-check", daemon=True).start()
     update_task = asyncio.create_task(updates.loop()) if os.environ.get("ATHENA_LITE_UPDATE_CHECK", "1") != "0" else None
     try:
         yield
@@ -116,6 +144,15 @@ async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
         await vaultservice.stop()
         netlog.flush(timeout=2)
         live.attach(None)
+
+
+def web_manifest() -> dict[str, Any]:
+    return {
+        "name": config.APP_NAME, "short_name": "Athena", "start_url": "/#/chat", "scope": "/", "display": "standalone",
+        "background_color": "#FBFBFA", "theme_color": "#FBFBFA",
+        "icons": [{"src": "/static/img/icon-180.png", "sizes": "180x180", "type": "image/png"},
+                  {"src": "/static/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}],
+    }
 
 
 def create_app() -> FastAPI:
@@ -141,6 +178,11 @@ def create_app() -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest() -> JSONResponse:
+        """Add to Home Screen: opens full screen like an app (on HTTPS, so with Tailscale)."""
+        return JSONResponse(web_manifest(), media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon() -> FileResponse:
@@ -242,6 +284,14 @@ def main() -> None:
             if not self.should_exit:
                 lock.announce(port)
                 if on_desktop:
+                    from src import background
+
+                    # Before the ready line, so the window knows whether to stay hidden at login.
+                    db = database.SessionLocal()
+                    try:
+                        background.tell(bool(database.get_pref(db, "keepRunning", False)))
+                    finally:
+                        db.close()
                     desktop.say(desktop.ready_line(port))
 
     server = Server(server_config(port, own_log=on_desktop))

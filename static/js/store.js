@@ -13,7 +13,19 @@ export const state = {
   boot: null,
   route: { name: "chat", sub: "" },
   live: "closed",
+  // Who this page is (`/api/session`): this computer, or another device over the tailnet.
+  session: { remote: false, signedIn: true, device: null },
 };
+
+/** True on another device: things that change the computer Project Athena runs on are changed there. */
+export function remote() {
+  return Boolean(state.session?.remote);
+}
+
+export function setSession(session) {
+  state.session = { remote: false, signedIn: true, device: null, ...(session ?? {}) };
+  emit("session", state.session);
+}
 
 const listeners = new Map();
 
@@ -65,4 +77,5 @@ export function reset() {
   state.boot = null;
   state.route = { name: "chat", sub: "" };
   state.live = "closed";
+  state.session = { remote: false, signedIn: true, device: null };
 }

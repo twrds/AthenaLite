@@ -1,6 +1,7 @@
 # Project Athena: the new name, one copy reached from every device, and a phone version
 
-Status: approved. Choices: 1A, 2A, 3A, 4A (all four recommendations). Stage 1 is 0.5.0.
+Status: built. Choices: 1A, 2A, 3A, 4A (all four recommendations). Stage 1 is 0.5.0 (published); stages 2 to 6
+are built for 0.6.0 and 0.7.0. Still to do before publishing: the real check of `tailscale serve` from a phone.
 
 The goal: one copy runs on a computer that stays on, such as a Mac mini at home. It holds the projects, chats, notes,
 Vault and agents. Every other device (a laptop, a phone, a tablet) opens that one copy over the person's own private

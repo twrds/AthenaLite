@@ -958,6 +958,22 @@ class ClaudeRequest(Base):
     ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
+class Device(Base):
+    """Another device signed in over the tailnet (src/devices.py). The key itself
+    is never stored: only its SHA-256."""
+
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80), default="")
+    key_hash: Mapped[str] = mapped_column(String(64), index=True, default="")
+    #: The Tailscale login `tailscale serve` passed along when it signed in, if any.
+    login: Mapped[str] = mapped_column(String(200), default="")
+    agent: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[int] = mapped_column(Integer, default=now_ms)
+    last_seen: Mapped[int] = mapped_column(Integer, default=now_ms)
+
+
 _engine: Engine | None = None
 SessionLocal = sessionmaker(autoflush=False, expire_on_commit=False)
 

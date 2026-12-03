@@ -6,12 +6,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
 from sqlalchemy.orm import Session
 
 from core import netlog
 from core.database import get_db, get_pref, set_pref
-from core.exceptions import BadRequest
+from core.exceptions import BadRequest, HostOnly
+from src import devices
 
 router = APIRouter(tags=["prefs"])
 
@@ -182,11 +183,17 @@ def has_search_key(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"saved": bool(get_secret(db, "search.braveKey"))}
 
 
+#: Settings that change this computer: other devices see them but cannot change them.
+HOST_ONLY = frozenset({"networkPolicy", "allowedHosts", "egressLog", "pythonDocker", "updateCheck", "searchEngine", "searxngUrl"})
+
+
 @router.patch("/prefs")
-def write_prefs(changes: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+def write_prefs(request: Request, changes: dict[str, Any] = Body(...), db: Session = Depends(get_db)) -> dict[str, Any]:
     unknown = [key for key in changes if key not in CHECKS]
     if unknown:
         raise BadRequest(f"Cannot change: {', '.join(sorted(unknown))}.")
+    if devices.is_remote(request) and HOST_ONLY.intersection(changes):
+        raise HostOnly()
     checked = {key: CHECKS[key](value) for key, value in changes.items()}
     for key, value in checked.items():
         set_pref(db, key, value)

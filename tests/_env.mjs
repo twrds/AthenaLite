@@ -38,12 +38,14 @@ class FakeEventSource {
  * Start a page. `routes` maps "METHOD /path" to a function (body, url) that
  * returns a JSON value, or throws {status, kind, message} for an error.
  */
-export async function startPage({ routes = {}, hash = "", prefersDark = false, storage = {} } = {}) {
+export async function startPage({ routes = {}, hash = "", prefersDark = false, storage = {}, width = 0 } = {}) {
   const html = readFileSync(join(STATIC, "index.html"), "utf8").replace(/<script[^>]*><\/script>/g, "");
   const dom = new JSDOM(html, { url: `http://127.0.0.1:7300/${hash}`, runScripts: "outside-only", pretendToBeVisual: true });
   const { window } = dom;
   window.matchMedia = (query) => ({ matches: prefersDark && query.includes("dark"), addEventListener() {}, removeEventListener() {} });
   for (const [k, v] of Object.entries(storage)) window.localStorage.setItem(k, v);
+  // A phone's width: the page picks the phone layout under 720 px (static/js/phone/shell.js).
+  if (width) Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
   window.eval(readFileSync(join(STATIC, "js", "theme.js"), "utf8"));
 
   // jsdom has no layout: the note editor asks for rectangles when it scrolls the caret into view.

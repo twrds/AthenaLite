@@ -2,6 +2,11 @@
  * Start the page: load `/api/state`, then show first run or the app.
  * Routing is the URL hash (`#/mail`, `#/settings/privacy`), so a reload stays
  * where it was.
+ *
+ * Under 720 px the page shows the phone layout (static/js/phone/shell.js):
+ * a bar at the bottom with Chat, Notes, Vault and Apps in place of the side
+ * bar, the chat list as a screen of its own, and the rest in the full version.
+ * It is picked at start and again when the width crosses 720 px.
  */
 
 import { api } from "./api.js";
@@ -9,6 +14,7 @@ import { $, h, mount } from "./dom.js";
 import * as live from "./live.js";
 import { AREAS, renderRail } from "./rail.js";
 import * as store from "./store.js";
+import { toast } from "./ui.js";
 import { renderAgents } from "./views/agents.js";
 import { renderApps } from "./views/apps.js";
 import { renderCalendar } from "./views/calendar.js";
@@ -17,8 +23,11 @@ import { renderMail } from "./views/mail.js";
 import { renderNotes } from "./views/notes.js";
 import { renderPlaceholder } from "./views/placeholder.js";
 import { renderSettings } from "./views/settings.js";
+import { renderSignIn } from "./views/signin.js";
 import { renderVault } from "./views/vault.js";
 import { renderWelcome } from "./views/welcome.js";
+import { renderChatList } from "./phone/chats.js";
+import { narrow, PHONE_AREAS, phoneSwitch, renderElsewhere, renderTabs, wantPhone } from "./phone/shell.js";
 
 const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
 
@@ -39,38 +48,87 @@ export function parseHash(hash) {
 let disposeView = null;
 let current = null;
 let disposeRail = null;
+let disposeTabs = null;
+let phone = false;
+const PHONE_NAMES = new Set(PHONE_AREAS.map((a) => a.name));
+
+/** Which screen a route is: on the phone the chat list and the areas left out are screens of their own. */
+export function screenOf(route, onPhone) {
+  if (!onPhone) return route.name;
+  if (!PHONE_NAMES.has(route.name)) return `elsewhere:${route.name}`;
+  if (route.name === "chat" && !route.sub) return "chatlist";
+  return route.name;
+}
 
 function showView() {
   const main = $("#main");
   const route = parseHash(location.hash);
   store.state.route = route;
   store.emit("route", route);
-  if (current?.name === route.name && current.view.update) {
-    current.view.update(route);
+  // On the phone, #/chat is the list and #/chat/new the desktop's new chat.
+  const viewRoute = phone && route.name === "chat" && route.sub === "new" ? { ...route, sub: "" } : route;
+  const screen = screenOf(route, phone);
+  if (current?.name === screen && current.view.update) {
+    current.view.update(viewRoute);
     return;
   }
   disposeView?.();
-  const view = route.name === "settings" ? renderSettings(route)
-    : route.name === "chat" ? renderChat(route)
-      : route.name === "vault" ? renderVault(route)
-        : route.name === "mail" ? renderMail(route)
-          : route.name === "calendar" ? renderCalendar(route)
-            : route.name === "notes" ? renderNotes(route)
-            : route.name === "agents" ? renderAgents(route)
-              : route.name === "apps" ? renderApps(route) : renderPlaceholder(route);
+  const view = screen === "chatlist" ? renderChatList()
+    : screen.startsWith("elsewhere:") ? renderElsewhere(route, { onLayout: showShell })
+      : route.name === "settings" ? renderSettings(route)
+        : route.name === "chat" ? renderChat(viewRoute)
+          : route.name === "vault" ? renderVault(route)
+            : route.name === "mail" ? renderMail(route)
+              : route.name === "calendar" ? renderCalendar(route)
+                : route.name === "notes" ? renderNotes(route)
+                  : route.name === "agents" ? renderAgents(route)
+                    : route.name === "apps" ? renderApps(route) : renderPlaceholder(route);
   mount(main, view.el);
   disposeView = view.dispose ?? null;
-  current = { name: route.name, view };
+  current = { name: screen, view };
   document.title = route.name === "settings" ? "Settings · Project Athena" : `${AREAS.find((a) => a.name === route.name)?.label} · Project Athena`;
 }
 
 function showShell() {
-  $("#app").classList.remove("bare");
+  const app = $("#app");
+  app.classList.remove("bare");
+  phone = wantPhone();
+  app.classList.toggle("phone", phone);
+  document.documentElement.classList.toggle("phone-page", phone);
   disposeRail?.();
-  disposeRail = renderRail($("#rail"));
+  disposeRail = null;
+  disposeTabs?.();
+  disposeTabs = null;
+  app.querySelector(":scope > .tabs")?.remove();
+  if (phone) {
+    $("#rail").replaceChildren();
+    const tabs = renderTabs({ onLayout: showShell });
+    app.append(tabs.el);
+    disposeTabs = tabs.dispose;
+  } else {
+    disposeRail = renderRail($("#rail"));
+    // The full layout on a phone: the way back to the phone layout.
+    if (narrow()) $("#rail").append(phoneSwitch({ onLayout: showShell }));
+  }
   window.removeEventListener("hashchange", showView);
   window.addEventListener("hashchange", showView);
+  window.removeEventListener("resize", onResize);
+  window.addEventListener("resize", onResize);
+  disposeView?.();
+  disposeView = null;
+  current = null;
   showView();
+}
+
+let resizeTimer = 0;
+
+function onResize() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if ($("#app").classList.contains("bare")) return;
+    const wasNarrow = $("#rail").querySelector(".phone-switch") !== null;
+    if (wantPhone() !== phone || (!phone && narrow() !== wasNarrow)) showShell();
+  }, 120);
 }
 
 function showWelcome() {
@@ -88,6 +146,16 @@ function showWelcome() {
   mount($("#main"), view.el);
   disposeView = view.dispose ?? null;
   document.title = "Welcome · Project Athena";
+}
+
+function showSignIn() {
+  $("#app").classList.add("bare");
+  disposeView?.();
+  current = null;
+  const view = renderSignIn({ onDone: () => boot() });
+  mount($("#main"), view.el);
+  disposeView = view.dispose ?? null;
+  document.title = "Sign in · Project Athena";
 }
 
 function showError(message) {
@@ -132,18 +200,61 @@ function wireLive() {
       /* stays as it was */
     }
   });
+  // After a restart (an update on the computer Project Athena runs on), a new version reloads the page.
+  let wasOpen = false;
+  store.on("live", async (value) => {
+    if (value !== "open") return;
+    if (!wasOpen) {
+      wasOpen = true;
+      return;
+    }
+    try {
+      const health = await api.get("/api/health");
+      if (health.version && store.state.boot?.version && health.version !== store.state.boot.version) {
+        toast("Project Athena was updated. Loading the new version...");
+        setTimeout(() => location.reload(), 1500);
+      }
+    } catch {
+      /* asked again on the next reconnect */
+    }
+  });
   live.start();
 }
 
 let wired = false;
 
+let signinWired = false;
+
 export async function boot() {
   let data;
   try {
+    // Another device over the tailnet signs in once with a code (src/devices.py).
+    // A refusal other than sign-in shows with /api/state's own answer below.
+    store.setSession(await api.get("/api/session").catch((error) => {
+      if (error.kind === "signin") throw error;
+      return {};
+    }));
+    if (!store.state.session.signedIn) {
+      showSignIn();
+      return;
+    }
     data = await api.get("/api/state");
   } catch (error) {
+    if (error.kind === "signin") {
+      showSignIn();
+      return;
+    }
     showError(error.message);
     return;
+  }
+  if (!signinWired) {
+    signinWired = true;
+    // The key was removed on the computer: sign in again.
+    window.addEventListener("athena:signin", () => {
+      store.setSession({ ...store.state.session, signedIn: false, device: null });
+      live.stop();
+      showSignIn();
+    });
   }
   store.setBoot(data);
   window.__athenaTheme?.set(data.prefs?.theme ?? "system");

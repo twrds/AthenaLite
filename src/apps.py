@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from core.exceptions import BadRequest, NotFound
+from src import apppage
 from src import vault as vaultfs
 
 APPS = "Apps"
@@ -207,6 +208,15 @@ def _write_manifest(folder: Path, manifest: dict[str, Any]) -> None:
     vaultfs._atomic_write(folder / MANIFEST, (json.dumps(keep, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
+def _fits_phone(folder: Path) -> bool:
+    """True when the page passes apppage.phone_check (the "Fits a phone" mark in Apps)."""
+    page = folder / PAGE
+    try:
+        return apppage.fits_phone(page.read_text(encoding="utf-8", errors="replace")) if page.is_file() else True
+    except OSError:
+        return True
+
+
 def _summary(vault: Path, folder: Path) -> dict[str, Any]:
     manifest = _read_manifest(folder)
     return {
@@ -215,6 +225,7 @@ def _summary(vault: Path, folder: Path) -> dict[str, Any]:
         "kindLabel": KIND_LABELS[manifest["kind"]],
         "folder": f"{APPS}/{folder.name}",
         "display": f"Vault/{APPS}/{folder.name}",
+        "fitsPhone": _fits_phone(folder),
     }
 
 

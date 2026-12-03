@@ -545,6 +545,40 @@ Each stage ends with its tests passing on all three platforms.
      are not saved, hidden files and links out of the Vault stay out, and a missing one fails the step. The editor has
      a Vault files box on the step.
 
+   **0.7.0**: the phone (plan `docs/PLAN-project-athena.md`, part 3, stages 5 and 6).
+   - The same address picks a phone layout under 720 px (`static/js/phone/shell.js`, `static/css/phone.css`, only
+     under `.phone`): a bar at the bottom with Chat, Notes, Vault and Apps, and More with Full version and Sign out.
+     Full version is kept on the device (`athena-lite-layout` in its storage) until Phone version switches back.
+   - Each area is the desktop's own view laid out for a phone; only the chat list is the phone's own
+     (`phone/chats.js`, with search). A chat, a note, a file and an app open full screen with a way back. Mail,
+     Calendar, Agents, Workflows and Settings say they are in the full version.
+   - Touch targets of 44 px, 16 px field text (no zoom on iOS), the notch and home bar kept clear, a home screen icon
+     (`/manifest.webmanifest`, standalone). The Vault takes files from the phone (`POST /api/vault/upload`, 50 MB,
+     a taken name gets a number).
+   - Apps on a phone: the guide has an "On a phone" section, the kit has `cols` and a phone block under 600 px
+     (one column, 44 px controls, 16 px fields). `apppage.phone_check` names what breaks a page on a phone (fixed
+     widths over 420 px, fixed grid columns, controls shown only on hover, tables without `table-wrap`); saving a
+     page tells the model ("On a phone: ... Fix with app_page_edit"). Apps marks a page that passes "Fits a
+     phone", and on a phone one that does not says "Made for a larger screen".
+
+   **0.6.0**: one copy, reached from every device (plan `docs/PLAN-project-athena.md`, part 2, stages 2 to 4).
+   - Keep running in the background (`src/background.py`): closing the window keeps the server running with a menu
+     bar or tray icon (Open, Quit); open at login starts it hidden (a LaunchAgent on macOS, the Run key on Windows,
+     autostart on Linux). The backend tells the shell with an `ATHENA_LITE_BACKGROUND` line. Turning remote access
+     on turns keep running on.
+   - Remote access (`src/remote.py`, Settings, Other devices): the app stays on 127.0.0.1 and `tailscale serve`
+     forwards the tailnet to it (HTTPS with Tailscale, plain HTTP on the tailnet with Headscale). The page checks
+     each step (installed, signed in, a name, certificates), shows the address with a QR code, and turns serve off
+     again. Only this computer's tailnet names are accepted as a Host.
+   - Device sign-in (`src/devices.py`): Add a device on the computer shows a 6-digit code for 2 minutes (5 tries,
+     20 in 10 minutes); the device gets a key in an HttpOnly SameSite=Strict cookie (Secure on HTTPS). Only its hash
+     is stored. The computer itself never needs a code. Devices are listed with when they were last seen, and Remove
+     ends their key and their live stream at once. Each sign-in is in the Privacy log.
+   - Another device sees everything but cannot change what belongs to the computer (`core/middleware.py`
+     `remote_gate`, 403 `host-only`): model servers, remote access and devices, connections, Claude Desktop, setup,
+     updates, the network policy and Docker. The MCP relay and the Claude extension routes are never reachable from
+     another device. Files open as downloads there, and updates are installed on the computer.
+
    **0.5.0**: Athena Lite is now Project Athena (plan `docs/PLAN-project-athena.md`, part 1, choices 1A to 4A).
    - Every name a person or a model sees, the installers (`Project-Athena_x.y.z_...`), the desktop app's name and
      binary, the backend (`project-athena-backend`), the Claude Desktop extension (`project-athena.mcpb`), the

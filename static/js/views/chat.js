@@ -105,8 +105,12 @@ function fileCard(file, sessionId) {
     h("div", { class: "file-meta" },
       h("div", { class: "file-name", text: file.name }),
       h("div", { class: "faint small", text: [file.display, file.summary].filter(Boolean).join(" · ") })),
-    h("button", { class: "btn sm", type: "button", text: "Open", onclick: () => call("open") }),
-    h("button", { class: "btn sm ghost", type: "button", text: "Show in folder", onclick: () => call("reveal") }));
+    // On another device, Open and Show in folder would act on the computer Project Athena runs on.
+    store.remote()
+      ? h("a", { class: "btn sm", download: file.name, text: "Download",
+        href: `/api/chat/files/download?path=${encodeURIComponent(file.path)}${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ""}` })
+      : h("button", { class: "btn sm", type: "button", text: "Open", onclick: () => call("open") }),
+    store.remote() ? null : h("button", { class: "btn sm ghost", type: "button", text: "Show in folder", onclick: () => call("reveal") }));
 }
 
 function sourceChips(sources) {
@@ -530,7 +534,10 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   const el = docked
     ? h("section", { class: "view chat docked", "aria-label": "Chat about this app" }, thread, h("div", { class: "composer-wrap" }, composer))
     : h("section", { class: "view chat", "aria-labelledby": "view-title" },
-      h("header", { class: "bar" }, title, appChip, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu)),
+      h("header", { class: "bar" },
+        // The phone layout's way back to the chat list (static/css/phone.css shows it there only).
+        h("a", { class: "icon-btn chat-back", href: "#/chat", title: "Chats", "aria-label": "Back to the chats" }, icon("back")),
+        title, appChip, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu)),
       thread,
       h("div", { class: "composer-wrap" }, composer, hint));
   if (docked) {
@@ -585,7 +592,9 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
   }
 
   function folderForm() {
-    const input = h("input", { class: "input", type: "text", placeholder: "~/Documents/Project", "aria-label": "Folder path", spellcheck: "false" });
+    const input = h("input", { class: "input", type: "text", placeholder: "~/Documents/Project", spellcheck: "false",
+      "aria-label": store.remote() ? "Folder path on the computer Project Athena runs on" : "Folder path",
+      title: store.remote() ? "A folder on the computer Project Athena runs on" : null });
     setTimeout(() => input.focus(), 0);
     return h("form", { class: "inline folder-form", onsubmit: async (event) => {
       event.preventDefault();

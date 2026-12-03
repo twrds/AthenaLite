@@ -52,3 +52,13 @@ class Conflict(AthenaError):
 
     kind = "conflict"
     status_code = 409
+
+
+class HostOnly(AthenaError):
+    """A change to this computer, asked from another device (core/middleware.py)."""
+
+    kind = "host-only"
+    status_code = 403
+
+    def __init__(self, message: str = "Change this on the computer Project Athena runs on.") -> None:
+        super().__init__(message)

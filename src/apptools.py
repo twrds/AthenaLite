@@ -93,6 +93,14 @@ def _notes_line(notes: list[str]) -> str:
     return (" " + " ".join(notes) + " Check the page still works without them.") if notes else ""
 
 
+def _phone_line(html: str) -> str:
+    """What would break the page on a phone, for the model to fix (app_guide, On a phone)."""
+    from src import apppage
+
+    found = apppage.phone_check(html)
+    return (" On a phone: " + " ".join(found) + " Fix with app_page_edit.") if found else ""
+
+
 def _clean(html: Any) -> tuple[str, list[str]]:
     from src import apppage
 
@@ -136,18 +144,18 @@ async def app_create(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     kind = kind if kind in apps.KINDS else "custom"
     page = args.get("page")
 
-    def work() -> tuple[dict[str, Any], list[str]]:
+    def work() -> tuple[dict[str, Any], list[str], str]:
         html, notes = (_clean(page) if str(page or "").strip() else (apppage.empty_page("This app has no page yet."), []))
         made = apps.create_app(vault, name or "New app", kind, html, description=str(args.get("description") or ""))
         _changed(made["id"], "created", f"{made['folder']}/{apps.PAGE}")
-        return made, notes
+        return made, notes, html
 
-    made, notes = await asyncio.to_thread(work)
+    made, notes, html = await asyncio.to_thread(work)
     await asyncio.to_thread(_tie, ctx, made["id"])
     nxt = ("" if str(page or "").strip() else
            " It has no page yet: save its data with app_data_write if it needs any, then write the page with app_page_write"
            + ("" if ctx.app_guide_read else ", after reading app_guide") + ".")
-    return Outcome(f"Made the app {made['id']} in Vault/{made['folder']}.{nxt}{_notes_line(notes)}", f"Made the app {made['id']}",
+    return Outcome(f"Made the app {made['id']} in Vault/{made['folder']}.{nxt}{_notes_line(notes)}{_phone_line(html)}", f"Made the app {made['id']}",
                    app={"app": made["id"], "name": made["name"], "change": "created", "key": ctx.turn})
 
 
@@ -205,7 +213,7 @@ async def app_page_write(args: dict[str, Any], ctx: ToolContext) -> Outcome:
     except BadRequest as exc:
         raise ToolError(exc.message + ("" if ctx.app_guide_read else " Read app_guide for how a page is written.")) from exc
     await asyncio.to_thread(_tie, ctx, saved["id"])
-    return Outcome(f"Saved the page of {saved['id']} ({len(saved['html']):,} characters). It shows in Apps now.{_notes_line(notes)}",
+    return Outcome(f"Saved the page of {saved['id']} ({len(saved['html']):,} characters). It shows in Apps now.{_notes_line(notes)}{_phone_line(saved['html'])}",
                    f"Wrote the page of {saved['id']}", app={"app": saved["id"], "name": saved["name"], "change": "page", "key": ctx.turn})
 
 
@@ -266,7 +274,7 @@ async def app_page_edit(args: dict[str, Any], ctx: ToolContext) -> Outcome:
         raise ToolError(exc.message) from exc
     await asyncio.to_thread(_tie, ctx, saved["id"])
     count = len(edits) if isinstance(edits, list) else 0
-    return Outcome(f"Changed the page of {saved['id']}: {plural(count, 'edit')}.{_notes_line(notes)}",
+    return Outcome(f"Changed the page of {saved['id']}: {plural(count, 'edit')}.{_notes_line(notes)}{_phone_line(saved['html'])}",
                    f"Changed the page of {saved['id']}: {plural(count, 'edit')}",
                    app={"app": saved["id"], "name": saved["name"], "change": "page", "key": ctx.turn})
 

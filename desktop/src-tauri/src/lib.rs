@@ -15,6 +15,14 @@
 //! makes; the backend checks them against its network guard and lists them in
 //! Privacy before it asks. The window shows only the app on 127.0.0.1; every
 //! other link opens in the system browser.
+//!
+//! Keep running in the background: the backend says whether closing the window
+//! should leave Project Athena running, with `ATHENA_LITE_BACKGROUND {"keep": true}`.
+//! Then closing the window only hides it, an icon in the menu bar (the tray on
+//! Windows and Linux) has Open and Quit, and on macOS the Dock icon goes away
+//! until the window is open again. Started with `--background` (open at login,
+//! which the backend writes for the path in `ATHENA_LITE_SHELL`), no window
+//! shows until Open.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -23,8 +31,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -55,6 +65,104 @@ struct Ready {
 
 /// An update is being installed: a second Update waits for this one.
 static UPDATING: AtomicBool = AtomicBool::new(false);
+/// Closing the window keeps Project Athena running (the backend's setting).
+static KEEP_RUNNING: AtomicBool = AtomicBool::new(false);
+/// The menu bar icon is there (it may not be, on a Linux desktop without one).
+static HAS_TRAY: AtomicBool = AtomicBool::new(false);
+/// Started at login: no window until Open.
+static STARTED_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+const TRAY_ID: &str = "project-athena";
+
+/// `ATHENA_LITE_BACKGROUND {"keep": true}`: whether closing the window keeps it running.
+fn parse_background(line: &str) -> Option<bool> {
+    let (event, json) = line.trim().split_once(' ')?;
+    if event != "ATHENA_LITE_BACKGROUND" {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    value.get("keep")?.as_bool()
+}
+
+/// The argument open at login starts the app with.
+fn wants_hidden(args: &[String]) -> bool {
+    args.iter().skip(1).any(|a| a == "--background")
+}
+
+/// What open at login starts: the AppImage itself on Linux, else this program.
+fn shell_path() -> String {
+    if let Some(image) = std::env::var_os("APPIMAGE") {
+        return image.to_string_lossy().into_owned();
+    }
+    std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// On macOS the Dock icon shows only while the window does, when it keeps running.
+#[cfg(target_os = "macos")]
+fn dock_icon(app: &AppHandle, shown: bool) {
+    let policy = if shown { tauri::ActivationPolicy::Regular } else { tauri::ActivationPolicy::Accessory };
+    let _ = app.set_activation_policy(policy);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn dock_icon(_app: &AppHandle, _shown: bool) {}
+
+fn show_window(app: &AppHandle) {
+    dock_icon(app, true);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn set_keep_running(app: &AppHandle, keep: bool) {
+    KEEP_RUNNING.store(keep, Ordering::SeqCst);
+    log_line(&format!("keep running in the background: {keep}"));
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = handle.tray_by_id(TRAY_ID) {
+            let _ = tray.set_visible(keep);
+        }
+        // Turned off while the window is hidden: show it again, or nothing would.
+        if !keep {
+            if let Some(window) = handle.get_webview_window("main") {
+                if !window.is_visible().unwrap_or(true) {
+                    show_window(&handle);
+                }
+            }
+        }
+    });
+}
+
+/// The menu bar icon with Open and Quit, hidden until keep running is on.
+fn make_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", format!("Open {APP_NAME}"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", format!("Quit {APP_NAME}"), true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip(APP_NAME)
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "quit" => {
+                log_line("quit from the menu bar icon");
+                app.exit(0);
+            }
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(false);
+    }
+    let tray = builder.build(app)?;
+    tray.set_visible(KEEP_RUNNING.load(Ordering::SeqCst))?;
+    HAS_TRAY.store(true, Ordering::SeqCst);
+    Ok(())
+}
 
 /// Whether this copy can replace itself: macOS and Windows always; Linux only
 /// as an AppImage (a .deb or .rpm belongs to the system's package manager).
@@ -258,6 +366,7 @@ fn start_backend(app: &AppHandle, backend: &Backend) -> Result<Ready, String> {
     command
         .env("ATHENA_LITE_DESKTOP", "1")
         .env("ATHENA_LITE_SELF_UPDATE", if can_self_update() { "1" } else { "0" })
+        .env("ATHENA_LITE_SHELL", shell_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -285,6 +394,8 @@ fn start_backend(app: &AppHandle, backend: &Backend) -> Result<Ready, String> {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(ready) = parse_line(&line) {
                 let _ = sender.send(ready);
+            } else if let Some(keep) = parse_background(&line) {
+                set_keep_running(&for_updates, keep);
             } else if is_update_request(&line) {
                 tauri::async_runtime::spawn(run_update(for_updates.clone()));
             }
@@ -458,8 +569,14 @@ fn open_window(app: &AppHandle, ready: &Ready) -> tauri::Result<()> {
         .parse()
         .expect("a loopback address always parses");
     let port = ready.port;
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    let hidden = STARTED_HIDDEN.load(Ordering::SeqCst) && KEEP_RUNNING.load(Ordering::SeqCst) && HAS_TRAY.load(Ordering::SeqCst);
+    if hidden {
+        log_line("started at login: the window stays hidden until Open");
+        dock_icon(app, false);
+    }
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title(APP_NAME)
+        .visible(!hidden)
         .inner_size(1280.0, 860.0)
         .min_inner_size(720.0, 480.0)
         // Files dropped from Finder or Explorer reach the page as ordinary
@@ -508,6 +625,20 @@ fn open_window(app: &AppHandle, ready: &Ready) -> tauri::Result<()> {
             true
         })
         .build()?;
+    // Closing the window while it keeps running only hides it.
+    let for_close = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            if KEEP_RUNNING.load(Ordering::SeqCst) && HAS_TRAY.load(Ordering::SeqCst) {
+                api.prevent_close();
+                if let Some(window) = for_close.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+                dock_icon(&for_close, false);
+                log_line("window closed: still running in the background");
+            }
+        }
+    });
     Ok(())
 }
 
@@ -567,17 +698,21 @@ pub fn run() {
         // First, so a second launch only brings this window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             log_line("a second launch: showing this window");
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            show_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(backend.clone())
         .setup(move |app| {
             let handle = app.handle().clone();
+            let args: Vec<String> = std::env::args().collect();
+            STARTED_HIDDEN.store(wants_hidden(&args), Ordering::SeqCst);
+            // A Linux desktop without a tray library: no icon, and closing the window quits.
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make_tray(&handle))) {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => log_line(&format!("no menu bar icon: {error}")),
+                Err(_) => log_line("no menu bar icon: the system has none"),
+            }
             #[cfg(unix)]
             quit_on_signals(handle.clone());
             let backend = for_setup;
@@ -611,16 +746,39 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("the Project Athena window could not be set up")
-        .run(move |_app, event| match event {
-            // Closing the window, Cmd+Q or Quit from the Dock: the backend stops too.
+        .run(move |app, event| match event {
+            // Closing the window, Cmd+Q, Quit from the Dock or the menu bar icon: the backend stops too.
             RunEvent::ExitRequested { .. } | RunEvent::Exit => stop_backend(&for_events),
-            _ => {}
+            // Clicking the Dock icon while the window is hidden.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show_window(app),
+            _ => {
+                let _ = app;
+            }
         });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_update_request, navigation_allowed, parse_line, Ready};
+    use super::{is_update_request, navigation_allowed, parse_background, parse_line, wants_hidden, Ready};
+
+    #[test]
+    fn hears_keep_running() {
+        assert_eq!(parse_background(r#"ATHENA_LITE_BACKGROUND {"keep": true}"#), Some(true));
+        assert_eq!(parse_background(r#"ATHENA_LITE_BACKGROUND {"keep": false}"#), Some(false));
+        assert_eq!(parse_background(r#"ATHENA_LITE_BACKGROUND {}"#), None);
+        assert_eq!(parse_background(r#"ATHENA_LITE_READY {"port": 7300}"#), None);
+        // The ready line is never mistaken for it, nor it for the ready line.
+        assert!(parse_line(r#"ATHENA_LITE_BACKGROUND {"keep": true}"#).is_none());
+    }
+
+    #[test]
+    fn starts_hidden_only_when_asked() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(wants_hidden(&args(&["project-athena", "--background"])));
+        assert!(!wants_hidden(&args(&["project-athena"])));
+        assert!(!wants_hidden(&args(&["--background"])));
+    }
 
     #[test]
     fn hears_an_update_request() {

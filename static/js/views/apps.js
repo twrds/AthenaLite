@@ -334,6 +334,7 @@ export function renderApps(route) {
             h("span", { class: "app-card-icon" }, icon(KIND_ICONS[a.kind] ?? "apps", { size: 18 })),
             h("span", { class: "app-card-name", text: a.name }),
             h("span", { class: "app-card-meta" }, h("span", { class: "chip", text: a.kindLabel }),
+              a.fitsPhone ? h("span", { class: "chip app-fits", title: "This page works on a phone too" }, icon("check", { size: 12 }), "Fits a phone") : null,
               h("span", { class: "faint small", text: changedText(a.updatedAt) }))))));
     };
     paint();
@@ -431,11 +432,12 @@ export function renderApps(route) {
       chatOpen: chatOpenFor(appId), session: null };
     const node = h("div", { class: "app-screen" });
     const head = h("div", { class: "app-top" });
+    const phoneBox = h("div", { class: "phone-note-box" });
     const sourceBox = h("div", { class: "app-source-box" });
     const frameBox = h("div", { class: "app-frame-box" });
     const chatBox = h("aside", { class: "app-chat", "aria-label": "Chat about this app" });
     const body = h("div", { class: "app-body" }, frameBox, chatBox);
-    mount(node, head, sourceBox, body);
+    mount(node, head, phoneBox, sourceBox, body);
     let frame = null;
     let chat = null;
 
@@ -463,6 +465,11 @@ export function renderApps(route) {
 
     function paintHead() {
       const app = st.app;
+      // Shown in the phone layout only (phone.css), for a page that has not passed the phone check.
+      mount(phoneBox, app && app.fitsPhone === false
+        ? h("p", { class: "phone-note" }, icon("alert", { size: 14 }),
+          h("span", { text: "Made for a larger screen. Ask the chat to make it fit a phone." }))
+        : null);
       if (!app) {
         mount(head, st.error ? h("div", { class: "app-missing" }, errorLine(st.error), h("a", { class: "btn sm", href: "#/apps", text: "Back to your apps" })) : null);
         return;

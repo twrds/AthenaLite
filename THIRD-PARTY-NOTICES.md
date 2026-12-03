@@ -43,6 +43,7 @@ is under the GPL or AGPL.
 | zipp | MIT | used by importlib-metadata |
 | beautifulsoup4 | MIT | reading web pages |
 | soupsieve | MIT | used by beautifulsoup4 |
+| segno | BSD-3-Clause | the QR code for reaching Project Athena from a phone |
 | pypdf | BSD-3-Clause | reading PDF files |
 | pypdfium2 | Apache-2.0 or BSD-3-Clause | drawing PDF pages as pictures for models that can see. Ships PDFium (BSD-3-Clause), with its bundled parts under BSD, MIT, Apache-2.0, ICU and the FreeType License (FreeType is dual-licensed; the FreeType License is used) |
 | python-docx | MIT | reading and writing Word files |

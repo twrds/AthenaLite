@@ -12,6 +12,7 @@ import * as store from "../store.js";
 import { errorLine, seg, switchEl, toast } from "../ui.js";
 import { claudeSection } from "./claude.js";
 import { connectionsSection } from "./connections.js";
+import { devicesSection, hostNote, hostOnly, otherDevicesGroup } from "./devices.js";
 import { memorySection } from "./memory.js";
 import { modelPicker, serverForm, vaultPicker } from "./pickers.js";
 import { skillsSection } from "./skills.js";
@@ -24,11 +25,15 @@ export const SECTIONS = [
   { name: "skills", label: "Skills" },
   { name: "memory", label: "Memory" },
   { name: "claude", label: "Claude Desktop" },
+  { name: "devices", label: "Other devices" },
   { name: "privacy", label: "Privacy" },
   { name: "general", label: "General" },
 ];
 
 const ADVANCED_KEY = "athena-lite-advanced";
+
+/** Sections that only change the computer Project Athena runs on. */
+const HOST_SECTIONS = new Set(["connections", "claude"]);
 
 function advancedOn() {
   try {
@@ -154,7 +159,7 @@ function modelsSection() {
           onSaved: (saved) => { store.state.boot.model = saved; st.changing = false; st.fresh = null; render(); toast("Model saved."); },
         })) : null,
       )),
-      h("div", { class: "group" }, h("h3", { text: "Model servers" }), h("div", { class: "card" },
+      hostOnly(h("div", { class: "group" }, h("h3", { text: "Model servers" }), h("div", { class: "card" },
         st.servers === null ? h("p", { class: "pad faint", style: { margin: 0 }, text: "Loading..." })
           : st.servers.length === 0 ? h("p", { class: "pad faint server-empty", text: "None added. Ollama and LM Studio on this computer are found on their own." })
             : st.servers.flatMap((server) => [
@@ -173,7 +178,7 @@ function modelsSection() {
           : h("button", { class: "srow add-row", type: "button", onclick: () => { st.adding = true; st.fresh = null; render(); body.querySelector(".add-server [aria-label='Address']")?.focus(); } },
             icon("plus"), h("div", { class: "txt" }, h("div", { class: "t", text: "Add a model server" }),
               h("div", { class: "s", text: "An address on your network, or a cloud provider's key." }))),
-      )),
+      ))),
     );
   };
   render();
@@ -914,7 +919,8 @@ function privacySection() {
     const blocked = Number(today.blockedToday) || 0;
     mount(body,
       h("p", { class: "lede", text: `${count === 0 ? "Nothing" : count === 1 ? "1 request" : `${count} requests`} left this computer today.${blocked ? ` ${blocked} blocked.` : ""}` }),
-      h("div", { class: "group" }, h("h3", { text: "Network" }), h("div", { class: "card" },
+      others,
+      hostOnly(h("div", { class: "group" }, h("h3", { text: "Network" }), h("div", { class: "card" },
         h("div", { class: "srow" },
           h("div", { class: "txt" }, h("div", { class: "t", text: "Only allow places I turned on" }), h("div", { class: "s", text: "Everything else is blocked and listed below." })),
           h("span", { class: "sp" }),
@@ -939,7 +945,7 @@ function privacySection() {
           seg([{ value: "public", label: "Leaving" }, { value: "all", label: "Everything" }, { value: "off", label: "Off" }], prefs.egressLog ?? "public",
             async (value) => { try { await savePrefs({ egressLog: value }); } catch (e) { toast(e.message); } }, "Log"),
         ) : null,
-      )),
+      ))),
       h("div", { class: "group" },
         h("div", { class: "group-head" },
           h("h3", { text: "Last 7 days" }),
@@ -958,6 +964,7 @@ function privacySection() {
     );
   };
 
+  const others = otherDevicesGroup();
   render();
   load();
   let timer = null;
@@ -990,7 +997,7 @@ function generalSection() {
             h("div", { class: "t", text: "Vault" }),
             h("div", { class: "s path", title: vault?.path ?? "", text: vault ? vault.display ?? tildePath(vault.path) : "Not chosen" })),
           h("span", { class: "sp" }),
-          h("button", { class: "btn sm", type: "button", text: changing ? "Done" : "Change", onclick: () => { changing = !changing; render(); } }),
+          store.remote() ? null : h("button", { class: "btn sm", type: "button", text: changing ? "Done" : "Change", onclick: () => { changing = !changing; render(); } }),
         ),
         vault && !vault.exists ? h("div", { class: "pad" }, errorLine("This folder is missing. Choose it again or pick another.")) : null,
         changing ? h("div", { class: "pad" }, vaultPicker({
@@ -1009,17 +1016,57 @@ function generalSection() {
             }
           }, "Appearance"),
         ),
-        webSearchRows(boot.prefs ?? {}, render),
+        hostOnly(h("div", null, webSearchRows(boot.prefs ?? {}, render))),
         graphRows(),
-        pythonRow(),
+        hostOnly(h("div", null, pythonRow())),
       )),
+      background.el,
       updates.el,
     );
   };
+  const background = backgroundGroup();
   const updates = updateGroup();
   render();
   return { el: h("section", null, h("h1", { class: "title", style: { fontSize: "26px" }, text: "General" }),
-    h("p", { class: "lede", text: "The Vault, the look, web search and updates." }), body), dispose: updates.dispose };
+    h("p", { class: "lede", text: "The Vault, the look, web search and updates." }), body),
+  dispose: () => { updates.dispose?.(); background.dispose?.(); } };
+}
+
+/* ---------- Running in the background (in General, desktop app only) ---------- */
+
+function backgroundGroup() {
+  const wrap = h("div", { class: "group", hidden: true });
+  let data = null;
+  const change = async (changes) => {
+    data = await api.patch("/api/background", changes);
+    paint();
+  };
+  const paint = () => {
+    wrap.hidden = !data?.available || store.remote();
+    if (wrap.hidden) return;
+    mount(wrap, h("h3", { text: "When the window closes" }), h("div", { class: "card" },
+      h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Keep running in the background" }),
+          h("div", { class: "s", text: "Closing the window leaves an icon in the menu bar, with Open and Quit. Schedules and other devices keep working." })),
+        h("span", { class: "sp" }),
+        switchEl({ on: data.keepRunning, label: "Keep running in the background", onChange: (on) => change({ keepRunning: on }) })),
+      h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Open at login" }),
+          h("div", { class: "s", text: "Starts with no window after the computer restarts, so it is always there." })),
+        h("span", { class: "sp" }),
+        switchEl({ on: data.openAtLogin, label: "Open at login", onChange: (on) => change({ openAtLogin: on }) }))));
+  };
+  api.get("/api/background").then((got) => { data = got; paint(); }, () => {});
+  const off = store.on("live:prefs", async (event) => {
+    if (!event?.keys?.includes("keepRunning")) return;
+    try {
+      data = await api.get("/api/background");
+      paint();
+    } catch {
+      /* stays as it was */
+    }
+  });
+  return { el: wrap, dispose: off };
 }
 
 /* ---------- Updates (in General) ---------- */
@@ -1108,6 +1155,14 @@ function updateGroup() {
   };
 
   const render = () => {
+    if (store.remote()) {
+      // Only the computer Project Athena runs on installs updates; this page reloads when it has.
+      mount(wrap, h("h3", { text: "Updates" }), h("div", { class: "card" }, h("div", { class: "srow" },
+        h("div", { class: "txt" }, h("div", { class: "t", text: "Version" }), h("div", { class: "s mono update-version", text: store.state.boot?.version ?? "" })),
+        h("span", { class: "sp" }),
+        h("span", { class: "faint small", text: "Updates are installed on the computer Project Athena runs on." }))));
+      return;
+    }
     const prefs = store.state.boot?.prefs ?? {};
     const available = data?.status === "available";
     const busy = Boolean(data?.busy);
@@ -1356,12 +1411,14 @@ function webSearchRows(prefs, rerender) {
 
 const BUILDERS = {
   models: modelsSection, mail: mailSection, calendar: calendarSection, connections: connectionsSection, skills: skillsSection, memory: memorySection,
-  claude: claudeSection, privacy: privacySection, general: generalSection,
+  claude: claudeSection, devices: devicesSection, privacy: privacySection, general: generalSection,
 };
 
 export function renderSettings(route) {
   const name = BUILDERS[route.sub] ? route.sub : "models";
   const section = BUILDERS[name]();
+  // On another device, what changes the computer itself is shown but not changed (core/middleware.py).
+  if (HOST_SECTIONS.has(name)) hostOnly(section.el);
   const advanced = switchEl({
     on: advancedOn(), label: "Show advanced settings",
     onChange: (on) => {
@@ -1378,7 +1435,7 @@ export function renderSettings(route) {
       SECTIONS.map((s) => h("a", { class: "nav", href: `#/settings/${s.name}`, "aria-current": s.name === name ? "page" : null, text: s.label })),
       h("label", { class: "adv" }, advanced, "Show advanced"),
     ),
-    h("div", { class: "spane" }, h("div", { class: "wrap fade" }, section.el)),
+    h("div", { class: "spane" }, h("div", { class: "wrap fade" }, HOST_SECTIONS.has(name) ? hostNote() : null, section.el)),
   ));
   return { el, dispose: section.dispose };
 }

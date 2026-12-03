@@ -74,13 +74,26 @@ Records live in collections (a name of letters, digits, - or _). Each record is 
 - `athena.sum(rows, key)`, `athena.avg(rows, key)`, `athena.groupBy(rows, key, valueKey, "sum" | "count" | "avg")` gives `[{key, value, count}]`.
 - `athena.debounce(fn, ms)`, `athena.uid()`.
 
+# On a phone
+
+The person may open the app on a phone. Write every page so it works from 360 px wide up:
+
+- Under 600 px the kit puts `grid` and `cols` in one column, two `tiles` a row, and makes buttons and fields finger-sized. Use those classes for layout and the page fits by itself.
+- No fixed widths over 420 px (`width`, `min-width`, also in style attributes and in the script). Use `max-width` or a percent. For grids of your own, use `repeat(auto-fit, minmax(min(220px, 100%), 1fr))`, never fixed px columns.
+- A phone has no hover. Never hide a control until hover; show it always or on a tap. Tap targets are at least 44 px.
+- A table goes in `div.table-wrap` (or use `athena.table`), or shows as a `list` of cards on a phone.
+- Field text is at least 16 px, so the phone does not zoom in; the kit's `input` does this.
+
+When a page breaks one of these, the save says so ("On a phone: ..."): fix it with app_page_edit.
+
 # Classes
 
-- Layout: `app` (the page; add `wide` for full width), `app-head` with an `h1` and a `p.lede`, `sp` (a spacer in a row), `row`, `stack`, `grid` (cards side by side), `grid two` (wide and narrow), `split` (a 260 px list beside a main area).
+- Layout: `app` (the page; add `wide` for full width), `app-head` with an `h1` and a `p.lede`, `sp` (a spacer in a row), `row`, `stack`, `grid` (cards side by side), `grid two` (wide and narrow), `split` (a 260 px list beside a main area), `cols` (columns that wrap to one on a phone).
 - `card` with `card-head` and `card-body` (`card-body flush` for a table or list inside).
 - `tiles` holding `tile` elements (or `athena.stat`).
 - `list` holding `item` rows; an `item` has a `grow` part for its text, `meta` for a small note on the right, `done` to strike it out, `on` for the selected one. A `button.item` is a clickable row.
 - Controls: `btn`, `btn primary`, `btn ghost`, `btn sm`, `icon-btn`, `input` (also on textarea and select), `field` (a label around a span and an input), `check` (a checkbox), `seg` (buttons with aria-pressed), `chip` (`chip c1` to `chip c5` in colour).
+- `table-wrap` around a `table.table`, so a wide table scrolls sideways (`athena.table` adds it for you).
 - Text: `muted`, `faint`, `small`, `mono`, `num`, `up`, `down`. `md` for rendered markdown. `empty` for an empty state. `error` for a message.
 
 # Colours

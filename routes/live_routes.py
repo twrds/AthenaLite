@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from src import live
+from src import devices, live
 
 router = APIRouter(tags=["live"])
 
@@ -19,4 +19,15 @@ async def live_stream(request: Request) -> StreamingResponse:
         last_id = int(raw)
     except ValueError:
         last_id = 0
-    return StreamingResponse(live.subscribe(last_id=last_id), media_type="text/event-stream", headers=SSE_HEADERS)
+    device = devices.of(request)
+    if device is None:
+        return StreamingResponse(live.subscribe(last_id=last_id), media_type="text/event-stream", headers=SSE_HEADERS)
+
+    async def while_signed_in():  # type: ignore[no-untyped-def]
+        # A device that was removed hears nothing more: its stream ends at the next event.
+        async for frame in live.subscribe(last_id=last_id):
+            if not devices.known(device["id"]):
+                return
+            yield frame
+
+    return StreamingResponse(while_signed_in(), media_type="text/event-stream", headers=SSE_HEADERS)

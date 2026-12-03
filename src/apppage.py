@@ -325,3 +325,107 @@ EMPTY_MARK = "<!-- athena:empty -->"
 def empty_page(text: str) -> str:
     """A page for an app the model is still writing (or that has none)."""
     return f'{EMPTY_MARK}\n<main class="app"><div class="empty"><p>{_escape(text)}</p></div></main>\n<script>athena.onData(function () {{}});</script>\n'
+
+
+# ─────────────────────────── On a phone ───────────────────────────
+#
+# A page fits a phone when nothing in it is wider than a phone, nothing only
+# shows on hover, and tables scroll sideways. `phone_check` looks for the
+# usual ways a page breaks on a narrow screen. It reads the page's own
+# <style>, its style attributes and the style objects in its script; rules
+# under `@media (min-width: ...)` only apply to larger screens and are left
+# out. It is a hint for the model and a mark in Apps, never a refusal.
+
+#: Wider than this is wider than a phone held upright.
+PHONE_MAX_PX = 420
+#: Fixed grid tracks wider than this leave no room for the rest.
+PHONE_GRID_PX = 340
+
+_STYLE_BLOCK = re.compile(r"<style\b[^>]*>(.*?)</style>", re.IGNORECASE | re.DOTALL)
+_STYLE_ATTR = re.compile(r"""\bstyle\s*=\s*("[^"]*"|'[^']*')""", re.IGNORECASE)
+_SCRIPT_BLOCK = re.compile(r"<script\b[^>]*>(.*?)</script>", re.IGNORECASE | re.DOTALL)
+_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_FIXED_WIDTH = re.compile(r"""(?<![\w-])(min-width|minWidth|width)\s*:\s*["']?\s*(\d+(?:\.\d+)?)px""", re.IGNORECASE)
+_GRID_COLS = re.compile(r"""grid-template-columns\s*:\s*["']?([^;}"'\n]+)""", re.IGNORECASE)
+_GRID_FN = re.compile(r"\b(?:minmax|min|max|clamp|fit-content)\([^()]*(?:\([^()]*\)[^()]*)*\)", re.IGNORECASE)
+_REPEAT = re.compile(r"repeat\(\s*(\d+)\s*,\s*([^()]*)\)", re.IGNORECASE)
+_PX = re.compile(r"(\d+(?:\.\d+)?)px")
+_REVEAL = re.compile(r"display\s*:\s*(?!none)\w|visibility\s*:\s*visible|opacity\s*:\s*(?:1(?:\.0*)?\b|0?\.[1-9])", re.IGNORECASE)
+#: A hover on one element that changes another (`.row:hover .actions`): what it shows is out of reach on a phone.
+_HOVER_OTHER = re.compile(r":hover\b[^,]*?(?:\s*[>+~]\s*|\s+)[.#\w\[*]")
+_TABLE_TAG = re.compile(r"<table\b|\bh\(\s*[\"']table[\"']", re.IGNORECASE)
+
+
+def _media_blocks(css: str) -> list[tuple[str, int, int]]:
+    """Each top-level @media rule: its condition and where its body starts and ends."""
+    out = []
+    for match in re.finditer(r"@media\b([^{]*)\{", css, re.IGNORECASE):
+        depth, i = 1, match.end()
+        while i < len(css) and depth:
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+        out.append((match.group(1).lower(), match.end(), i))
+    return out
+
+
+def _for_phones(css: str) -> str:
+    """The CSS with the rules that only apply to wide screens (or to a mouse) taken out."""
+    css = _COMMENT.sub("", css)
+    cut = []
+    for cond, start, end in _media_blocks(css):
+        wide = "min-width" in cond and "max-width" not in cond
+        if wide or "hover: hover" in cond.replace("hover:hover", "hover: hover") or "pointer: fine" in cond:
+            cut.append((css.rfind("@media", 0, start), end))
+    for start, end in sorted(cut, reverse=True):
+        css = css[:start] + css[end:]
+    return re.sub(r"@media\b[^{]*\{", "", css, flags=re.IGNORECASE)
+
+
+def _grid_px(value: str) -> float:
+    """The px of a grid-template-columns value that cannot shrink."""
+    value = _GRID_FN.sub(" ", value)
+    value = _REPEAT.sub(lambda m: " ".join([m.group(2)] * min(int(m.group(1)), 24)), value)
+    return sum(float(n) for n in _PX.findall(value))
+
+
+def phone_check(html: str) -> list[str]:
+    """What would break this page on a phone, in plain words; empty when it fits."""
+    text = html or ""
+    if not text.strip() or EMPTY_MARK in text:
+        return []
+    styles = [_for_phones(s) for s in _STYLE_BLOCK.findall(text)]
+    attrs = [a[1:-1] for a in _STYLE_ATTR.findall(text)]
+    scripts = _SCRIPT_BLOCK.findall(text)
+    found: list[str] = []
+
+    widths = []
+    for chunk in [*styles, *attrs, *scripts]:
+        for prop, num in _FIXED_WIDTH.findall(chunk):
+            if float(num) > PHONE_MAX_PX:
+                widths.append(f"{'min-width' if prop.lower() == 'minwidth' else prop.lower()}: {num.rstrip('0').rstrip('.') if '.' in num else num}px")
+    if widths:
+        shown = ", ".join(dict.fromkeys(widths))
+        found.append(f"A fixed width wider than a phone ({shown}). Use max-width or a percent.")
+
+    for chunk in [*styles, *attrs, *scripts]:
+        if any(_grid_px(v) > PHONE_GRID_PX for v in _GRID_COLS.findall(chunk)):
+            found.append("Grid columns with fixed widths. Use repeat(auto-fit, minmax(min(220px, 100%), 1fr)) or the cols class.")
+            break
+
+    for css in styles:
+        hover = False
+        for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+            if any(_HOVER_OTHER.search(sel) for sel in match.group(1).split(",")) and _REVEAL.search(match.group(2)):
+                hover = True
+                break
+        if hover:
+            found.append("Something only shows on hover, and a phone has no hover. Show it always, or on a tap.")
+            break
+
+    if _TABLE_TAG.search(text) and "table-wrap" not in text:
+        found.append("A table with no table-wrap around it. Put it in a div with class table-wrap so it scrolls sideways, or use athena.table.")
+    return found
+
+
+def fits_phone(html: str) -> bool:
+    return not phone_check(html)

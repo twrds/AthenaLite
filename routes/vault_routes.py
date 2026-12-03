@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, File, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -71,6 +72,37 @@ def create_note(payload: dict[str, Any] = Body(...), db: Session = Depends(get_d
     rel = vault.create_note(root, str(payload.get("folder") or ""), str(payload.get("title") or "").strip() or "Untitled")
     vaultservice.touch(rel)
     return {"path": rel}
+
+
+UPLOAD_LIMIT = 50 * 1024 * 1024
+
+
+@router.post("/upload")
+async def upload(folder: str = "", file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """A file from this device or a phone, into a folder of the Vault. A name that is
+    taken gets a number, so nothing is replaced."""
+    root, target_dir = vault._writable(_root(db), folder)
+    if not target_dir.is_dir():
+        raise BadRequest("That folder does not exist.")
+    name = re.sub(r"[\x00-\x1f<>:\"/\\|?*]", "_", Path(file.filename or "file").name).strip(" .")[:150] or "file"
+    target = target_dir / name
+    stem, suffix = target.stem, target.suffix
+    number = 2
+    while target.exists():
+        target = target_dir / f"{stem} {number}{suffix}"
+        number += 1
+    size = 0
+    with target.open("wb") as out:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > UPLOAD_LIMIT:
+                out.close()
+                target.unlink(missing_ok=True)
+                raise BadRequest("Files can be up to 50 MB.")
+            out.write(chunk)
+    rel = target.relative_to(root).as_posix()
+    vaultservice.touch(rel)
+    return {"path": rel, "name": target.name, "size": size}
 
 
 @router.post("/folder")

@@ -305,6 +305,8 @@ export function renderVault(route) {
 
   function renderNote() {
     const file = st.file;
+    // The phone layout shows the files or the open file, one at a time (static/css/phone.css).
+    el.querySelector(".vault")?.classList.toggle("has-file", Boolean(file));
     if (!file) {
       mount(notePane, h("div", { class: "empty" }, h("div", null,
         h("i", { class: "mark", "aria-hidden": "true" }),
@@ -319,6 +321,7 @@ export function renderVault(route) {
     const editable = file.kind === "markdown" || file.kind === "text";
     mount(notePane, h("article", { class: "note" }, h("div", { class: "col fade" },
       h("div", { class: "note-tools" },
+        h("a", { class: "btn sm ghost vault-back", href: "#/vault", "aria-label": "Back to the files" }, icon("back", { size: 14 }), "Files"),
         h("span", { class: "crumbs", text: crumbs }),
         h("span", { class: "sp" }),
         file.obsidianUri ? h("a", { class: "btn sm ghost", href: file.obsidianUri, title: "Open in Obsidian" }, icon("out", { size: 14 }), "Open in Obsidian") : null,
@@ -491,6 +494,30 @@ export function renderVault(route) {
   });
 
   const currentFolder = () => (st.file && !st.file.error ? st.file.path.split("/").slice(0, -1).join("/") : "");
+  // Files from this device or a phone go into the open file's folder, or the Vault's top.
+  const uploadInput = h("input", { type: "file", multiple: true, hidden: true });
+  uploadInput.addEventListener("change", async () => {
+    const files = [...(uploadInput.files ?? [])];
+    uploadInput.value = "";
+    if (!files.length) return;
+    const folder = currentFolder();
+    let saved = 0;
+    for (const file of files) {
+      try {
+        await api.upload(`/api/vault/upload?folder=${encodeURIComponent(folder)}`, file);
+        saved += 1;
+      } catch (error) {
+        toast(`${file.name}: ${error.message}`);
+      }
+    }
+    if (saved) {
+      await loadFolder(folder);
+      st.expanded.add(folder);
+      renderTree();
+      toast(saved === 1 ? `Saved in ${folder || "the Vault"}.` : `${saved} files saved in ${folder || "the Vault"}.`);
+    }
+  });
+  addMenu.after(uploadInput);
   addBtn.addEventListener("click", (event) => {
     event.stopPropagation();
     if (!addMenu.hidden) {
@@ -511,6 +538,10 @@ export function renderVault(route) {
         } catch (error) {
           toast(error.message);
         }
+      } }),
+      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "Upload files", onclick: () => {
+        addMenu.hidden = true;
+        uploadInput.click();
       } }),
       h("button", { class: "menu-item", type: "button", role: "menuitem", text: "New folder", onclick: async () => {
         addMenu.hidden = true;
