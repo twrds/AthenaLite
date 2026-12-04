@@ -27,7 +27,7 @@ BINARY = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".icns", ".webp", ".woff", ".
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 SAFE_EMAIL_DOMAINS = re.compile(r"(^|\.)(example|test|invalid|localhost)$|^example\.(com|org|net)$|^users\.noreply\.github\.com$")
 #: Retina image names (icon_32x32@2x.png) look like addresses and are not.
-IMAGE_SCALE = re.compile(r"^\dx\.(png|jpe?g|webp)$")
+IMAGE_SCALE = re.compile(r"^\dx(-\d+)?\.(png|jpe?g|webp)$")
 SECRETS = [
     re.compile(r"sk-[A-Za-z0-9_-]{24,}"),
     re.compile(r"sk-ant-[A-Za-z0-9_-]{16,}"),

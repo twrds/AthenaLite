@@ -34,3 +34,8 @@ desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/backend/*
 !desktop/src-tauri/backend/.gitkeep
+
+# Phone app builds (mobile/)
+mobile/src-tauri/target/
+mobile/src-tauri/gen/schemas/
+mobile/src-tauri/gen/apple/build/

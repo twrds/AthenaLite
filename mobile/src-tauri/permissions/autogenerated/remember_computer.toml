@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remember-computer"
+description = "Enables the remember_computer command without any pre-configured scope."
+commands.allow = ["remember_computer"]
+
+[[permission]]
+identifier = "deny-remember-computer"
+description = "Denies the remember_computer command without any pre-configured scope."
+commands.deny = ["remember_computer"]

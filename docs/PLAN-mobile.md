@@ -112,30 +112,55 @@ Project Athena today. The desktop layout does not change.
 
 ## Part 2 (0.9.0): the phone app
 
-### Stage 4: what the computer needs
+### Stage 4: what the computer needs (built)
 
 - **A key for the app.** Sign-in today puts the device key in an HttpOnly cookie (`pa_device`). The app signs in
   with the same six-digit code and gets the key in the answer instead (`POST /api/devices/signin` with
-  `"client": "app"`). It sends it as `Authorization: Bearer`. `core/middleware.py` accepts either. Signing out or
-  removing the device on the computer ends both.
-- **Requests from the app.** The app's pages come from `tauri://localhost` (iOS) and `http://tauri.localhost`
-  (Android). The computer answers those two origins, only with a key, and nothing else across origins.
-- **One scan to connect.** Add a device shows one QR code with the address and the code
-  (`projectathena://connect?url=...&code=...`). The app scans it, connects and signs in. The address alone stays
-  for a browser.
-- **Versions.** `GET /api/version` says the computer's version and the oldest app it works with. The app says
-  "Update Project Athena on the computer" or "Update this app" before anything breaks.
+  `"client": "app"`, no cookie set). It sends it as `Authorization: Bearer`. `core/middleware.py` (`device_key`)
+  accepts either. Signing out or removing the device on the computer ends both.
+- **No requests across origins.** The plan was to answer the app's own origins (`tauri://localhost`,
+  `http://tauri.localhost`). The relay below made that unneeded: every request reaches the computer from the app
+  itself, so the computer still answers no other origin.
+- **One scan to connect.** While remote access is on, Add a device shows a QR code with the address and the code
+  (`projectathena://connect?url=...&code=...`, `src/remote.py` `connect_link`). The phone's camera opens the app,
+  which connects and signs in. The address and the code alone stay for a browser.
+- **Versions.** `GET /api/version` (open without a key) says the computer's version and the oldest app it works
+  with (`core/config.py` `MIN_APP`). The app says "Update Project Athena on the computer" or "Update this app"
+  before anything breaks.
 
-### Stage 5: the app
+### Stage 5: the app (built; iPhone checked in the simulator, Android waiting for its tools)
 
-- `mobile/` with its own Tauri project: no backend inside, `static/` copied in at build time, one setting for the
-  computer's address.
-- Connect, Sign in, Can't reach the computer (Tailscale off, the computer asleep, Project Athena quit; tries again
-  when the network changes).
-- The key in the Keychain or Keystore. App lock with Face ID or a fingerprint (Tauri's biometric plugin), off by
-  default. Haptics on send and on long-press.
-- Notifications while the app is open, when a chat or a run finishes (Tauri's notification plugin).
-- Camera and Photos through the file picker, which both systems already offer.
+**Decision: the app shows the computer's own pages through a relay on the phone.** Copying `static/` into the app
+was the plan. It would make the phone layout one version behind the computer after every update, and every
+link, picture, the live stream and the apps' frames would need rewriting for another origin. Instead:
+
+- The app bundles only its own screens (`mobile/ui/`): Connect, Sign in, Can't reach, An update is needed, Locked.
+- After sign-in, `mobile/src-tauri/src/relay.rs` starts a small web server on the phone's loopback
+  (`127.0.0.1`, a port picked at start). It passes every request on to the computer with the key as
+  `Authorization: Bearer`, and the window opens the computer's pages through it. The phone layout always matches
+  the computer's version.
+- Only the app's window may use it: the window opens `/__athena/start?t=<secret>` once, made fresh at each start,
+  which sets an HttpOnly cookie (`SameSite=Lax`, since the app itself opens that first page). A request without
+  it gets 403. The page's cookies, `Authorization`, `Origin`, `Host` and `Sec-Fetch-*` stay on the phone; the
+  computer's `Set-Cookie` stays off it. The key never reaches the page.
+- When the computer answers 401, or the page signs this phone out, the relay forgets the key, answers every
+  later request as signed out (so the page's own reload cannot land on the web sign-in) and the app shows Sign
+  in with the reason. A page load that cannot reach the computer shows Can't reach, which tries again every 10
+  seconds and when the network comes back.
+- Requests to the computer leave from Rust, not the web view, so iOS's App Transport Security does not apply to
+  them: an `http://` Headscale address works with no exception. `Info.ios.plist` allows only local networking
+  (for the loopback relay). This settles the first risk below.
+- The key: the Keychain on iPhone (`keyring`), a private file of the app on Android (`store.rs`).
+- The app's own screens may call every command; the computer's pages (capabilities `workspace*.json`, remote
+  `http://127.0.0.1:*`) may only send notifications, tap the haptic engine, ask for Face ID and read or change
+  the app lock. `tests/test_mobile.py` guards this.
+- On the computer's pages (`static/js/native.js`, nothing in a browser): a light tap on send; notifications,
+  asked for on the first send and shown when an answer finishes while the app is in the background; App lock in
+  Settings, This phone (Face ID, Touch ID or a fingerprint, with the passcode as fallback), off by default.
+- A new chat on a phone no longer opens the keyboard by itself, and sheets stay below the status bar and above
+  the keyboard (`static/css/phone.css`).
+- Camera and Photos come through the file picker, which both systems already offer (usage strings in
+  `Info.ios.plist`).
 
 ### Stage 6: share to Project Athena
 
@@ -152,9 +177,9 @@ Project Athena today. The desktop layout does not change.
 
 ## Risks and checks
 
-- **Headscale has no HTTPS certificates**, so those users connect to `http://` and a 100.x address. iOS blocks plain
-  HTTP unless the app declares an exception, and App Review may ask why. Checked first in stage 5 with a Headscale
-  test; the fallback is to ask Headscale users for a certificate of their own.
+- **Headscale has no HTTPS certificates**, so those users connect to `http://` and a 100.x address. Settled by the
+  relay (stage 5): the app's requests leave from Rust, which App Transport Security does not cover, so no
+  exception is declared.
 - **Tauri mobile is younger than Tauri desktop.** Stage 5 starts with a bare app on a real iPhone and Android phone
   before anything else is built on it.
 - **The app and the computer drift apart.** The version check above, and the API only grows: new fields are added,

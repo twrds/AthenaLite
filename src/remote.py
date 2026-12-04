@@ -32,6 +32,7 @@ import sys
 import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from core import config
 
@@ -276,6 +277,14 @@ def origins() -> set[str]:
         if not _state["on"]:
             return set()
         return {f"{scheme}://{host}" for host in _state["hosts"] for scheme in ("https", "http")}
+
+
+APP_SCHEME = "projectathena"
+
+
+def connect_link(url: str, code: str) -> str:
+    """What the phone app scans: the computer's address and a sign-in code."""
+    return f"{APP_SCHEME}://connect?{urlencode({'url': url, 'code': code})}"
 
 
 def qr_svg(text: str) -> str:

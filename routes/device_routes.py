@@ -48,6 +48,9 @@ def sign_in(request: Request, payload: dict[str, Any] = Body(...), db: Session =
                             content={"error": {"kind": exc.kind, "message": exc.message}})
     netlog.note_device(device.name, login)
     live.publish("devices", {"added": device.id})
+    if payload.get("client") == "app":
+        # The phone app keeps the key in the Keychain or Keystore and sends it as a Bearer key.
+        return JSONResponse({"device": devices.as_dict(device, device.id), "key": key})
     response = JSONResponse({"device": devices.as_dict(device, device.id)})
     https = _header(request, "x-forwarded-proto").lower() == "https"
     response.set_cookie(devices.COOKIE, key, max_age=devices.COOKIE_SECONDS, httponly=True, samesite="strict",
@@ -75,8 +78,14 @@ def device_list(request: Request, db: Session = Depends(get_db)) -> dict[str, An
 
 @router.post("/devices/code")
 def device_code() -> dict[str, Any]:
-    """A six-digit code for two minutes, to sign in one new device."""
-    return devices.new_code()
+    """A six-digit code for two minutes, to sign in one new device. While remote access is on, also the
+    link the phone app scans to connect and sign in at once."""
+    code = devices.new_code()
+    saved = remote.snapshot()
+    if saved["on"] and saved["url"]:
+        code["link"] = remote.connect_link(saved["url"], code["code"])
+        code["qr"] = remote.qr_svg(code["link"])
+    return code
 
 
 @router.delete("/devices/code")

@@ -109,6 +109,20 @@ is under the GPL or AGPL.
 | Python | PSF-2.0 | the interpreter inside the packaged backend |
 | WebView2 (Windows), WebKit (macOS), WebKitGTK (Linux) | the system's own | the window's web view comes with the system and is not shipped |
 
+## Phone app (iPhone and Android, `mobile/`)
+
+| Component | Licence | Notes |
+|---|---|---|
+| Tauri (tauri, tauri-build, tauri-runtime-wry, wry, tao) | MIT or Apache-2.0 | the app around the web view |
+| tauri-plugin-deep-link, tauri-plugin-notification, tauri-plugin-biometric, tauri-plugin-haptics | MIT or Apache-2.0 | the QR code link, notifications, the app lock, a light tap on send |
+| hyper, hyper-util, http-body-util, bytes, futures-util, tokio | MIT | the relay on the phone's loopback (`mobile/src-tauri/src/relay.rs`) |
+| reqwest, rustls, url | MIT or Apache-2.0 (rustls also ISC) | the connection to the computer |
+| webpki-roots | CDLA-Permissive-2.0 | the root certificates for https addresses |
+| keyring | MIT or Apache-2.0 | the device key in the Keychain on iPhone |
+| getrandom, subtle, serde, serde_json | MIT or Apache-2.0 (subtle BSD-3-Clause) | the relay's secret and comparing it |
+| Other Rust crates the above use | MIT, Apache-2.0, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, 0BSD, CC0-1.0, CDLA-Permissive-2.0 or MPL-2.0 | the full list is `mobile/src-tauri/Cargo.lock`. The MPL-2.0 ones (cssparser, cssparser-macros, selectors, dtoa-short, option-ext) are used unmodified. Crates offered under a choice of licences that includes LGPL or BSL (r-efi, ryu) are used under MIT or Apache-2.0 |
+| WebKit (iPhone), Android System WebView | the system's own | the web view comes with the phone and is not shipped |
+
 ## Browser code (installed with the app)
 
 One bundled file, `static/vendor/prosemirror/prosemirror.js`, is the rich text editor of the Notes

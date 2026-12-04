@@ -9,6 +9,7 @@ import { api } from "../api.js";
 import { h } from "../dom.js";
 import { icon } from "../icons.js";
 import { modelName } from "../modelmenu.js";
+import * as native from "../native.js";
 import * as store from "../store.js";
 import { toast } from "../ui.js";
 import { segmented, switchButton } from "./chatsheets.js";
@@ -47,6 +48,17 @@ export function renderPhoneSettings({ onLayout } = {}) {
       toast(error.message);
     }
   };
+  // Inside the phone app: the app lock, read from the app once Settings opens.
+  const lockSwitch = native.inApp() ? switchButton(false, async (on) => {
+    try {
+      await native.setLock(on);
+      toast(on ? "The app asks for Face ID or a fingerprint when it opens." : "The app lock is off.");
+    } catch (error) {
+      lockSwitch.setAttribute("aria-checked", String(!on));
+      toast(error?.message ?? "The app lock did not change.");
+    }
+  }, "App lock") : null;
+  if (lockSwitch) native.lockOn().then((on) => lockSwitch.setAttribute("aria-checked", String(on)));
   const model = boot.model;
   const address = (session.host ?? [])[0];
   const el = h("section", { class: "view p-settings", "aria-labelledby": "view-title" },
@@ -74,7 +86,8 @@ export function renderPhoneSettings({ onLayout } = {}) {
       h("div", { class: "p-grp" },
         h("div", { class: "p-row-wrap" }, row("contrast", "Appearance"),
           h("div", { class: "p-row-below" }, segmented(LOOKS, window.__athenaTheme?.get() ?? "system",
-            (value) => window.__athenaTheme?.set(value), "Appearance")))),
+            (value) => window.__athenaTheme?.set(value), "Appearance"))),
+        lockSwitch ? row("key", "App lock", { sub: "Face ID or a fingerprint when the app opens", value: lockSwitch }) : null),
       h("div", { class: "p-glabel", text: "More" }),
       h("div", { class: "p-grp" },
         row("out", "Full version", { sub: "Agents, Mail, Calendar and the rest", value: icon("chevron", { size: 16 }),

@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "screens-mobile",
+  "description": "The app lock on the app's own screens: Face ID, Touch ID or a fingerprint.",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "iOS",
+    "android"
+  ],
+  "permissions": [
+    "biometric:allow-authenticate"
+  ]
+}

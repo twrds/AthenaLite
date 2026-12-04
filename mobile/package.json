@@ -1,0 +1,13 @@
+{
+  "name": "project-athena-mobile",
+  "private": true,
+  "type": "module",
+  "description": "Build tools for the Project Athena phone app (iPhone and Android): only the Tauri command line.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.4"
+  }
+}

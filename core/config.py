@@ -23,7 +23,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "0.8.1"
+VERSION = "0.9.0"
+#: The oldest phone app (mobile/) this computer works with; the app holds the oldest computer it works with.
+MIN_APP = "0.9.0"
 APP_NAME = "Project Athena"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7300

@@ -1,0 +1,49 @@
+[package]
+name = "project-athena-mobile"
+# The app's version is in tauri.conf.json (the phone app has its own, apart from core/config.py).
+version = "0.9.0"
+description = "Project Athena for iPhone and Android: its own sign-in screens, then the workspace from your computer"
+license = "Apache-2.0"
+edition = "2021"
+publish = false
+
+# The app holds no backend. It keeps the computer's address and its device key, and runs a
+# small relay on the phone's loopback that passes the workspace through to the computer
+# with the key added (src/relay.rs). Everything else is the computer's own pages.
+
+[lib]
+name = "project_athena_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "rt", "macros", "time"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "http2"] }
+url = "2"
+getrandom = "0.2"
+subtle = "2"
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+tauri-plugin-biometric = "2"
+tauri-plugin-haptics = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+opt-level = "s"

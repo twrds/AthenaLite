@@ -1,0 +1,464 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2FF7310C5F18C3F22B048EE8 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7B5282D269029D36A17CD1DB /* CoreGraphics.framework */; };
+		5793EACCE224054D904181C6 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 09B16B6F71974F9F09A662B0 /* Metal.framework */; };
+		738AD066AECBDC1B5D571C79 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D3EDAB227A98ED8F84BFC73 /* UIKit.framework */; };
+		8CB0F4CECE4A323C8FCE76E0 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 6B045694EAA4BD5C7273ADB3 /* LaunchScreen.storyboard */; };
+		8CCEFF24C6C2A5B43A4AB3EB /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A32FB20C04361A3DE777CFA4 /* WebKit.framework */; };
+		AA43EB2D55CD3FA9D925C248 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7FB8D1E8DFCD034FE3CC3A5E /* libapp.a */; };
+		C8001486F769B62C8B0B2BD0 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = CD121C86CBEA2B71F8A57690 /* main.mm */; };
+		D3E180457815ACB053E3131A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1E950B8933A54158238C783 /* Assets.xcassets */; };
+		D4D13C0BE5A1204162F350EE /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 0AFE2FA50C686EA9E74D0522 /* assets */; };
+		DBF4EB25898EACB4FFBCC424 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 41D5E983DED4BB79F0750AEA /* QuartzCore.framework */; };
+		F0831024EEB4EEECDF9E17DE /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CF823AEB68E3616D99E206FA /* MetalKit.framework */; };
+		F0FDC97E2BAEBC6EC1B3BC18 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E5C84E807DDC2B6B7F7E6562 /* Security.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		09B16B6F71974F9F09A662B0 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		0AFE2FA50C686EA9E74D0522 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		1753ED9BFC00DDE40CF702B7 /* project-athena-mobile_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "project-athena-mobile_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		2B0702BFFAD77F7813D68441 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		2E0D7A419E6455965FF77BE5 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		2F8101B45B0BDC64D64BC9B5 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		41D5E983DED4BB79F0750AEA /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		5D3EDAB227A98ED8F84BFC73 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		6B045694EAA4BD5C7273ADB3 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		7546766A7401DEBEED78AB7F /* store.rs */ = {isa = PBXFileReference; path = store.rs; sourceTree = "<group>"; };
+		769A0BBC15D2C8D53A2B2A9F /* relay.rs */ = {isa = PBXFileReference; path = relay.rs; sourceTree = "<group>"; };
+		7B5282D269029D36A17CD1DB /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		7FB8D1E8DFCD034FE3CC3A5E /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		A32FB20C04361A3DE777CFA4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		A370BF6E9DFBE5AC5DA17621 /* project-athena-mobile_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "project-athena-mobile_iOS.entitlements"; sourceTree = "<group>"; };
+		CD121C86CBEA2B71F8A57690 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		CF823AEB68E3616D99E206FA /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		D1E950B8933A54158238C783 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		DCE2D8A33B3C6945D58B31DA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E5C84E807DDC2B6B7F7E6562 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F125AFEAEC0D870E32A63865 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA43EB2D55CD3FA9D925C248 /* libapp.a in Frameworks */,
+				2FF7310C5F18C3F22B048EE8 /* CoreGraphics.framework in Frameworks */,
+				5793EACCE224054D904181C6 /* Metal.framework in Frameworks */,
+				F0831024EEB4EEECDF9E17DE /* MetalKit.framework in Frameworks */,
+				DBF4EB25898EACB4FFBCC424 /* QuartzCore.framework in Frameworks */,
+				F0FDC97E2BAEBC6EC1B3BC18 /* Security.framework in Frameworks */,
+				738AD066AECBDC1B5D571C79 /* UIKit.framework in Frameworks */,
+				8CCEFF24C6C2A5B43A4AB3EB /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		017F8216F50DE972C09EF274 /* project-athena-mobile_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				DCE2D8A33B3C6945D58B31DA /* Info.plist */,
+				A370BF6E9DFBE5AC5DA17621 /* project-athena-mobile_iOS.entitlements */,
+			);
+			path = "project-athena-mobile_iOS";
+			sourceTree = "<group>";
+		};
+		294150F71C00848617FD68E0 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				7B5282D269029D36A17CD1DB /* CoreGraphics.framework */,
+				7FB8D1E8DFCD034FE3CC3A5E /* libapp.a */,
+				09B16B6F71974F9F09A662B0 /* Metal.framework */,
+				CF823AEB68E3616D99E206FA /* MetalKit.framework */,
+				41D5E983DED4BB79F0750AEA /* QuartzCore.framework */,
+				E5C84E807DDC2B6B7F7E6562 /* Security.framework */,
+				5D3EDAB227A98ED8F84BFC73 /* UIKit.framework */,
+				A32FB20C04361A3DE777CFA4 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		294510738CD8B789A74C65D1 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		3525075687601107C58635D3 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				8670CAA88358B3259236A8F2 /* project-athena-mobile */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		50AF3FDC222469741F9208A4 /* src */ = {
+			isa = PBXGroup;
+			children = (
+				2F8101B45B0BDC64D64BC9B5 /* lib.rs */,
+				2E0D7A419E6455965FF77BE5 /* main.rs */,
+				769A0BBC15D2C8D53A2B2A9F /* relay.rs */,
+				7546766A7401DEBEED78AB7F /* store.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		8670CAA88358B3259236A8F2 /* project-athena-mobile */ = {
+			isa = PBXGroup;
+			children = (
+				CD121C86CBEA2B71F8A57690 /* main.mm */,
+				AB67E48508972EFC8834A26B /* bindings */,
+			);
+			path = "project-athena-mobile";
+			sourceTree = "<group>";
+		};
+		AB67E48508972EFC8834A26B /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				2B0702BFFAD77F7813D68441 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		D6FA7688D693FD7362DD3DBE /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1753ED9BFC00DDE40CF702B7 /* project-athena-mobile_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F2806A8FD87E43F7C4567F9C = {
+			isa = PBXGroup;
+			children = (
+				0AFE2FA50C686EA9E74D0522 /* assets */,
+				D1E950B8933A54158238C783 /* Assets.xcassets */,
+				6B045694EAA4BD5C7273ADB3 /* LaunchScreen.storyboard */,
+				294510738CD8B789A74C65D1 /* Externals */,
+				017F8216F50DE972C09EF274 /* project-athena-mobile_iOS */,
+				3525075687601107C58635D3 /* Sources */,
+				50AF3FDC222469741F9208A4 /* src */,
+				294150F71C00848617FD68E0 /* Frameworks */,
+				D6FA7688D693FD7362DD3DBE /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5F441ABFA4283FD1FB5B35C2 /* project-athena-mobile_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6A8C0ECC957145D50003029B /* Build configuration list for PBXNativeTarget "project-athena-mobile_iOS" */;
+			buildPhases = (
+				C64B92CDD88A2BF645C5D272 /* Build Rust Code */,
+				2B3CE7998C0D4D36F3668568 /* Sources */,
+				8B3196452C1A0B6530AB479C /* Resources */,
+				F125AFEAEC0D870E32A63865 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "project-athena-mobile_iOS";
+			packageProductDependencies = (
+			);
+			productName = "project-athena-mobile_iOS";
+			productReference = 1753ED9BFC00DDE40CF702B7 /* project-athena-mobile_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		90F5FD6960774111F036F1A4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = AFEABA3DE071ED0B19F5E446 /* Build configuration list for PBXProject "project-athena-mobile" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = F2806A8FD87E43F7C4567F9C;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D6FA7688D693FD7362DD3DBE /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5F441ABFA4283FD1FB5B35C2 /* project-athena-mobile_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8B3196452C1A0B6530AB479C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3E180457815ACB053E3131A /* Assets.xcassets in Resources */,
+				8CB0F4CECE4A323C8FCE76E0 /* LaunchScreen.storyboard in Resources */,
+				D4D13C0BE5A1204162F350EE /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C64B92CDD88A2BF645C5D272 /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "npm run -- tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2B3CE7998C0D4D36F3668568 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C8001486F769B62C8B0B2BD0 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		05AC85595269C947EBB04839 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		596BED44C9E9767F9D593DF2 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "project-athena-mobile_iOS/project-athena-mobile_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "project-athena-mobile_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.athenalite.mobile;
+				PRODUCT_NAME = "Project Athena";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		C2234785625803BA3566B3AF /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+		FDB187C6E2DC2FB778864391 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "project-athena-mobile_iOS/project-athena-mobile_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "project-athena-mobile_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.athenalite.mobile;
+				PRODUCT_NAME = "Project Athena";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6A8C0ECC957145D50003029B /* Build configuration list for PBXNativeTarget "project-athena-mobile_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				596BED44C9E9767F9D593DF2 /* debug */,
+				FDB187C6E2DC2FB778864391 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		AFEABA3DE071ED0B19F5E446 /* Build configuration list for PBXProject "project-athena-mobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2234785625803BA3566B3AF /* debug */,
+				05AC85595269C947EBB04839 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 90F5FD6960774111F036F1A4 /* Project object */;
+}

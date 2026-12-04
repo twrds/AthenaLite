@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "screens",
+  "description": "The app's own screens (ui/): connect to the computer, sign in, the app lock. They keep the address and the key through the app's commands.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-saved",
+    "allow-check",
+    "allow-sign-in",
+    "allow-remember-computer",
+    "allow-set-lock",
+    "allow-forget",
+    "allow-open",
+    "notification:default",
+    "deep-link:default"
+  ]
+}

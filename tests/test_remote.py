@@ -420,3 +420,79 @@ def test_the_middleware_gate_by_itself() -> None:
     assert middleware.remote_gate("GET", "/staticx", {})[0] == "signin"
     assert middleware.remote_gate("POST", "/mcp", {})[0] == "host-only"
     assert time.time() > 0
+
+
+# The phone app (docs/PLAN-mobile.md, stage 4).
+
+
+def app_sign_in(client, name: str = "Sam's iPhone") -> str:
+    code = client.post("/api/devices/code").json()["code"]
+    client.cookies.clear()
+    response = client.post("/api/devices/signin", json={"code": code, "name": name, "client": "app"}, headers=tailnet())
+    assert response.status_code == 200, response.text
+    assert "set-cookie" not in response.headers, "the app keeps its key itself"
+    return response.json()["key"]
+
+
+def bearer(key: str) -> dict[str, str]:
+    return tailnet({"Authorization": f"Bearer {key}"})
+
+
+def test_the_app_gets_its_key_in_the_answer_and_sends_it_as_bearer(client, fake: Path) -> None:
+    turn_on(client)
+    key = app_sign_in(client)
+    assert len(key) > 30
+    assert client.get("/api/state", headers=bearer(key)).status_code == 200
+    session = client.get("/api/session", headers=bearer(key)).json()
+    assert session["signedIn"] and session["device"]["name"] == "Sam's iPhone"
+    assert client.get("/api/state", headers=bearer("not-the-key")).status_code == 401
+    assert client.get("/api/state", headers=tailnet({"Authorization": f"Basic {key}"})).status_code == 401
+
+
+def test_signing_out_or_removing_ends_the_app_key(client, fake: Path) -> None:
+    turn_on(client)
+    key = app_sign_in(client)
+    assert client.post("/api/devices/signout", headers=bearer(key)).status_code == 200
+    assert client.get("/api/state", headers=bearer(key)).status_code == 401
+    key = app_sign_in(client)
+    device_id = client.get("/api/devices").json()["devices"][0]["id"]
+    assert client.delete(f"/api/devices/{device_id}").status_code == 200
+    assert client.get("/api/state", headers=bearer(key)).status_code == 401
+
+
+def test_the_app_key_changes_nothing_only_the_host_may(client, fake: Path) -> None:
+    turn_on(client)
+    key = app_sign_in(client)
+    assert client.post("/api/remote/off", headers=bearer(key)).status_code == 403
+    assert client.post("/api/devices/code", headers=bearer(key)).status_code == 403
+
+
+def test_the_version_is_open_to_the_app_before_signing_in(client, fake: Path) -> None:
+    from core import config
+
+    turn_on(client)
+    answer = client.get("/api/version", headers=tailnet())
+    assert answer.status_code == 200
+    assert answer.json() == {"version": config.VERSION, "minApp": config.MIN_APP}
+
+
+def test_add_a_device_gives_the_link_the_app_scans(client, fake: Path) -> None:
+    from urllib.parse import parse_qs, urlparse
+
+    code = client.post("/api/devices/code").json()
+    assert "link" not in code and "qr" not in code, "remote access is off: nothing to scan"
+    turn_on(client)
+    code = client.post("/api/devices/code").json()
+    link = urlparse(code["link"])
+    assert (link.scheme, link.netloc) == ("projectathena", "connect")
+    assert parse_qs(link.query) == {"url": [f"https://{TAILNET}"], "code": [code["code"]]}
+    assert code["qr"].startswith("<svg")
+
+
+def test_the_gate_reads_a_bearer_key_before_the_cookie() -> None:
+    from core import middleware
+
+    assert middleware.device_key({"authorization": "Bearer abc", "cookie": "pa_device=xyz"}) == "abc"
+    assert middleware.device_key({"authorization": "bearer  abc "}) == "abc"
+    assert middleware.device_key({"cookie": "a=1; pa_device=xyz"}) == "xyz"
+    assert middleware.device_key({"authorization": "Bearer "}) == ""

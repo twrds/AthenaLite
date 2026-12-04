@@ -30,7 +30,8 @@ const routes = {
   },
   "POST /api/remote/off": () => { remote = { ...remote, on: false, url: "", address: "", qr: "" }; return view(); },
   "GET /api/devices": () => ({ devices: deviceList, code: null }),
-  "POST /api/devices/code": () => ({ code: "481516", expiresAt: Date.now() + 120_000, seconds: 120 }),
+  "POST /api/devices/code": () => ({ code: "481516", expiresAt: Date.now() + 120_000, seconds: 120,
+    link: "projectathena://connect?url=https%3A%2F%2Fmini.tail1234.ts.net&code=481516", qr: "<svg xmlns='http://www.w3.org/2000/svg'></svg>" }),
   "DELETE /api/devices/d2": () => { deviceList = deviceList.filter((d) => d.id !== "d2"); return { ok: true }; },
   "POST /api/devices/signin": (body) => signInAnswer(body),
   "POST /api/devices/signout": () => ({ ok: true }),
@@ -97,6 +98,10 @@ await test("Turn on shows the address and its QR code, then Add a device shows a
   await settle();
   assert.equal(text(pane().querySelector(".code-digits")), "481 516");
   assert.match(text(pane()), /Works for 1[12][0-9] more seconds, for one device\./);
+  const appQr = pane().querySelector("img.app-qr");
+  assert.equal(appQr.getAttribute("alt"), "QR code for the Project Athena phone app");
+  assert.ok(appQr.getAttribute("src").startsWith("data:image/svg+xml"));
+  assert.match(text(pane()), /In the Project Athena phone app, scan the QR code to connect and sign in at once\./);
 });
 
 await test("the device list: each device with when it was last seen, and Remove", async () => {

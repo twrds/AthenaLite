@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- The window opens the computer's pages through the app's relay on 127.0.0.1. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>The app lock opens Project Athena with Face ID.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a picture to send in a chat or keep in the Vault.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pick a photo to send in a chat or keep in the Vault.</string>
+</dict>
+</plist>

@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "workspace-mobile",
+  "description": "The computer's pages on a phone: a light tap of the haptic engine on send, and Face ID or a fingerprint to turn the app lock on.",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "iOS",
+    "android"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*"
+    ]
+  },
+  "permissions": [
+    "haptics:allow-impact-feedback",
+    "biometric:allow-authenticate"
+  ]
+}

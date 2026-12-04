@@ -179,6 +179,16 @@ phone or both (yellow: may work on a phone). Full version is in Settings. Add it
 open it like an app. Settings that belong to the computer (model servers,
 connections, updates, remote access) can be seen from another device and changed only on the computer.
 
+### The phone app
+
+The Project Athena app for iPhone and Android shows the same phone layout, straight from your
+computer, so it is always the computer's version. In the app, Add a device on the computer shows a QR
+code: scan it with the phone's camera and the app connects and signs in at once. The app keeps its
+key in the phone's Keychain (iPhone) or its own private storage (Android), gives a light tap when you
+send, tells you when an answer is ready while the app is in the background, and can ask for Face ID
+or a fingerprint when it opens (Settings, App lock). The app needs Project Athena 0.9.0 or later on
+the computer. Building it yourself: `mobile/README.md`.
+
 ## Use it from Claude Desktop
 
 Settings, Claude Desktop, **Install in Claude Desktop**. Project Athena builds a small extension

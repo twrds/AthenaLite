@@ -1,0 +1,69 @@
+/**
+ * The phone app (mobile/, docs/PLAN-mobile.md stage 5). When this page runs inside it:
+ *
+ * - a light tap of the haptic engine when a message is sent;
+ * - a notification when an answer finishes while the app is in the background (asked for the
+ *   first time a message is sent, never out of the blue);
+ * - the app lock (Face ID, Touch ID or a fingerprint when the app opens), in Settings.
+ *
+ * In a browser each of these does nothing. The page reaches the app through Tauri's bridge,
+ * which the app allows only for haptics, notifications, the lock and reading its own settings
+ * (mobile/src-tauri/capabilities/workspace*.json).
+ */
+
+const bridge = () => globalThis.window?.__TAURI_INTERNALS__;
+
+/** True inside the phone app. */
+export const inApp = () => typeof bridge()?.invoke === "function";
+
+const call = (command, args) => bridge().invoke(command, args);
+
+/** A light tap, on send. */
+export function tap() {
+  if (!inApp()) return;
+  Promise.resolve(call("plugin:haptics|impact_feedback", { style: "light" })).catch(() => {});
+}
+
+const notifications = () => (typeof globalThis.Notification === "function" ? globalThis.Notification : null);
+
+/** Ask once for notifications, when the first message is sent in the app. */
+export async function askToNotify() {
+  const N = notifications();
+  if (!inApp() || !N || N.permission !== "default") return;
+  try {
+    await N.requestPermission();
+  } catch {
+    /* asked again next time */
+  }
+}
+
+/** A notification, only while the app is in the background and only if allowed. */
+export function notify(title, body) {
+  const N = notifications();
+  if (!inApp() || !N || N.permission !== "granted" || !document.hidden) return false;
+  new N(title, { body });
+  return true;
+}
+
+/** A chat stopped running (`live:chats` with running false): say so if the app is in the background. */
+export function chatFinished(event, chats = []) {
+  if (event?.running !== false || !event.id) return false;
+  const chat = chats.find((c) => c.id === event.id);
+  return notify("Answer ready", chat?.title ? `In ${chat.title}` : "Open Project Athena to read it.");
+}
+
+/** Whether the app lock is on. */
+export async function lockOn() {
+  if (!inApp()) return false;
+  try {
+    return Boolean((await call("saved"))?.lock);
+  } catch {
+    return false;
+  }
+}
+
+/** Turn the app lock on (after Face ID or a fingerprint says it works) or off. */
+export async function setLock(on) {
+  if (on) await call("plugin:biometric|authenticate", { reason: "Turn on the app lock", allowDeviceCredential: true });
+  await call("set_lock", { on });
+}

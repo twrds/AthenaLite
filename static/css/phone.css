@@ -76,9 +76,11 @@
 
 /* Sheets from the bottom. */
 .p-sheet-layer { position: fixed; inset: 0; z-index: 60; }
+/* With the keyboard up, the sheet stays in the part of the screen that shows (as .app.phone does). */
+.app.phone .p-sheet-layer { top: var(--vvtop, 0px); bottom: auto; height: var(--vvh, 100%); }
 .p-scrim { position: absolute; inset: 0; background: var(--scrim); animation: p-fade .25s var(--ease); }
-.p-sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; max-height: calc(100% - 56px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: 28px 28px 0 0; background: var(--surface); animation: p-rise .42s var(--ease); transition: transform .3s var(--ease); }
-.p-sheet.tall { top: 56px; }
+.p-sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; max-height: calc(100% - 56px - env(safe-area-inset-top)); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: 28px 28px 0 0; background: var(--surface); animation: p-rise .42s var(--ease); transition: transform .3s var(--ease); }
+.p-sheet.tall { top: calc(56px + env(safe-area-inset-top)); }
 .p-sheet.dragging { transition: none; }
 .p-sheet-layer.closing .p-sheet { animation: p-sink .26s var(--ease) forwards; }
 .p-sheet-layer.closing .p-scrim { animation: p-fade-out .26s var(--ease) forwards; }

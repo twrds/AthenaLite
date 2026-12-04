@@ -12,6 +12,7 @@
 import { api } from "./api.js";
 import { $, h, mount } from "./dom.js";
 import * as live from "./live.js";
+import * as native from "./native.js";
 import { AREAS, renderRail } from "./rail.js";
 import * as store from "./store.js";
 import { toast } from "./ui.js";
@@ -201,7 +202,8 @@ function wireLive() {
     }, 250);
   });
   let chatsTimer = null;
-  store.on("live:chats", () => {
+  store.on("live:chats", (event) => {
+    native.chatFinished(event, store.state.chats ?? []);
     clearTimeout(chatsTimer);
     chatsTimer = setTimeout(loadSessions, 200);
   });

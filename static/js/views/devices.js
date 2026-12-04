@@ -128,10 +128,15 @@ export function devicesSection() {
         h("span", { class: "sp" }),
         h("button", { class: "btn sm", type: "button", text: "Add a device", disabled: st.busy || null, onclick: newCode }));
     }
-    return h("div", { class: "pad device-code" },
+    const digits = h("div", { class: "device-code" },
       h("div", { class: "faint small", text: "Enter this code on the new device:" }),
       h("div", { class: "code-digits", "aria-label": `Code ${st.code.code.split("").join(" ")}`, text: `${st.code.code.slice(0, 3)} ${st.code.code.slice(3)}` }),
-      h("div", { class: "faint small code-left", text: `Works for ${left} more ${left === 1 ? "second" : "seconds"}, for one device.` }));
+      h("div", { class: "faint small code-left", text: `Works for ${left} more ${left === 1 ? "second" : "seconds"}, for one device.` }),
+      st.code.qr ? h("div", { class: "faint small", text: "In the Project Athena phone app, scan the QR code to connect and sign in at once." }) : null);
+    if (!st.code.qr) return h("div", { class: "pad" }, digits);
+    return h("div", { class: "pad reach-on" },
+      h("img", { class: "qr app-qr", alt: "QR code for the Project Athena phone app", src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(st.code.qr)}` }),
+      digits);
   };
 
   const reachCard = () => {

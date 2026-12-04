@@ -21,6 +21,12 @@ def health() -> dict[str, Any]:
     return {"ok": True, "version": config.VERSION}
 
 
+@router.get("/version")
+def version() -> dict[str, Any]:
+    """For the phone app: this computer's version and the oldest app it works with."""
+    return {"version": config.VERSION, "minApp": config.MIN_APP}
+
+
 @router.get("/state")
 def state(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {

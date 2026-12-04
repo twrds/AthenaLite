@@ -12,7 +12,8 @@ Three guards on every request:
   refused, so it cannot read anything.
 - **Devices.** A request through the tailnet (its Host is a tailnet name, or
   `tailscale serve` marked it as passed on) needs a device key (src/devices.py),
-  except for the page itself and signing in. Things that change this computer
+  except for the page itself and signing in. A browser sends the key as a
+  cookie; the phone app sends it as `Authorization: Bearer`. Things that change this computer
   (model servers, Docker, folders, the Claude Desktop extension, updates,
   remote access and the device list) can only be changed on it.
 - **Origin check.** A write (POST, PUT, PATCH, DELETE) sent by another web
@@ -63,7 +64,7 @@ _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _PASSED_ON = ("x-forwarded-for", "tailscale-user-login", "tailscale-user-name")
 
 #: What a device reaches before it is signed in: the page itself and signing in.
-OPEN_PAGES = ("/", "/favicon.ico", "/manifest.webmanifest", "/api/session", "/api/health")
+OPEN_PAGES = ("/", "/favicon.ico", "/manifest.webmanifest", "/api/session", "/api/health", "/api/version")
 OPEN_PREFIXES = ("/static/",)
 SIGN_IN = "/api/devices/signin"
 #: Never through the tailnet: Claude Desktop's own endpoint and the extension with its key.
@@ -115,12 +116,20 @@ def _cookie(headers: dict[str, str], name: str) -> str:
     return ""
 
 
+def device_key(headers: dict[str, str]) -> str:
+    """The device key a request carries: `Authorization: Bearer` (the phone app), else the cookie (a browser)."""
+    scheme, _, value = (headers.get("authorization") or "").strip().partition(" ")
+    if scheme.lower() == "bearer" and value.strip():
+        return value.strip()
+    return _cookie(headers, devices.COOKIE)
+
+
 def remote_gate(method: str, path: str, headers: dict[str, str]) -> tuple[str, str, dict[str, str] | None]:
     """For a request through the tailnet: ("ok", "", device), or (kind, message, None) to refuse it."""
     method = method.upper()
     if _under(path, NEVER_REMOTE):
         return "host-only", "This works only on the computer Project Athena runs on.", None
-    device = devices.lookup(_cookie(headers, devices.COOKIE))
+    device = devices.lookup(device_key(headers))
     if device is None:
         if (method in ("GET", "HEAD") and (path in OPEN_PAGES or _under(path, OPEN_PREFIXES))) or (method == "POST" and path == SIGN_IN):
             return "ok", "", None

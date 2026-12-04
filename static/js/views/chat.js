@@ -17,6 +17,7 @@ import { icon } from "../icons.js";
 import { composerBox } from "../composerbox.js";
 import { renderMarkdown } from "../markdown.js";
 import { mentionPalette } from "../mention.js";
+import * as native from "../native.js";
 import { workflowCard } from "./flowrun.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
@@ -366,6 +367,8 @@ function applyEvent(entry, event) {
 
 function send(entry, body, shownReferences = []) {
   entry.running = true;
+  native.tap();
+  native.askToNotify();
   // A message being streamed gets its time when it starts; the saved time replaces it.
   const at = Date.now();
   entry.messages.push(
@@ -802,7 +805,8 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
       attach(entryFor("__new__", []));
       active.delete("__new__");
       renderAll();
-      setTimeout(() => box.focus(), 0);
+      // On a phone the keyboard would cover the new chat at once: it comes up when the box is tapped.
+      if (!wantPhone()) setTimeout(() => box.focus(), 0);
       return;
     }
     const running = active.get(st.id);
