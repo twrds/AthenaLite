@@ -186,8 +186,10 @@ computer, so it is always the computer's version. In the app, Add a device on th
 code: scan it with the phone's camera and the app connects and signs in at once. The app keeps its
 key in the phone's Keychain (iPhone) or its own private storage (Android), gives a light tap when you
 send, tells you when an answer is ready while the app is in the background, and can ask for Face ID
-or a fingerprint when it opens (Settings, App lock). The app needs Project Athena 0.9.0 or later on
-the computer. Building it yourself: `mobile/README.md`.
+or a fingerprint when it opens (Settings, App lock). Share a photo, a file, a link or some text from
+any app to Project Athena and pick where it goes: a new chat, one of your chats, or a folder in the
+Vault. The app needs Project Athena 0.9.0 or later on the computer (0.9.1 for sharing). Building it
+yourself: `mobile/README.md`.
 
 ## Use it from Claude Desktop
 

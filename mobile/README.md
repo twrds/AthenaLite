@@ -47,7 +47,10 @@ Let Xcode sign once for that phone, which registers it and fetches a new profile
 cd src-tauri/gen/apple && xcodebuild -allowProvisioningUpdates -project project-athena-mobile.xcodeproj -scheme project-athena-mobile_iOS -destination id=<the iPhone's identifier> DEVELOPMENT_TEAM=<your team ID> build
 ```
 
-That build itself stops at the Rust step, which is expected: only the signing matters here.
+That build itself stops at the Rust step, which is expected: only the signing matters here. The same run
+registers the Share extension (`app.athenalite.mobile.share`) and the App Group `group.app.athenalite.mobile`
+that it shares with the app, so run it once after updating to a version with sharing, even on a phone that
+already had the app.
 
 Opening the Xcode project and pressing Run does not work on its own: Xcode's build step talks to the
 Tauri command line, which `tauri ios build` or `tauri ios dev` starts.
@@ -73,6 +76,7 @@ build for others needs a signing key of its own (`docs/PLAN-mobile.md`, stage 7)
 
 ## Tests
 
-- `cargo test` in `src-tauri/`: the relay and the address and version checks.
+- `cargo test` in `src-tauri/`: the relay, the share inbox, and the address and version checks.
 - `node tests/mobileapp.test.mjs` (from the repository root): the app's own screens.
+- `node tests/share.test.mjs`: the sheet that asks where a share goes.
 - `python -m pytest tests/test_mobile.py`: what the computer's pages may ask of the app, versions, licences.

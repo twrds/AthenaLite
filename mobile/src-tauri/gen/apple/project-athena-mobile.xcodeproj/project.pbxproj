@@ -10,9 +10,11 @@
 		2FF7310C5F18C3F22B048EE8 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7B5282D269029D36A17CD1DB /* CoreGraphics.framework */; };
 		5793EACCE224054D904181C6 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 09B16B6F71974F9F09A662B0 /* Metal.framework */; };
 		738AD066AECBDC1B5D571C79 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D3EDAB227A98ED8F84BFC73 /* UIKit.framework */; };
+		85E6B6B6C3A0F529827C381E /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CD6251A48DD22B72C2BDD12B /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8CB0F4CECE4A323C8FCE76E0 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 6B045694EAA4BD5C7273ADB3 /* LaunchScreen.storyboard */; };
 		8CCEFF24C6C2A5B43A4AB3EB /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A32FB20C04361A3DE777CFA4 /* WebKit.framework */; };
 		AA43EB2D55CD3FA9D925C248 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7FB8D1E8DFCD034FE3CC3A5E /* libapp.a */; };
+		AD6F4840294CCFB01974DAF4 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26D24DFA31268399B4E25E47 /* ShareViewController.swift */; };
 		C8001486F769B62C8B0B2BD0 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = CD121C86CBEA2B71F8A57690 /* main.mm */; };
 		D3E180457815ACB053E3131A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1E950B8933A54158238C783 /* Assets.xcassets */; };
 		D4D13C0BE5A1204162F350EE /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 0AFE2FA50C686EA9E74D0522 /* assets */; };
@@ -21,13 +23,39 @@
 		F0FDC97E2BAEBC6EC1B3BC18 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E5C84E807DDC2B6B7F7E6562 /* Security.framework */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		B861EEE794CD4D844E7219FB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 90F5FD6960774111F036F1A4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8F0D29AC884A9EFA09C80458;
+			remoteInfo = ShareExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		0E19E73CD6E3554636AC3190 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				85E6B6B6C3A0F529827C381E /* ShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		09B16B6F71974F9F09A662B0 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		0AFE2FA50C686EA9E74D0522 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		1753ED9BFC00DDE40CF702B7 /* project-athena-mobile_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "project-athena-mobile_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		26D24DFA31268399B4E25E47 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		2B0702BFFAD77F7813D68441 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		2E0D7A419E6455965FF77BE5 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 		2F8101B45B0BDC64D64BC9B5 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		30A15B2533A9D67A58F74DCC /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		41D5E983DED4BB79F0750AEA /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		5D3EDAB227A98ED8F84BFC73 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		6B045694EAA4BD5C7273ADB3 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
@@ -35,9 +63,12 @@
 		769A0BBC15D2C8D53A2B2A9F /* relay.rs */ = {isa = PBXFileReference; path = relay.rs; sourceTree = "<group>"; };
 		7B5282D269029D36A17CD1DB /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		7FB8D1E8DFCD034FE3CC3A5E /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		97776D8B68D98365F8C16127 /* share.rs */ = {isa = PBXFileReference; path = share.rs; sourceTree = "<group>"; };
+		A03D9B0310168A5A0ED0A400 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		A32FB20C04361A3DE777CFA4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		A370BF6E9DFBE5AC5DA17621 /* project-athena-mobile_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "project-athena-mobile_iOS.entitlements"; sourceTree = "<group>"; };
 		CD121C86CBEA2B71F8A57690 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		CD6251A48DD22B72C2BDD12B /* ShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		CF823AEB68E3616D99E206FA /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		D1E950B8933A54158238C783 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DCE2D8A33B3C6945D58B31DA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -108,10 +139,21 @@
 				2F8101B45B0BDC64D64BC9B5 /* lib.rs */,
 				2E0D7A419E6455965FF77BE5 /* main.rs */,
 				769A0BBC15D2C8D53A2B2A9F /* relay.rs */,
+				97776D8B68D98365F8C16127 /* share.rs */,
 				7546766A7401DEBEED78AB7F /* store.rs */,
 			);
 			name = src;
 			path = ../../src;
+			sourceTree = "<group>";
+		};
+		6A38C7D390C76B461D0778C4 /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				A03D9B0310168A5A0ED0A400 /* Info.plist */,
+				30A15B2533A9D67A58F74DCC /* ShareExtension.entitlements */,
+				26D24DFA31268399B4E25E47 /* ShareViewController.swift */,
+			);
+			path = ShareExtension;
 			sourceTree = "<group>";
 		};
 		8670CAA88358B3259236A8F2 /* project-athena-mobile */ = {
@@ -135,6 +177,7 @@
 			isa = PBXGroup;
 			children = (
 				1753ED9BFC00DDE40CF702B7 /* project-athena-mobile_iOS.app */,
+				CD6251A48DD22B72C2BDD12B /* ShareExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -147,6 +190,7 @@
 				6B045694EAA4BD5C7273ADB3 /* LaunchScreen.storyboard */,
 				294510738CD8B789A74C65D1 /* Externals */,
 				017F8216F50DE972C09EF274 /* project-athena-mobile_iOS */,
+				6A38C7D390C76B461D0778C4 /* ShareExtension */,
 				3525075687601107C58635D3 /* Sources */,
 				50AF3FDC222469741F9208A4 /* src */,
 				294150F71C00848617FD68E0 /* Frameworks */,
@@ -165,10 +209,12 @@
 				2B3CE7998C0D4D36F3668568 /* Sources */,
 				8B3196452C1A0B6530AB479C /* Resources */,
 				F125AFEAEC0D870E32A63865 /* Frameworks */,
+				0E19E73CD6E3554636AC3190 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				35429A66AA01F2BB8396FE7F /* PBXTargetDependency */,
 			);
 			name = "project-athena-mobile_iOS";
 			packageProductDependencies = (
@@ -176,6 +222,23 @@
 			productName = "project-athena-mobile_iOS";
 			productReference = 1753ED9BFC00DDE40CF702B7 /* project-athena-mobile_iOS.app */;
 			productType = "com.apple.product-type.application";
+		};
+		8F0D29AC884A9EFA09C80458 /* ShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AD3CF79DE6F36AD2B37DFC42 /* Build configuration list for PBXNativeTarget "ShareExtension" */;
+			buildPhases = (
+				AD3DCC22B3EE0901ED9FFBA7 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShareExtension;
+			packageProductDependencies = (
+			);
+			productName = ShareExtension;
+			productReference = CD6251A48DD22B72C2BDD12B /* ShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -203,6 +266,7 @@
 			projectRoot = "";
 			targets = (
 				5F441ABFA4283FD1FB5B35C2 /* project-athena-mobile_iOS */,
+				8F0D29AC884A9EFA09C80458 /* ShareExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -253,7 +317,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AD3DCC22B3EE0901ED9FFBA7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD6F4840294CCFB01974DAF4 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		35429A66AA01F2BB8396FE7F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 8F0D29AC884A9EFA09C80458 /* ShareExtension */;
+			targetProxy = B861EEE794CD4D844E7219FB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		05AC85595269C947EBB04839 /* release */ = {
@@ -312,6 +392,26 @@
 			};
 			name = release;
 		};
+		16C0FF22A4045678B189A9DA /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.athenalite.mobile.share;
+				PRODUCT_NAME = ShareExtension;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = release;
+		};
 		596BED44C9E9767F9D593DF2 /* debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -340,6 +440,26 @@
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		B6012868F4FC0343979D1764 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.athenalite.mobile.share;
+				PRODUCT_NAME = ShareExtension;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = debug;
 		};
@@ -445,6 +565,15 @@
 			buildConfigurations = (
 				596BED44C9E9767F9D593DF2 /* debug */,
 				FDB187C6E2DC2FB778864391 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		AD3CF79DE6F36AD2B37DFC42 /* Build configuration list for PBXNativeTarget "ShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B6012868F4FC0343979D1764 /* debug */,
+				16C0FF22A4045678B189A9DA /* release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = debug;

@@ -13,6 +13,7 @@
 //! or the page signs this phone out, the relay forgets the key and the app shows Sign in.
 
 use std::convert::Infallible;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,6 +33,8 @@ use tokio::net::TcpListener;
 pub type Body = BoxBody<Bytes, std::io::Error>;
 
 pub const START: &str = "/__athena/start";
+/// Files shared to the app from other apps, served from the phone itself (share.rs).
+pub const SHARED: &str = "/__athena/share/";
 const COOKIE: &str = "pa_app";
 
 /// What happened that the app must act on.
@@ -67,6 +70,8 @@ struct Ctx {
     on_event: Box<dyn Fn(Event) + Send + Sync>,
     /// Set once the key is no longer good: nothing more goes to the computer with it.
     signed_out: AtomicBool,
+    /// The inbox of shared files, if this phone has one.
+    shared: Option<PathBuf>,
 }
 
 pub fn client() -> reqwest::Client {
@@ -87,6 +92,7 @@ pub fn secret() -> String {
 pub async fn start(
     base: &str,
     key: &str,
+    shared: Option<PathBuf>,
     on_event: impl Fn(Event) + Send + Sync + 'static,
 ) -> std::io::Result<Relay> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
@@ -99,6 +105,7 @@ pub async fn start(
         client: client(),
         on_event: Box::new(on_event),
         signed_out: AtomicBool::new(false),
+        shared,
     });
     let task = tauri::async_runtime::spawn(async move {
         loop {
@@ -197,6 +204,9 @@ async fn handle(ctx: &Ctx, req: Request<Incoming>) -> Response<Body> {
     if !cookie_value(req.headers(), COOKIE).is_some_and(|v| same(v, &ctx.secret)) {
         return full(StatusCode::FORBIDDEN, "text/plain", "Not for this page.");
     }
+    if let Some(rest) = path.strip_prefix(SHARED) {
+        return shared_file(ctx, rest).await;
+    }
     if ctx.signed_out.load(Ordering::SeqCst) {
         // The page may reload itself after signing out: each page load sends the app back
         // to its own Sign in screen, and the computer is not asked again with the old key.
@@ -207,6 +217,28 @@ async fn handle(ctx: &Ctx, req: Request<Incoming>) -> Response<Body> {
         return full(StatusCode::OK, "text/html; charset=utf-8", "<!doctype html><title>Project Athena</title>");
     }
     forward(ctx, req, &path).await
+}
+
+/// `<id>/<n>`: a file shared from another app, read from the phone's inbox.
+async fn shared_file(ctx: &Ctx, rest: &str) -> Response<Body> {
+    let found = rest
+        .split_once('/')
+        .and_then(|(id, n)| Some((id, n.parse::<usize>().ok()?)))
+        .and_then(|(id, n)| crate::share::file(ctx.shared.as_ref()?, id, n));
+    let Some((path, kind)) = found else {
+        return full(StatusCode::NOT_FOUND, "text/plain", "That shared file is gone.");
+    };
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => {
+            let mut response = full(StatusCode::OK, "application/octet-stream", bytes);
+            if let Ok(value) = HeaderValue::from_str(&kind) {
+                response.headers_mut().insert(header::CONTENT_TYPE, value);
+            }
+            response.headers_mut().insert(HeaderName::from_static("x-content-type-options"), HeaderValue::from_static("nosniff"));
+            response
+        }
+        Err(_) => full(StatusCode::NOT_FOUND, "text/plain", "That shared file is gone."),
+    }
 }
 
 async fn forward(ctx: &Ctx, req: Request<Incoming>, path: &str) -> Response<Body> {

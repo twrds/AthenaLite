@@ -4,10 +4,11 @@
  * - a light tap of the haptic engine when a message is sent;
  * - a notification when an answer finishes while the app is in the background (asked for the
  *   first time a message is sent, never out of the blue);
- * - the app lock (Face ID, Touch ID or a fingerprint when the app opens), in Settings.
+ * - the app lock (Face ID, Touch ID or a fingerprint when the app opens), in Settings;
+ * - what other apps shared to Project Athena (stage 6, static/js/phone/share.js).
  *
  * In a browser each of these does nothing. The page reaches the app through Tauri's bridge,
- * which the app allows only for haptics, notifications, the lock and reading its own settings
+ * which the app allows only for haptics, notifications, the lock, reading its own settings and shares
  * (mobile/src-tauri/capabilities/workspace*.json).
  */
 
@@ -66,4 +67,27 @@ export async function lockOn() {
 export async function setLock(on) {
   if (on) await call("plugin:biometric|authenticate", { reason: "Turn on the app lock", allowDeviceCredential: true });
   await call("set_lock", { on });
+}
+
+/**
+ * The oldest share from another app, or null: `{id, text, files: [{name, type, size, url}]}`. The
+ * files stay on the phone; `url` is where the app serves each one to this page.
+ */
+export async function pendingShare() {
+  if (!inApp()) return null;
+  try {
+    return (await call("pending_share")) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Done with a share (sent on, saved or put aside): the app removes it. */
+export async function finishShare(id) {
+  if (!inApp() || !id) return;
+  try {
+    await call("finish_share", { id });
+  } catch {
+    /* it goes after a day anyway */
+  }
 }

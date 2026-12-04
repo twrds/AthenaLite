@@ -7,6 +7,7 @@
 //! the phone's loopback and the window opens the computer's own pages through it.
 
 mod relay;
+mod share;
 mod store;
 
 use std::sync::Mutex;
@@ -196,7 +197,7 @@ async fn open(app: AppHandle, state: State<'_, Shared>) -> Result<(), Failure> {
     }
     stop_relay(&state);
     let handle = app.clone();
-    let running = relay::start(&saved.url, &key, move |event| {
+    let running = relay::start(&saved.url, &key, share::root(&app), move |event| {
         let app = handle.clone();
         match event {
             relay::Event::SignedOut => {
@@ -217,14 +218,41 @@ async fn open(app: AppHandle, state: State<'_, Shared>) -> Result<(), Failure> {
 /// A `projectathena://connect?url=...&code=...` link (the QR code on the computer) is kept for the
 /// app's own screens, which connect and sign in with it. They ask for it when they start
 /// (`pending_link`), so a link that opened the app before its window was ready is not lost.
+///
+/// `projectathena://share` says something was shared from another app (share.rs): the
+/// computer's page, if it is open, is told to look; otherwise it looks when it opens.
 fn take_link(app: &AppHandle, link: &Url) {
     if link.scheme() != "projectathena" {
+        return;
+    }
+    if link.host_str() == Some("share") {
+        if app.state::<Shared>().relay.lock().unwrap().is_some() {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval("window.dispatchEvent(new Event('athena:share'))");
+            }
+        }
         return;
     }
     let state = app.state::<Shared>();
     *state.link.lock().unwrap() = Some(link.to_string());
     stop_relay(&state);
     go_home(app, "link");
+}
+
+/// The oldest share from another app, for the computer's page: its text and files.
+#[tauri::command]
+fn pending_share(app: AppHandle) -> Option<Value> {
+    let root = share::root(&app)?;
+    let (id, shared) = share::oldest(&root)?;
+    Some(share::describe(&root, &id, &shared))
+}
+
+/// The page sent, saved or put aside a share: it is removed from the phone.
+#[tauri::command]
+fn finish_share(app: AppHandle, id: String) {
+    if let Some(root) = share::root(&app) {
+        share::finish(&root, &id);
+    }
 }
 
 /// The link waiting for the app's screens, once.
@@ -245,7 +273,7 @@ pub fn run() {
     }
     builder
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![saved, check, sign_in, remember_computer, set_lock, forget, open, pending_link])
+        .invoke_handler(tauri::generate_handler![saved, check, sign_in, remember_computer, set_lock, forget, open, pending_link, pending_share, finish_share])
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
 

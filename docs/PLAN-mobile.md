@@ -1,7 +1,7 @@
 # Project Athena on a phone: a new phone layout, then a phone app
 
 Status: design approved 4 Dec 2026 (all recommendations, plus the five tweaks below). Mockups:
-`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0 and stage 3 in 0.8.1 (4 Dec). Part 2 (the phone app) is next.
+`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0, stage 3 in 0.8.1 and stages 4 and 5 (the phone app) in 0.9.0 and stage 6 (sharing) in 0.9.1 (4 Dec). Stage 7 is next.
 
 The phone layout from 0.7.0 works, but it is the desktop squeezed: the model menu runs off the screen, the chat box
 holds five controls in one row, and the bottom bar has five tabs. This plan redoes the phone layout around one chat
@@ -165,11 +165,31 @@ link, picture, the live stream and the apps' frames would need rewriting for ano
 - Camera and Photos come through the file picker, which both systems already offer (usage strings in
   `Info.ios.plist`).
 
-### Stage 6: share to Project Athena
+### Stage 6: share to Project Athena (built; checked in the iPhone simulator and the Android emulator)
 
-- iOS: a Share Extension. Android: a share target in the manifest. A small plugin of our own hands the files and
-  text to the app.
-- The sheet: a message, then Start a new chat, Add to a chat, or Save in the Vault.
+- The phone keeps each share in an inbox folder until the person picks where it goes: one folder per share
+  (`<milliseconds>-<random>/`), the files as `<n>.<ext>`, then `share.json` (`{text, files: [{name, type, file}]}`)
+  written last, so a folder without it is still being written. At most 10 files a share; shares left for a day
+  are removed.
+- iOS: a Share extension (`gen/apple/ShareExtension`, target `ShareExtension`, id `app.athenalite.mobile.share`)
+  copies into the App Group `group.app.athenalite.mobile`, which the app reads too, and opens the app with
+  `projectathena://share`. It takes text, one web link, and up to 10 photos, videos or files. If it cannot open
+  the app it says "Saved. Open Project Athena to choose where it goes."
+- Android: SEND and SEND_MULTIPLE (`*/*`) on MainActivity. `ShareInbox.kt` copies into the app's cache and sends
+  itself `projectathena://share`.
+- No plugin was needed: `src/share.rs` reads the inbox; the page asks with `pending_share` and says it is done
+  with `finish_share` (both allowed to the computer's pages, nothing more). The page reads the files from the relay
+  (`/__athena/share/<id>/<n>`), so nothing leaves the phone before a choice.
+- The app wakes the page with an `athena:share` event when the link comes in; the page also looks on load and
+  whenever the app comes back to the front.
+- The sheet (`static/js/phone/share.js`) shows what came (photos as tiles, files by name and size, the text), then
+  Start a new chat, Add to a chat (recent chats, not app chats) or Save in the Vault (pick a folder).
+- Decision: no message field in the sheet. The two chat choices put the files and the text in the chat box,
+  not sent, where the person can add a question; Save in the Vault saves the text as a note,
+  "Shared YYYY-MM-DD HH.MM.md". Closing the sheet puts the share aside and the phone removes it.
+- Xcode: `project.yml` holds the extension; after changing it, regenerate with `xcodegen generate` while
+  `gen/apple/Externals` is empty (otherwise the Rust libraries are added as resources), then restore the app's
+  `Info.plist`, which xcodegen rewrites without the keys Tauri adds.
 
 ### Stage 7: builds and release
 
@@ -195,5 +215,5 @@ link, picture, the live stream and the apps' frames would need rewriting for ano
   the + and model sheets, the tab bar, and Settings on a phone.
 - pytest: `/api/recent`, the app key and Bearer sign-in, the two app origins and nothing else, the version
   check, the QR link.
-- `cargo test` for the share plugin's parsing. A checklist for the real devices: Connect by QR, by address, the
+- `cargo test` for the share inbox (`src/share.rs`). A checklist for the real devices: Connect by QR, by address, the
   lock, share from Photos, Tailscale off and on.

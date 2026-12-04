@@ -36,7 +36,7 @@ def test_the_computers_pages_cannot_reach_the_key_or_sign_in() -> None:
         cap = CAPS[name]
         assert cap["remote"]["urls"] == ["http://127.0.0.1:*"], name
         assert cap["windows"] == ["main"]
-    assert CAPS["workspace"]["permissions"] == ["notification:default", "allow-saved", "allow-set-lock"]
+    assert CAPS["workspace"]["permissions"] == ["notification:default", "allow-saved", "allow-set-lock", "allow-pending-share", "allow-finish-share"]
     assert CAPS["workspace-mobile"]["permissions"] == ["haptics:allow-impact-feedback", "biometric:allow-authenticate"]
     allowed = set(CAPS["workspace"]["permissions"]) | set(CAPS["workspace-mobile"]["permissions"])
     for command in ("allow-sign-in", "allow-forget", "allow-open", "allow-check", "allow-remember-computer", "allow-pending-link", "core:default", "deep-link:default"):
@@ -54,7 +54,7 @@ def test_every_command_has_a_permission_and_nothing_more() -> None:
     listed = set(re.findall(r'"([a-z_]+)"', build.split("commands(", 1)[1].split(")", 1)[0]))
     lib = (APP / "src" / "lib.rs").read_text(encoding="utf-8")
     handled = set(re.search(r"generate_handler!\[([^\]]+)\]", lib).group(1).replace(" ", "").split(","))
-    assert listed == handled == {"saved", "check", "sign_in", "remember_computer", "set_lock", "forget", "open", "pending_link"}
+    assert listed == handled == {"saved", "check", "sign_in", "remember_computer", "set_lock", "forget", "open", "pending_link", "pending_share", "finish_share"}
 
 
 def test_the_app_and_the_computer_agree_on_versions() -> None:
@@ -146,3 +146,69 @@ def test_no_apple_team_id_in_the_xcode_project() -> None:
     project = (APP / "gen" / "apple" / "project-athena-mobile.xcodeproj" / "project.pbxproj").read_text(encoding="utf-8")
     assert "DEVELOPMENT_TEAM" not in project
     assert "DEVELOPMENT_TEAM" not in (APP / "gen" / "apple" / "project.yml").read_text(encoding="utf-8")
+
+
+APPLE = APP / "gen" / "apple"
+ANDROID_MAIN = APP / "gen" / "android" / "app" / "src" / "main"
+
+
+def _yaml_target(name: str) -> str:
+    spec = (APPLE / "project.yml").read_text(encoding="utf-8")
+    return re.search(rf"^  {name}:\n(.*?)(?=^  \S|\Z)", spec, re.M | re.S).group(1)
+
+
+def test_iphone_share_extension_is_embedded_and_shares_the_app_group() -> None:
+    """Stage 6: the Share extension and the app read the same App Group, the inbox share.rs reads."""
+    share_rs = (APP / "src" / "share.rs").read_text(encoding="utf-8")
+    group = re.search(r'APP_GROUP: &str = "([^"]+)"', share_rs).group(1)
+    assert group == "group.app.athenalite.mobile"
+    app, ext = _yaml_target("project-athena-mobile_iOS"), _yaml_target("ShareExtension")
+    assert "- target: ShareExtension" in app
+    assert "type: app-extension" in ext and "com.apple.share-services" in ext
+    assert "PRODUCT_BUNDLE_IDENTIFIER: app.athenalite.mobile.share" in ext
+    for target in (app, ext):
+        assert f"com.apple.security.application-groups: [{group}]" in target
+    for path in ("project-athena-mobile_iOS/project-athena-mobile_iOS.entitlements", "ShareExtension/ShareExtension.entitlements"):
+        assert plistlib.loads((APPLE / path).read_bytes())["com.apple.security.application-groups"] == [group], path
+    swift = (APPLE / "ShareExtension" / "ShareViewController.swift").read_text(encoding="utf-8")
+    assert f'appGroup = "{group}"' in swift
+    assert 'inboxName = "share-inbox"' in swift and 'manifestName = "share.json"' in swift
+    assert '"projectathena://share"' in swift
+
+
+def test_iphone_share_extension_takes_text_links_photos_and_files() -> None:
+    info = plistlib.loads((APPLE / "ShareExtension" / "Info.plist").read_bytes())
+    rule = info["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"]
+    assert rule == {
+        "NSExtensionActivationSupportsText": True,
+        "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+        "NSExtensionActivationSupportsImageWithMaxCount": 10,
+        "NSExtensionActivationSupportsMovieWithMaxCount": 10,
+        "NSExtensionActivationSupportsFileWithMaxCount": 10,
+    }
+    assert info["CFBundleDisplayName"] == "Project Athena"
+
+
+def test_the_share_extension_version_matches_the_app() -> None:
+    """App Store Connect refuses an extension whose version differs from its app's."""
+    conf = json.loads((APP / "tauri.conf.json").read_text(encoding="utf-8"))
+    info = plistlib.loads((APPLE / "ShareExtension" / "Info.plist").read_bytes())
+    assert info["CFBundleShortVersionString"] == info["CFBundleVersion"] == conf["version"]
+    assert f"CFBundleShortVersionString: {conf['version']}" in _yaml_target("ShareExtension")
+
+
+def test_the_share_extension_writes_the_manifest_last() -> None:
+    """share.rs treats a folder without share.json as still being written, on both phones."""
+    swift = (APPLE / "ShareExtension" / "ShareViewController.swift").read_text(encoding="utf-8")
+    assert swift.index("copyFile(provider") < swift.index("appendingPathComponent(manifestName)")
+    kotlin = (ANDROID_MAIN / "java" / "app" / "athenalite" / "mobile" / "ShareInbox.kt").read_text(encoding="utf-8")
+    assert '"share-inbox"' in kotlin and '"share.json"' in kotlin and '"projectathena://share"' in kotlin
+
+
+def test_android_takes_shares_of_anything() -> None:
+    manifest = (ANDROID_MAIN / "AndroidManifest.xml").read_text(encoding="utf-8")
+    for action in ("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"):
+        assert f'<action android:name="{action}"' in manifest, action
+    assert 'android:mimeType="*/*"' in manifest
+    main = (ANDROID_MAIN / "java" / "app" / "athenalite" / "mobile" / "MainActivity.kt").read_text(encoding="utf-8")
+    assert main.count("ShareInbox.take(") == 2

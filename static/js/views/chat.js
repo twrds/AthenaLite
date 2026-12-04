@@ -781,6 +781,16 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
     if (kind === "closed" || kind === undefined) renderPills();
   }
 
+  /** Something shared from another app (static/js/phone/share.js) goes into this chat's box, not sent yet. */
+  function takeShared() {
+    const shared = store.state.pendingShare;
+    if (docked || !shared || (shared.chat ?? null) !== (st.id ?? null)) return;
+    store.state.pendingShare = null;
+    const added = (shared.attachments ?? []).filter((a) => a?.path && !st.attachments.some((b) => b.path === a.path));
+    st.attachments = [...st.attachments, ...added];
+    if (shared.text) box.value = box.value ? `${box.value}\n\n${shared.text}` : shared.text;
+  }
+
   function entryFor(id, messages = []) {
     let entry = active.get(id);
     if (!entry) {
@@ -802,6 +812,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
         st.attachments = [...st.attachments.filter((a) => !added.some((b) => b.path === a.path)), ...added];
         store.state.pendingAttachments = null;
       }
+      takeShared();
       attach(entryFor("__new__", []));
       active.delete("__new__");
       renderAll();
@@ -812,6 +823,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
     const running = active.get(st.id);
     if (running?.running) {
       attach(running);
+      takeShared();
       try {
         st.session = (await api.get(`/api/chat/sessions/${st.id}`)).session;
       } catch {
@@ -827,6 +839,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
       st.session = data.session;
       active.delete(st.id);
       attach(entryFor(st.id, data.messages));
+      takeShared();
     } catch (error) {
       st.loadError = error.kind === "not-found" ? "This chat was deleted." : error.message;
       attach(entryFor("__missing__", []));

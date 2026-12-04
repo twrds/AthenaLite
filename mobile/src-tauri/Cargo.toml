@@ -1,7 +1,7 @@
 [package]
 name = "project-athena-mobile"
 # The app's version is in tauri.conf.json (the phone app has its own, apart from core/config.py).
-version = "0.9.0"
+version = "0.9.1"
 description = "Project Athena for iPhone and Android: its own sign-in screens, then the workspace from your computer"
 license = "Apache-2.0"
 edition = "2021"
@@ -37,6 +37,10 @@ subtle = "2"
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# The App Group folder the Share extension writes into (src/share.rs).
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSFileManager", "NSString", "NSURL"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-biometric = "2"

@@ -31,6 +31,7 @@ import { renderDrawer } from "./phone/drawer.js";
 import { renderHome } from "./phone/home.js";
 import { renderPhoneSettings } from "./phone/settings.js";
 import { followKeyboard, menuButton, narrow, PHONE_AREAS, phoneSwitch, renderElsewhere, renderTabs, wantPhone } from "./phone/shell.js";
+import * as share from "./phone/share.js";
 
 const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
 
@@ -285,6 +286,8 @@ export async function boot() {
   if (data.setupDone) {
     await loadSessions();
     showShell();
+    // In the phone app: what other apps shared to Project Athena (stage 6).
+    if (wantPhone()) share.watch();
   } else {
     showWelcome();
   }
