@@ -23,6 +23,7 @@ import { errorLine, toast } from "../ui.js";
 import { modelMenu, modelName, recentModels, rememberModel } from "../modelmenu.js";
 import * as reasoning from "../reasoning.js";
 import { memoryLines } from "./memory.js";
+import { menuButton } from "../phone/shell.js";
 
 /** sessionId -> {messages, running, stream, listeners:Set} */
 const active = new Map();
@@ -415,7 +416,14 @@ function whereItRuns(model) {
   return `${modelLabel(model)} runs on this computer.`;
 }
 
-export function renderChat(route, { docked = false, appId = "", empty = null, onSession = null, firstMessage = "", model = null } = {}) {
+/** Under the model's name in the phone's top row: "on Sam's Mac mini", "on 10.0.0.4", "at OpenRouter". */
+export function phoneWhere(model) {
+  if (model.kind === "cloud") return `at ${model.label || model.provider}`;
+  if (model.kind === "server") return `on ${model.host || model.label}`;
+  return `on ${store.state.session?.computer || "this computer"}`;
+}
+
+export function renderChat(route, { docked = false, appId = "", empty = null, hello = null, onSession = null, firstMessage = "", model = null } = {}) {
   const boot = store.state.boot ?? {};
   const prefs = boot.prefs ?? {};
   // Docked beside an app, a model picked before the chat exists stays with this panel.
@@ -531,13 +539,18 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
 
   // The app this chat is about, on the Chat page: a chip that opens it.
   const appChip = h("a", { class: "chip app-chip", hidden: true });
+  // The phone layout's top row (static/css/phone.css shows these there only): the drawer, the
+  // model and where it runs, and a new chat.
+  const phoneModel = h("button", { class: "p-model", type: "button", "aria-haspopup": "listbox", title: "Choose a model",
+    onclick: (event) => { event.stopPropagation(); openModelMenu(); } },
+  h("span", { class: "p-model-n" }, h("span"), icon("down", { size: 14 })), h("span", { class: "p-model-w" }));
   const el = docked
     ? h("section", { class: "view chat docked", "aria-label": "Chat about this app" }, thread, h("div", { class: "composer-wrap" }, composer))
     : h("section", { class: "view chat", "aria-labelledby": "view-title" },
       h("header", { class: "bar" },
-        // The phone layout's way back to the chat list (static/css/phone.css shows it there only).
-        h("a", { class: "icon-btn chat-back", href: "#/chat", title: "Chats", "aria-label": "Back to the chats" }, icon("back")),
-        title, appChip, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu)),
+        menuButton(),
+        title, appChip, phoneModel, h("span", { class: "sp" }), h("div", { class: "menu-wrap" }, more, moreMenu),
+        h("a", { class: "p-round p-new", href: "#/chat", title: "New chat", "aria-label": "New chat" }, icon("compose", { size: 18 }))),
       thread,
       h("div", { class: "composer-wrap" }, composer, hint));
   if (docked) {
@@ -565,6 +578,8 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     modePill.title = st.mode === "ask" ? "Asks before changing anything" : "Works without asking, except for important steps";
     const model = currentModel();
     modelPill.querySelector("span").textContent = modelLabel(model);
+    phoneModel.querySelector(".p-model-n span").textContent = model ? modelLabel(model) : "Choose a model";
+    phoneModel.querySelector(".p-model-w").textContent = model ? phoneWhere(model) : "";
     const kind = reasoning.controlOf(model);
     reasonPill.hidden = docked || !kind;
     reasonPill.dataset.level = reasoning.chosen(model);
@@ -615,6 +630,10 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     const messages = st.entry?.messages ?? [];
     if (!messages.length && docked) {
       mount(column, (empty && !st.loadError ? empty() : null) ?? h("div", { class: "empty-line faint small", text: st.loadError || "Ask about this app, or say what to change." }));
+      return;
+    }
+    if (!messages.length && hello && !st.loadError) {
+      mount(column, hello());
       return;
     }
     if (!messages.length) {
@@ -830,6 +849,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, on
     if (!docked) {
       history.replaceState(null, "", `#/chat/${session.id}`);
       store.state.route = { name: "chat", sub: session.id };
+      store.emit("route", store.state.route);
     }
     onSession?.(session);
     loadSessions();

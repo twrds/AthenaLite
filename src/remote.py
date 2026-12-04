@@ -234,6 +234,28 @@ def load(saved: Any) -> None:
         )
 
 
+#: This computer's name as people know it, read once.
+_computer: str | None = None
+
+
+def computer_name() -> str:
+    """"Sam's Mac mini" on a Mac (its Sharing name), else the host name before the first dot."""
+    global _computer
+    if _computer is None:
+        name = ""
+        if sys.platform == "darwin":
+            try:
+                name = subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, timeout=2).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                name = ""
+        if not name:
+            import socket
+
+            name = socket.gethostname().split(".")[0]
+        _computer = name[:60] or "this computer"
+    return _computer
+
+
 def snapshot() -> dict[str, Any]:
     with _lock:
         return {"on": _state["on"], "kind": _state["kind"], "hosts": list(_state["hosts"]), "url": _state["url"]}

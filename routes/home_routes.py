@@ -1,4 +1,4 @@
-"""Home of Agents (`GET /api/home`) and schedules: list, add, change, delete,
+"""Home of Agents (`GET /api/home`), the phone's recent work (`GET /api/recent`) and schedules: list, add, change, delete,
 Run now, Pause all, and Python for scheduled runs (Docker or contained, and
 fetching the Python image)."""
 
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db, now_ms
 from core.exceptions import BadRequest
-from src import dockerbox, home, scheduler
+from src import dockerbox, home, recent, scheduler
 
 router = APIRouter(tags=["home"])
 
@@ -19,6 +19,12 @@ router = APIRouter(tags=["home"])
 @router.get("/home")
 def read_home(db: Session = Depends(get_db)) -> dict[str, Any]:
     return home.build(db)
+
+
+@router.get("/recent")
+def read_recent(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The phone's Home: the latest chat, run and app, newest first (src/recent.py)."""
+    return recent.build(db)
 
 
 @router.get("/schedules")

@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Athena on a phone · mockups</title>
+<!-- Open this file in a browser. Every phone works: tap the buttons, rows and sheets.
+     Plan: docs/PLAN-mobile.md -->
+<style>
+/* ---------- Tokens (the same as static/css/athena.css) ---------- */
+:root {
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --serif: "New York", "Iowan Old Style", Charter, "Sitka Text", Cambria, Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FBFBFA; --surface: #FFFFFF; --sunken: #F4F4F2; --line: #EAEAE7; --line-2: #DADAD5;
+  --ink: #191918; --ink-2: #56564F; --ink-3: #85857E;
+  --hover: rgba(0, 0, 0, .035); --press: rgba(0, 0, 0, .065); --on-ink: #FFFFFF; --scrim: rgba(0, 0, 0, .32);
+  /* New for the phone */
+  --bubble: #EFEFEC; --sheet-bg: #FFFFFF; --group: #FFFFFF; --page: #F4F4F2;
+  --bezel: #1C1C1B; --photo-a: #C9C3B6; --photo-b: #8E9A8C;
+  /* Status: fits and connection */
+  --ok: #2E7D4F; --warn: #A86A00; --bad: #B3403A; --veil: rgba(251, 251, 250, .6);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --sunken: #151515; --line: #282827; --line-2: #363634;
+  --ink: #EDEDEA; --ink-2: #B2B2AC; --ink-3: #85857F;
+  --hover: rgba(255, 255, 255, .04); --press: rgba(255, 255, 255, .08); --on-ink: #111111; --scrim: rgba(0, 0, 0, .55);
+  --bubble: #222221; --sheet-bg: #1B1B1A; --group: #1B1B1A; --page: #0B0B0B;
+  --bezel: #2A2A29; --photo-a: #4A463F; --photo-b: #2F3A31;
+  --ok: #6CC795; --warn: #E3B24F; --bad: #EE8A83; --veil: rgba(17, 17, 17, .5);
+}
+
+/* ---------- Page (not part of the app) ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 14px/1.55 var(--sans); color: var(--ink); background: var(--page); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input { font: inherit; color: inherit; }
+svg.i { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.mark { display: inline-block; flex: none; background: var(--ink); -webkit-mask: url(../../static/img/mark.svg) center / contain no-repeat; mask: url(../../static/img/mark.svg) center / contain no-repeat; }
+
+.doc { max-width: 1320px; margin: 0 auto; padding: 40px 32px 80px; }
+.doc-top { display: flex; align-items: flex-start; gap: 24px; }
+.doc-top > div:first-child { flex: 1; }
+.doc-top h1 { margin: 0 0 8px; font-family: var(--serif); font-weight: 500; font-size: 34px; letter-spacing: -.02em; }
+.doc-top .lede { max-width: 760px; margin: 0; color: var(--ink-2); font-size: 15px; line-height: 1.6; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); }
+.seg button { padding: 6px 14px; border-radius: 999px; color: var(--ink-2); font-size: 13px; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.doc > h2 { margin: 56px 0 4px; font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.doc > h2 + p { margin: 0 0 20px; max-width: 760px; color: var(--ink-2); }
+.row-of { display: flex; flex-wrap: wrap; gap: 40px 36px; }
+figure { margin: 0; width: 390px; }
+figcaption { margin-top: 14px; padding: 0 6px; }
+figcaption b { display: block; font-size: 14.5px; font-weight: 600; margin-bottom: 2px; }
+figcaption span { display: block; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
+.notes { margin-top: 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+.notes section { padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); }
+.notes h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.notes ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 13.5px; line-height: 1.6; }
+.notes li + li { margin-top: 4px; }
+
+/* ---------- The phone frame ---------- */
+.ph { position: relative; width: 390px; height: 844px; padding: 0; border-radius: 54px; background: var(--bezel); box-shadow: 0 0 0 10px var(--bezel); overflow: hidden; isolation: isolate; }
+.scr { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 50px; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.45; }
+.status { position: absolute; top: 0; left: 0; right: 0; z-index: 40; display: flex; align-items: center; height: 54px; padding: 6px 30px 0 46px; font-size: 16px; font-weight: 600; pointer-events: none; }
+.status .sp { flex: 1; }
+.status svg { height: 13px; fill: currentColor; margin-left: 6px; }
+.island { position: absolute; top: 11px; left: 50%; z-index: 41; width: 124px; height: 36px; margin-left: -62px; border-radius: 20px; background: #000; }
+.homebar { position: absolute; bottom: 8px; left: 50%; z-index: 60; width: 136px; height: 5px; margin-left: -68px; border-radius: 3px; background: var(--ink); pointer-events: none; }
+.safe-top { flex: none; height: 54px; }
+.safe-bottom { flex: none; height: 30px; }
+
+/* ---------- App pieces ---------- */
+.tb { display: flex; align-items: center; gap: 8px; flex: none; height: 60px; padding: 0 16px; }
+.tb .sp { flex: 1; }
+.rb { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); transition: background .15s, transform .15s var(--ease); }
+.rb:active { transform: scale(.94); background: var(--press); }
+.rb.flat { border-color: transparent; background: none; }
+.model-chip { display: flex; flex-direction: column; align-items: center; margin: 0 auto; padding: 4px 12px; border-radius: 14px; }
+.model-chip:active { background: var(--press); }
+.model-chip .n { display: flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 600; }
+.model-chip .n svg { width: 15px; height: 15px; color: var(--ink-3); }
+.model-chip .w { font-size: 12px; color: var(--ink-3); }
+
+.big-title { flex: none; margin: 2px 20px 14px; font-family: var(--serif); font-weight: 500; font-size: 34px; line-height: 1.1; letter-spacing: -.02em; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+
+/* Home */
+.home { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 20px 12px; }
+.home .hello { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.home .mark { width: 30px; height: 48px; margin-bottom: 14px; }
+.home h1 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: 32px; letter-spacing: -.02em; line-height: 1.15; }
+.home .hello p { margin: 6px 0 0; font-size: 17px; color: var(--ink-2); }
+.label { margin: 28px 6px 8px; font-size: 13px; color: var(--ink-3); }
+.grp { border: 1px solid var(--line); border-radius: 18px; background: var(--group); overflow: hidden; }
+.rw { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; text-align: left; }
+.rw + .rw { border-top: 1px solid var(--line); }
+.rw:active { background: var(--press); }
+.rw .ic { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--sunken); color: var(--ink-2); }
+.rw .ic svg { width: 18px; height: 18px; }
+.rw .tx { flex: 1; min-width: 0; }
+.rw .t { display: block; font-size: 15.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rw .s { display: block; font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rw .v { flex: none; font-size: 15px; color: var(--ink-3); }
+.rw > svg.chev { width: 16px; height: 16px; color: var(--ink-3); }
+.rw.plain .t { font-weight: 400; }
+
+/* The chat box */
+.cmp { display: flex; align-items: flex-end; gap: 2px; flex: none; margin: 6px 14px 8px; min-height: 54px; padding: 5px; border: 1px solid var(--line-2); border-radius: 27px; background: var(--surface); }
+.cmp .rb { width: 42px; height: 42px; border: 0; background: none; color: var(--ink-2); }
+.cmp input { flex: 1; min-width: 0; height: 42px; padding: 0 6px; border: 0; outline: 0; background: none; font-size: 16.5px; }
+.cmp input::placeholder { color: var(--ink-3); }
+.cmp .send { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 50%; background: var(--ink); color: var(--on-ink); }
+.cmp .send svg { width: 19px; height: 19px; stroke-width: 2.2; }
+.cmp-note { flex: none; margin: -2px 0 6px; text-align: center; font-size: 12px; color: var(--ink-3); }
+
+/* Tab bar: floats over the page, icons only; the highlight slides to the tab you pick */
+.tabs { position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; padding: 30px 0 30px; background: linear-gradient(to bottom, transparent, var(--bg) 58%); pointer-events: none; }
+.tabs-row { position: relative; display: flex; gap: 22px; pointer-events: auto; }
+.tab { position: relative; z-index: 1; display: grid; place-items: center; width: 72px; height: 48px; border-radius: 24px; color: var(--ink-3); transition: color .35s var(--ease), transform .2s var(--ease); }
+.tab svg { width: 24px; height: 24px; }
+.tab:active { transform: scale(.88); }
+.tab.on { color: var(--ink); }
+.ind { position: absolute; top: 0; left: 0; width: 72px; height: 48px; border: 1px solid var(--line-2); border-radius: 24px; background: var(--surface); transition: transform .5s cubic-bezier(.34, 1.32, .64, 1), opacity .25s; }
+.tabs-space { flex: none; height: 96px; }
+
+/* Chat */
+.thread { padding: 6px 18px 20px; }
+.u { width: fit-content; max-width: 82%; margin: 8px 0 22px auto; padding: 10px 15px; border-radius: 22px; background: var(--bubble); font-size: 16px; }
+.a { font-size: 16px; line-height: 1.55; }
+.a p { margin: 0 0 12px; }
+.a ul { margin: 0 0 12px; padding-left: 20px; }
+.a li { margin-bottom: 4px; }
+.step { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 14.5px; color: var(--ink-3); }
+.step svg { width: 16px; height: 16px; }
+.step .chev { width: 14px; height: 14px; }
+.step + p, .step + .step + p { margin-top: 12px; }
+.acts { display: flex; gap: 6px; margin: 2px 0 0 -10px; color: var(--ink-3); }
+.acts button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.acts button:active { background: var(--press); }
+.acts svg { width: 18px; height: 18px; }
+.typing { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ink); vertical-align: middle; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; transform: scale(.8); } }
+
+/* Sheets */
+.scrim { position: absolute; inset: 0; z-index: 20; background: var(--scrim); animation: fade .25s var(--ease); }
+.ph.first-paint .scrim, .ph.first-paint .sheet, .ph.first-paint .drawer, .ph.first-paint .drawer .in, .ph.first-paint .dr-tabs, .ph.first-paint .cmp .send, .ph.first-paint .cmp .mic { animation: none; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; max-height: calc(100% - 64px); padding: 8px 16px 34px; border-top: 1px solid var(--line); border-radius: 28px 28px 0 0; background: var(--sheet-bg); animation: rise .32s var(--ease); }
+.sheet.tall { top: 64px; }
+.grabber { flex: none; width: 38px; height: 5px; margin: 0 auto 10px; border-radius: 3px; background: var(--line-2); }
+.sheet-h { display: flex; align-items: center; flex: none; height: 40px; margin-bottom: 8px; }
+.sheet-h h3 { flex: 1; margin: 0; text-align: center; font-size: 17px; font-weight: 600; }
+.sheet-h .rb { width: 36px; height: 36px; }
+.sheet-h .rb svg { width: 16px; height: 16px; }
+.sheet-h .ghost { width: 36px; }
+.sheet .grp { background: var(--bg); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 88px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); font-size: 13.5px; color: var(--ink-2); }
+.tile svg { width: 24px; height: 24px; color: var(--ink); }
+.tile:active { background: var(--press); }
+.sw { position: relative; width: 50px; height: 30px; flex: none; border-radius: 15px; background: var(--line-2); transition: background .2s; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); transition: transform .25s var(--ease); }
+.sw.on { background: var(--ink); }
+.sw.on::after { transform: translateX(20px); background: var(--on-ink); }
+.segs { position: relative; display: flex; flex: none; padding: 2px; border-radius: 10px; background: var(--sunken); border: 1px solid var(--line); }
+.segs button { position: relative; z-index: 1; padding: 5px 10px; border-radius: 8px; font-size: 13.5px; color: var(--ink-2); transition: color .3s; }
+.segs button.on { color: var(--ink); }
+.segs .thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); transition: transform .4s var(--ease), width .4s var(--ease); }
+.field { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border-radius: 12px; background: var(--sunken); border: 1px solid var(--line); color: var(--ink-3); flex: none; margin-bottom: 14px; }
+.field svg { width: 17px; height: 17px; }
+.field input { flex: 1; border: 0; outline: 0; background: none; font-size: 16px; }
+.field input::placeholder { color: var(--ink-3); }
+.glabel { margin: 18px 8px 6px; font-size: 13px; color: var(--ink-3); }
+.glabel:first-child { margin-top: 0; }
+.check { width: 20px; height: 20px; color: var(--ink); }
+.sheet-foot { margin: 14px 8px 0; font-size: 12.5px; color: var(--ink-3); text-align: center; }
+@keyframes rise { from { transform: translateY(100%); } }
+@keyframes sink { to { transform: translateY(100%); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes in-left { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.6) rotate(-30deg); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes ring { 0% { box-shadow: 0 0 0 0 var(--warn); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+.sheet { animation-duration: .42s; }
+.sheet.closing { animation: sink .26s var(--ease) forwards; }
+.scrim.closing { animation: fade-out .26s var(--ease) forwards; }
+/* A screen you go to rises in; the tab bar stays put. */
+.scr.enter > :not(.status):not(.island):not(.homebar):not(.tabs):not(.drawer):not(.sheet):not(.scrim):not(.safe-top) { animation: rise-in .42s var(--ease) backwards; }
+.scr.enter .home .rw, .scr.enter .cards .card, .scr.enter .list .li, .scr.enter .vr { animation: rise-in .5s var(--ease) backwards; }
+.scr.enter .home .rw:nth-child(2), .scr.enter .cards .card:nth-child(2), .scr.enter .list .li:nth-child(2), .scr.enter .vr:nth-child(2) { animation-delay: .05s; }
+.scr.enter .home .rw:nth-child(3), .scr.enter .cards .card:nth-child(3), .scr.enter .list .li:nth-child(3), .scr.enter .vr:nth-child(3) { animation-delay: .1s; }
+.scr.enter .cards .card:nth-child(4), .scr.enter .list .li:nth-child(4), .scr.enter .vr:nth-child(4) { animation-delay: .15s; }
+.scr.enter .cards .card:nth-child(n+5), .scr.enter .list .li:nth-child(n+5), .scr.enter .vr:nth-child(n+5) { animation-delay: .2s; }
+.cmp .swap { animation: pop .3s var(--ease); }
+.shimmer { background: linear-gradient(90deg, var(--ink-3) 30%, var(--ink) 50%, var(--ink-3) 70%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2s linear infinite; }
+
+/* Drawer: the whole screen, over a blurred page */
+.drawer { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--veil); -webkit-backdrop-filter: blur(28px) saturate(1.3); backdrop-filter: blur(28px) saturate(1.3); animation: veil .4s var(--ease); }
+@keyframes veil { from { background: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); } }
+.drawer.closing { animation: veil-out .28s var(--ease) forwards; }
+@keyframes veil-out { to { background: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); opacity: 0; } }
+.drawer .in { animation: in-left .5s var(--ease) backwards; }
+.drawer.closing .in { animation: none; }
+.dr-head { display: flex; align-items: center; gap: 10px; padding: 14px 28px 4px; }
+.dr-head .mark { width: 16px; height: 26px; }
+.dr-head b { font-size: 17px; font-weight: 600; }
+.conn { display: flex; align-items: center; gap: 8px; margin: 0 22px 16px; padding: 4px 6px; border-radius: 8px; font-size: 13.5px; color: var(--ink-2); text-align: left; }
+.conn:active { background: var(--press); }
+.dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); transition: background .4s, box-shadow .4s; }
+.dot.warn { background: var(--warn); box-shadow: none; animation: ring 1.6s ease-out infinite; }
+.dot.bad { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
+.nav { display: flex; align-items: center; gap: 18px; width: 100%; height: 58px; padding: 0 28px; font-size: 22px; font-weight: 500; letter-spacing: -.01em; text-align: left; }
+.nav svg { width: 25px; height: 25px; }
+.nav:active { background: var(--press); }
+.dr-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0 130px; scrollbar-width: none; -webkit-mask: linear-gradient(to bottom, #000 calc(100% - 150px), transparent calc(100% - 40px)); mask: linear-gradient(to bottom, #000 calc(100% - 150px), transparent calc(100% - 40px)); }
+.dr-list::-webkit-scrollbar { display: none; }
+.dr-tabs { background: none; animation: fade .4s var(--ease) .1s backwards; }
+.dr-tabs .tab { color: var(--ink); }
+.drawer.closing .dr-tabs { animation: none; }
+.dr-sec { margin: 16px 28px 4px; font-size: 13px; color: var(--ink-3); }
+.dr-sec.top { margin-top: 22px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.dc { display: flex; align-items: center; gap: 8px; width: 100%; height: 48px; padding: 0 28px; font-size: 17px; text-align: left; }
+.dc span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc:active { background: var(--press); }
+
+/* Lists: notes, vault */
+.list .li { display: block; width: 100%; padding: 12px 20px; text-align: left; border-bottom: 1px solid var(--line); }
+.list .li:active { background: var(--press); }
+.li .t { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 500; }
+.li .t svg { width: 14px; height: 14px; color: var(--ink-3); }
+.li .s { margin-top: 2px; font-size: 14px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.li .d { margin-top: 4px; font-size: 12.5px; color: var(--ink-3); }
+.search-row { padding: 0 16px 10px; }
+.search-row .field { margin: 0; }
+.crumb { display: flex; align-items: center; gap: 4px; padding: 0 20px 10px; font-size: 14px; color: var(--ink-3); }
+.crumb svg { width: 13px; height: 13px; }
+.vr { display: flex; align-items: center; gap: 14px; width: 100%; height: 58px; padding: 0 20px; text-align: left; border-bottom: 1px solid var(--line); }
+.vr:active { background: var(--press); }
+.vr .ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--sunken); color: var(--ink-2); }
+.vr .ic svg { width: 19px; height: 19px; }
+.vr .tx { flex: 1; min-width: 0; }
+.vr .t { display: block; font-size: 16px; }
+.vr .s { display: block; font-size: 12.5px; color: var(--ink-3); }
+
+/* Apps */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 4px 16px 20px; }
+.card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--group); text-align: left; }
+.card:active { background: var(--press); }
+.card .ic { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--sunken); font-family: var(--serif); font-size: 20px; }
+.card .t { font-size: 15.5px; font-weight: 600; }
+.card .s { font-size: 12.5px; color: var(--ink-3); margin-top: -8px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 11.5px; color: var(--ink-2); }
+.chip svg { width: 11px; height: 11px; }
+.chip.dim { color: var(--ink-3); border-style: dashed; }
+.fit { position: absolute; top: 14px; right: 14px; display: flex; align-items: center; gap: 7px; }
+.fit svg { width: 19px; height: 19px; }
+.fit .ok { color: var(--ok); }
+.fit .warn { color: var(--warn); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend svg { width: 15px; height: 15px; }
+.legend .ok { color: var(--ok); }
+.legend .warn { color: var(--warn); }
+
+/* Settings */
+.set { padding: 4px 16px 24px; }
+.set .grp + .glabel { margin-top: 22px; }
+.set .grp + .grp { margin-top: 16px; }
+.me { display: flex; align-items: center; gap: 14px; padding: 14px; }
+.me .ic { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--sunken); }
+.me b { display: block; font-size: 17px; font-weight: 600; }
+.me span { font-size: 13.5px; color: var(--ink-3); }
+.mono-s { font-family: var(--mono); font-size: 12.5px !important; }
+.out { display: block; width: 100%; height: 52px; margin-top: 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--group); font-size: 16px; font-weight: 500; }
+.out:active { background: var(--press); }
+
+/* First run */
+.first { flex: 1; display: flex; flex-direction: column; padding: 0 24px 12px; }
+.first .mark { width: 34px; height: 54px; margin: 40px auto 18px; }
+.first h1 { margin: 0; text-wrap: balance; text-align: center; font-family: var(--serif); font-weight: 500; font-size: 30px; line-height: 1.15; letter-spacing: -.02em; }
+.first .lede { margin: 10px 4px 26px; text-wrap: balance; text-align: center; font-size: 15.5px; color: var(--ink-2); }
+.btn { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 54px; flex: none; border-radius: 16px; font-size: 16.5px; font-weight: 600; }
+.btn.pri { background: var(--ink); color: var(--on-ink); }
+.btn.sec { border: 1px solid var(--line-2); background: var(--surface); }
+.btn:active { transform: scale(.985); }
+.btn[disabled] { opacity: .35; }
+.or { display: flex; align-items: center; gap: 12px; margin: 22px 0; font-size: 13px; color: var(--ink-3); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.inp { display: block; width: 100%; height: 54px; margin-bottom: 10px; padding: 0 16px; border: 1px solid var(--line-2); border-radius: 16px; background: var(--surface); font-size: 16.5px; outline: 0; }
+.inp:focus { border-color: var(--ink-3); }
+.inp::placeholder { color: var(--ink-3); }
+.help { margin: 16px 4px 0; text-align: center; font-size: 13.5px; color: var(--ink-3); }
+.help b { color: var(--ink-2); font-weight: 500; }
+.host { display: flex; align-items: center; gap: 10px; margin: 0 auto 22px; padding: 8px 14px 8px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13.5px; }
+.host svg { width: 18px; height: 18px; color: var(--ink-2); }
+.host .mono-s { color: var(--ink-3); }
+.code { display: flex; justify-content: center; gap: 8px; margin-bottom: 20px; }
+.code span { display: grid; place-items: center; width: 46px; height: 58px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); font: 600 26px var(--mono); }
+.code span.cur { border-color: var(--ink); }
+.code .gap { width: 8px; border: 0; background: none; }
+.fl { display: block; margin: 0 4px 6px; font-size: 13px; color: var(--ink-3); }
+.checks { margin: 6px 0 22px; }
+.ck { display: flex; gap: 12px; padding: 12px 14px; }
+.ck + .ck { border-top: 1px solid var(--line); }
+.ck .n { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1px solid var(--line-2); font-size: 12.5px; color: var(--ink-2); }
+.ck b { display: block; font-size: 15.5px; font-weight: 500; }
+.ck span { display: block; font-size: 13.5px; color: var(--ink-3); }
+.ck .go { margin-top: 8px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 13.5px; font-weight: 500; color: var(--ink); }
+
+/* Share and lock */
+.photo { position: absolute; inset: 0; background: linear-gradient(160deg, var(--photo-a), var(--photo-b)); }
+.share-prev { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.thumb { width: 54px; height: 54px; flex: none; border-radius: 10px; background: linear-gradient(160deg, var(--photo-a), var(--photo-b)); }
+.msg-in { display: block; width: 100%; min-height: 76px; margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); font-size: 16px; color: var(--ink-3); }
+.sheet-h .txt { width: 64px; font-size: 16px; color: var(--ink-2); text-align: left; }
+.sheet-h .txt.r { text-align: right; color: var(--ink); font-weight: 600; }
+.radio { width: 22px; height: 22px; flex: none; border: 1.5px solid var(--line-2); border-radius: 50%; }
+.radio.on { border: 7px solid var(--ink); }
+.lock { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 32px 60px; text-align: center; }
+.lock .mark { width: 34px; height: 54px; margin-bottom: 22px; }
+.lock h1 { margin: 0 0 8px; font-family: var(--serif); font-weight: 500; font-size: 28px; letter-spacing: -.02em; }
+.lock p { margin: 0 0 30px; color: var(--ink-2); font-size: 15.5px; }
+.lock .btn { width: auto; padding: 0 26px; }
+.toast { position: absolute; left: 50%; bottom: 120px; z-index: 50; translate: -50% 0; padding: 10px 16px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: 14px; white-space: nowrap; animation: rise-in .35s var(--ease); }
+
+@media (prefers-reduced-motion: reduce) { .scr *, .scr.enter > * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="doc-top">
+    <div>
+      <h1>Project Athena on a phone</h1>
+      <p class="lede">The phone version, redone around one chat box and a drawer, and the screens the phone app adds:
+        connecting to your computer, signing in, the lock and the share sheet. Same colors, serif headings and hairlines
+        as the desktop. Every phone below works: tap the round buttons, the model name, the <b>+</b>, the rows and the tabs.</p>
+    </div>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-set="light">Light</button>
+      <button type="button" data-theme-set="dark" aria-pressed="true">Dark</button>
+    </div>
+  </div>
+
+  <h2>Everyday</h2>
+  <p>Home is a greeting, what you were doing, and the chat box. The drawer holds everything else, the tab bar the three places you open most.</p>
+  <div class="row-of">
+    <figure><div class="ph" data-start="home"></div><figcaption><b>Home</b><span>The model and the computer it runs on sit at the top. Tap them to switch. The cards are your own recent work, nothing suggested. The tabs float over the page, and the highlight slides to the one you pick.</span></figcaption></figure>
+    <figure><div class="ph" data-start="home" data-overlay="drawer"></div><figcaption><b>Drawer</b><span>Covers the whole screen over the page, blurred. New chat, search and Settings sit where the tabs are. The dot is green when connected, yellow while reconnecting, red when the computer can't be reached: tap the line to see each.</span></figcaption></figure>
+    <figure><div class="ph" data-start="chat"></div><figcaption><b>A chat</b><span>Your messages in a bubble, answers full width. Thinking and tool steps fold into one line each. No tab bar, so the answer gets the room.</span></figcaption></figure>
+    <figure><div class="ph" data-start="chat" data-overlay="plus"></div><figcaption><b>The + sheet</b><span>Everything that crowded the chat box today: photos, camera, files, the Vault, web search, Ask first or Auto, and reasoning.</span></figcaption></figure>
+    <figure><div class="ph" data-start="chat" data-overlay="model"></div><figcaption><b>Choosing a model</b><span>A sheet from the bottom, grouped by where the model runs, with search. It can never run off the screen.</span></figcaption></figure>
+    <figure><div class="ph" data-start="running"></div><figcaption><b>While it answers</b><span>The send button turns into stop. A step that runs long says what it is doing.</span></figcaption></figure>
+  </div>
+
+  <h2>Notes, Apps and the Vault</h2>
+  <p>The same data as the desktop, laid out for one hand. Large serif titles, rows with room for a thumb.</p>
+  <div class="row-of">
+    <figure><div class="ph" data-start="notes"></div><figcaption><b>Notes</b><span>Pinned first, then by date. Tap one to open the editor full screen.</span></figcaption></figure>
+    <figure><div class="ph" data-start="apps"></div><figcaption><b>Apps</b><span>Two icons say where an app works. An app without the phone icon still opens, with a note to ask the chat to make it fit.</span><div class="legend" id="fit-legend"></div></figcaption></figure>
+    <figure><div class="ph" data-start="vault"></div><figcaption><b>Vault</b><span>Opened from the drawer. The + adds a photo, a picture from the camera or a file into the folder you are in.</span></figcaption></figure>
+  </div>
+
+  <h2>The phone app</h2>
+  <p>What the installed app adds on top of the same screens. In a browser these are skipped: the page signs in as it does today.</p>
+  <div class="row-of">
+    <figure><div class="ph" data-start="connect"></div><figcaption><b>Connect</b><span>The first screen after installing. Scan the code from Settings, Other devices on the computer, and the phone connects and signs in at once.</span></figcaption></figure>
+    <figure><div class="ph" data-start="signin"></div><figcaption><b>Sign in</b><span>Only when the address was typed: the six-digit code from the computer, and a name for this phone.</span></figcaption></figure>
+    <figure><div class="ph" data-start="offline"></div><figcaption><b>Can't reach the computer</b><span>Says what to check, in order, with a button where one helps. Tries again by itself when the phone's network changes.</span></figcaption></figure>
+    <figure><div class="ph" data-start="settings"></div><figcaption><b>Settings</b><span>What this phone can change: its connection, the default model, the look, the lock. Settings only the computer may change stay there.</span></figcaption></figure>
+    <figure><div class="ph" data-start="share"></div><figcaption><b>Share to Project Athena</b><span>From Photos, Files or a browser: start a chat with it, add it to a chat, or save it in the Vault.</span></figcaption></figure>
+    <figure><div class="ph" data-start="lock"></div><figcaption><b>App lock</b><span>Optional, under Settings. Face ID or a fingerprint when the app opens and after a few minutes away.</span></figcaption></figure>
+  </div>
+
+  <div class="notes">
+    <section><h3>What changes from today's phone layout</h3><ul>
+      <li>The bottom bar goes from five labeled tabs to three floating icons: Chat, Notes, Apps. Vault and Settings move to the drawer.</li>
+      <li>The chat list moves into the drawer, as on the desktop's side bar.</li>
+      <li>The chat box becomes one rounded row: <b>+</b>, the text, and the mic or send.</li>
+      <li>The model picker and the + menu become bottom sheets with 44 px rows.</li>
+      <li>Big screen titles use the serif, as page titles do on the desktop.</li>
+    </ul></section>
+    <section><h3>Kept from the desktop</h3><ul>
+      <li>The theme tokens, light and dark, and no new colors for the app itself.</li>
+      <li>Hairline borders, no shadows. Sheets and the drawer sit above a dimmed page.</li>
+      <li>The mark, the serif headings, the icon set and its stroke weight.</li>
+      <li>The words: the same names for things as the desktop uses.</li>
+    </ul></section>
+    <section><h3>Try</h3><ul>
+      <li>Tap the tabs on Home, Notes or Apps: the highlight slides.</li>
+      <li>Open the drawer and tap the connection line to see green, yellow and red.</li>
+      <li>Tap the menu button on Home, then a chat, then the model name.</li>
+      <li>Type in a chat box: the mic turns into send.</li>
+      <li>Tap the scrim or the X to close a sheet. Switch light and dark at the top.</li>
+    </ul></section>
+  </div>
+</div>
+
+<script>
+/* Icons: the app's own set (static/js/icons.js) plus the few the phone needs, on the same 24 px grid. */
+const P = {
+  menu: '<path d="M4 8.5h16M4 15.5h10"/>',
+  compose: '<path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  note: '<path d="M6 3h9l4 4v14H6z"/><path d="M14.5 3v4.5H19M9 12h7M9 16h5"/>',
+  apps: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  settings: '<path d="M10.31 5.21L10.66 2.49L13.34 2.49L13.69 5.21A7 7 0 0 1 15.61 6L17.78 4.33L19.67 6.22L18 8.39A7 7 0 0 1 18.79 10.31L21.51 10.66L21.51 13.34L18.79 13.69A7 7 0 0 1 18 15.61L19.67 17.78L17.78 19.67L15.61 18A7 7 0 0 1 13.69 18.79L13.34 21.51L10.66 21.51L10.31 18.79A7 7 0 0 1 8.39 18L6.22 19.67L4.33 17.78L6 15.61A7 7 0 0 1 5.21 13.69L2.49 13.34L2.49 10.66L5.21 10.31A7 7 0 0 1 6 8.39L4.33 6.22L6.22 4.33L8.39 6A7 7 0 0 1 10.31 5.21z"/><circle cx="12" cy="12" r="2.8"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+  chev: '<path d="m9 6 6 6-6 6"/>',
+  back: '<path d="m15 6-6 6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
+  file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/>',
+  spark: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M6 18l3-3M15 9l3-3"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  refresh: '<path d="M19 8a8 8 0 1 0 1 6M20 4v4h-4"/>',
+  more: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/>',
+  agents: '<rect x="3" y="4" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/><path d="M6.5 9v3.5a2 2 0 0 0 2 2h8V15"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  face: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16a4 4 0 0 0 5 0"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
+  computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
+  out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
+  upload: '<path d="M12 16V4M6 10l6-6 6 6M5 20h14"/>',
+  trend: '<path d="M4 17l5-5 4 3 7-8M15 7h5v5"/>',
+};
+const I = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
+
+const STATUS = `<div class="island"></div><div class="status"><span>9:41</span><span class="sp"></span>
+  <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+  <svg viewBox="0 0 16 12"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0zM3.8 7.2a6 6 0 0 1 8.4 0l1.5-1.5a8.2 8.2 0 0 0-11.4 0zM.6 4a10.6 10.6 0 0 1 14.8 0L16 3.4 14.6 2A12.6 12.6 0 0 0 1.4 2L0 3.4z"/></svg>
+  <svg viewBox="0 0 27 12"><rect x=".5" y=".5" width="23" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="17" height="8" rx="2"/><path d="M25 4v4a2 2 0 0 0 0-4z" opacity=".45"/></svg></div>`;
+
+const MODEL = "qwen3.8:27b";
+const HOST = "Home Mac mini";
+
+const topbar = (left = "menu") => `<div class="tb">
+  <button class="rb" data-open="drawer" aria-label="Menu">${I(left)}</button>
+  <button class="model-chip" data-open="model"><span class="n">${MODEL}${I("down")}</span><span class="w">on ${HOST}</span></button>
+  <button class="rb" data-go="home" aria-label="New chat">${I("compose")}</button></div>`;
+
+const composer = (state = "idle") => `<div class="cmp">
+  <button class="rb" data-open="plus" aria-label="Add">${I("plus")}</button>
+  <input placeholder="Ask anything" aria-label="Message">
+  ${state === "running" ? `<button class="send" data-toast="Stopped" aria-label="Stop">${I("stop")}</button>`
+    : `<button class="rb mic" data-toast="Dictation uses the phone's keyboard mic" aria-label="Dictate">${I("mic")}</button>`}</div>`;
+
+const TABS = [["home", "chat", "Chat"], ["notes", "note", "Notes"], ["apps", "apps", "Apps"]];
+const SLOT = 94; // a tab is 72 px wide, 22 px apart
+const tabs = (on) => {
+  const at = TABS.findIndex(([go]) => go === on);
+  return `<nav class="tabs"><div class="tabs-row"><span class="ind" style="transform: translateX(${at * SLOT}px)"></span>${TABS
+    .map(([go, ic, label]) => `<button class="tab ${on === go ? "on" : ""}" data-go="${go}" aria-label="${label}"${on === go ? ' aria-current="page"' : ""}>${I(ic)}</button>`).join("")}</div></nav>`;
+};
+
+/* Where an app fits: a computer and a phone, green when it fits, yellow when it may. */
+const FIT = {
+  both: [[["computer", "ok"], ["phone", "ok"]], "Fits a computer and a phone"],
+  maybe: [[["computer", "ok"], ["phone", "warn"]], "Fits a computer. May work on a phone, not checked"],
+  desk: [[["computer", "ok"]], "Made for a computer, not for a phone"],
+  phone: [[["phone", "ok"]], "Made for a phone, not for a computer"],
+};
+const fitIcons = (kind) => FIT[kind][0].map(([ic, c]) => I(ic, c)).join("");
+
+const CONN = {
+  ok: ["", `Connected to ${HOST}`],
+  warn: ["warn", `Reconnecting to ${HOST}`],
+  bad: ["bad", `Can't reach ${HOST}`],
+};
+
+const row = (ic, t, s, extra = "", go = "", tag = "button") => `<${tag} class="rw" ${go}><span class="ic">${I(ic)}</span><span class="tx"><span class="t">${t}</span>${s ? `<span class="s">${s}</span>` : ""}</span>${extra}</${tag}>`;
+const chev = I("chev", "chev");
+
+const SCREENS = {
+  home: () => `<div class="safe-top"></div>${topbar()}
+    <div class="home"><div class="hello"><i class="mark"></i><h1>Good morning</h1><p>What can I help with?</p></div>
+      <div class="label">Pick up where you left off</div>
+      <div class="grp">
+        ${row("chat", "Trip to the coast", "Chat · 10 min ago", "", 'data-go="chat"')}
+        ${row("agents", "Weekly reading digest finished", "Agent run · today 07:02", "", 'data-toast="Opens the run and its answer"')}
+        ${row("apps", "Groceries", "App · changed yesterday", "", 'data-go="apps"')}
+      </div></div>
+    ${composer()}<div class="tabs-space"></div>${tabs("home")}`,
+
+  chat: () => `<div class="safe-top"></div>${topbar()}
+    <div class="scroll"><div class="thread">
+      <div class="u">Plan two days on the coast for the first weekend of June. We have a car and a dog.</div>
+      <div class="a">
+        <div class="step">${I("spark")}Thought for 9 s${I("chev", "chev")}</div>
+        <div class="step">${I("globe")}Searched the web, read 3 pages${I("chev", "chev")}</div>
+        <p>Here is a plan with short drives and places that take dogs.</p>
+        <p><b>Saturday</b></p>
+        <ul><li>Leave by 9 to miss the traffic, about 2 hours.</li><li>Walk the cliff path at the north beach, dogs on a lead until 6 pm.</li><li>Dinner at a harbor place with a terrace.</li></ul>
+        <p><b>Sunday</b></p>
+        <ul><li>Morning on the long beach, open to dogs all day in June.</li><li>Lunch on the way back, then home by 5.</li></ul>
+        <p>Want me to put it in a note with the addresses?</p>
+        <div class="acts"><button data-toast="Copied">${I("copy")}</button><button data-toast="Asks again">${I("refresh")}</button><button data-toast="Save as note, Share, Read aloud">${I("more")}</button></div>
+      </div></div></div>
+    ${composer()}<div class="safe-bottom"></div>`,
+
+  running: () => `<div class="safe-top"></div>${topbar()}
+    <div class="scroll"><div class="thread">
+      <div class="u">Put it in a note with the addresses.</div>
+      <div class="a">
+        <div class="step">${I("spark")}Thought for 4 s${I("chev", "chev")}</div>
+        <div class="step">${I("note")}<span class="shimmer">Writing the note "Coast weekend"</span></div>
+      </div></div></div>
+    ${composer("running")}<div class="safe-bottom"></div>`,
+
+  notes: () => `<div class="safe-top"></div><div class="tb"><button class="rb" data-open="drawer" aria-label="Menu">${I("menu")}</button><span class="sp"></span>
+      <button class="rb" data-toast="Search notes" aria-label="Search">${I("search")}</button><button class="rb" data-toast="A new note" aria-label="New note">${I("compose")}</button></div>
+    <h1 class="big-title">Notes</h1>
+    <div class="scroll list">
+      ${[["Coast weekend", "Saturday: leave by 9, cliff path at the north beach. Sunday: the long beach, then home by 5.", "Just now", true],
+         ["Garden budget", "Raised beds 3 × 1.2 m, soil 1.4 m³, irrigation kit. Total so far 412.", "Yesterday", true],
+         ["Reading list", "The Overstory, Piranesi, A Psalm for the Wild-Built.", "Mon", false],
+         ["Meeting with the landlord", "Ask about the boiler service, the window in the back room, and the parking spot.", "28 Nov", false],
+         ["Bread", "500 g flour, 350 g water, 10 g salt, 100 g starter. Fold four times.", "21 Nov", false]]
+        .map(([t, s, d, pin]) => `<button class="li" data-toast="Opens the note full screen"><span class="t">${pin ? I("pin") : ""}${t}</span><span class="s">${s}</span><span class="d">${d}</span></button>`).join("")}
+      <div class="tabs-space"></div>
+    </div>${tabs("notes")}`,
+
+  apps: () => `<div class="safe-top"></div><div class="tb"><button class="rb" data-open="drawer" aria-label="Menu">${I("menu")}</button><span class="sp"></span>
+      <button class="rb" data-go="home" aria-label="Make an app">${I("plus")}</button></div>
+    <h1 class="big-title">Apps</h1>
+    <div class="scroll"><div class="cards">
+      ${[["G", "Groceries", "Made with AI", "both"], ["R", "Reading tracker", "Tracker", "both"], ["B", "Budget", "Dashboard", "maybe"], ["P", "Project board", "Made with AI", "desk"], ["H", "Habits", "Made with AI", "phone"], ["W", "Workouts", "Notes", "both"]]
+        .map(([l, t, k, fit]) => `<button class="card" data-toast="${FIT[fit][1]}"><span class="fit" role="img" aria-label="${FIT[fit][1]}" title="${FIT[fit][1]}">${fitIcons(fit)}</span><span class="ic">${l}</span><span class="t">${t}</span><span class="s">${k}</span></button>`).join("")}
+    </div><div class="tabs-space"></div></div>${tabs("apps")}`,
+
+  vault: () => `<div class="safe-top"></div><div class="tb"><button class="rb" data-open="drawer" aria-label="Menu">${I("menu")}</button><span class="sp"></span>
+      <button class="rb" data-toast="Search the Vault" aria-label="Search">${I("search")}</button><button class="rb" data-open="upload" aria-label="Add">${I("plus")}</button></div>
+    <h1 class="big-title">Vault</h1>
+    <div class="scroll">
+      ${[["folder", "Inbox", "12 items"], ["folder", "Projects", "4 folders"], ["folder", "Receipts", "38 items"], ["folder", "Apps", "6 apps"],
+         ["file", "Coast weekend.md", "Just now · 2 KB"], ["image", "Boiler label.jpg", "Yesterday · 2.4 MB"], ["file", "Garden budget.xlsx", "Mon · 18 KB"], ["file", "Lease 2026.pdf", "2 Oct · 640 KB"]]
+        .map(([ic, t, s]) => `<button class="vr" data-toast="${ic === "folder" ? "Opens the folder" : "Opens the file, with Ask about this"}"><span class="ic">${I(ic)}</span><span class="tx"><span class="t">${t}</span><span class="s">${s}</span></span>${ic === "folder" ? I("chev", "chev") : ""}</button>`).join("")}
+    </div><div class="safe-bottom"></div>`,
+
+  settings: () => `<div class="safe-top"></div><div class="tb"><button class="rb" data-go="home" aria-label="Close">${I("close")}</button>
+      <span class="sp" style="text-align:center;font-size:17px;font-weight:600">Settings</span><span style="width:44px"></span></div>
+    <div class="scroll"><div class="set">
+      <div class="grp"><div class="me"><span class="ic">${I("phone")}</span><div><b>Sam's iPhone</b><span>Signed in to ${HOST}</span></div></div></div>
+      <div class="glabel">Connection</div>
+      <div class="grp">
+        ${row("computer", "Computer", "", `<span class="v">${HOST}</span>`)}
+        ${row("globe", "Address", "home-mac.tail1234.ts.net")}
+        ${row("shield", "Network", "Tailscale", `<span class="v" style="display:inline-flex;align-items:center;gap:8px"><span class="dot"></span>Connected</span>`)}
+      </div>
+      <div class="glabel">Chat</div>
+      <div class="grp">
+        ${row("spark", "Default model", "", `<span class="v">${MODEL}</span>${chev}`, 'data-open="model"')}
+        ${row("globe", "Search the web", "", `<span class="sw on" data-sw></span>`)}
+      </div>
+      <div class="glabel">This phone</div>
+      <div class="grp">
+        ${row("contrast", "Appearance", "", `<span class="v">System</span>${chev}`)}
+        ${row("face", "Lock with Face ID", "", `<span class="sw on" data-sw></span>`)}
+        ${row("bell", "Notifications", "", `<span class="v">In the app</span>${chev}`)}
+      </div>
+      <div class="glabel">More</div>
+      <div class="grp">
+        ${row("out", "Full version", "Agents, Mail, Calendar and the rest", chev)}
+        ${row("info", "About", "", `<span class="v">App 0.9.0 · Computer 0.9.0</span>`)}
+      </div>
+      <button class="out" data-go="connect">Sign out this phone</button>
+    </div></div><div class="safe-bottom"></div>`,
+
+  connect: () => `<div class="safe-top"></div><div class="first">
+      <i class="mark"></i><h1>Connect to your computer</h1>
+      <p class="lede">Project Athena runs on one of your computers. This phone reaches it over Tailscale or Headscale.</p>
+      <button class="btn pri" data-go="home">${I("qr")}Scan the code</button>
+      <div class="or">or type the address</div>
+      <input class="inp" placeholder="home-mac.tail1234.ts.net" aria-label="Address">
+      <button class="btn sec" data-go="signin">Continue</button>
+      <p class="help">On the computer, open <b>Settings, Other devices</b> and choose <b>Add a device</b>.</p>
+    </div><div class="safe-bottom"></div>`,
+
+  signin: () => `<div class="safe-top"></div><div class="tb"><button class="rb flat" data-go="connect" aria-label="Back">${I("back")}</button></div>
+    <div class="first" style="padding-top:0">
+      <h1 style="margin-top:8px">Sign in</h1>
+      <p class="lede">Enter the code ${HOST} shows under Settings, Other devices.</p>
+      <div class="host">${I("computer")}<span>${HOST}</span><span class="mono-s">home-mac.tail1234.ts.net</span></div>
+      <div class="code"><span>4</span><span>8</span><span>1</span><span class="gap"></span><span class="cur"></span><span></span><span></span></div>
+      <label class="fl">Name for this phone</label>
+      <input class="inp" value="Sam's iPhone" aria-label="Name for this phone">
+      <span style="flex:1"></span>
+      <button class="btn pri" disabled>Sign in</button>
+    </div><div class="safe-bottom"></div>`,
+
+  offline: () => `<div class="safe-top"></div><div class="tb"><button class="rb" data-open="drawer" aria-label="Menu">${I("menu")}</button></div>
+    <div class="first" style="padding-top:0">
+      <h1 style="margin-top:26px">Can't reach ${HOST}</h1>
+      <p class="lede">Last reached 8 minutes ago. Check these, in order:</p>
+      <div class="grp checks">
+        <div class="ck"><span class="n">1</span><div><b>Tailscale is off on this phone</b><span>The VPN switch in the Tailscale app.</span><button class="go" data-toast="Opens the Tailscale app">Open Tailscale</button></div></div>
+        <div class="ck"><span class="n">2</span><div><b>The computer may be asleep or off</b><span>Wake it, or keep it from sleeping in its energy settings.</span></div></div>
+        <div class="ck"><span class="n">3</span><div><b>Project Athena may have quit</b><span>Open it on the computer. Keep running in the background makes this rare.</span></div></div>
+      </div>
+      <span style="flex:1"></span>
+      <button class="btn pri" data-go="home">${I("refresh")}Try again</button>
+    </div><div class="safe-bottom"></div>`,
+
+  share: () => `<div class="photo"></div>`,
+  lock: () => `<div class="safe-top"></div><div class="lock"><i class="mark"></i><h1>Project Athena is locked</h1><p>Unlock to see your chats, notes and Vault.</p>
+    <button class="btn pri" data-go="home">${I("face")}Unlock with Face ID</button></div><div class="safe-bottom"></div>`,
+};
+
+const chats = [["Today", [["Trip to the coast", "", "chat"], ["Fix the boiler error E119", "answering"], ["Summarize the lease", ""]]],
+  ["Yesterday", [["Garden budget", ""], ["Bread with less starter", ""]]],
+  ["This week", [["Plan Mom's birthday", ""], ["Sort the receipts folder", ""], ["Reading digest setup", ""], ["Why is the Wi-Fi slow upstairs", ""]]]];
+
+const OVERLAYS = {
+  drawer: (f) => {
+    let n = 0;
+    const lag = () => `style="animation-delay: ${(n++) * 35}ms"`;
+    const [dot, text] = CONN[f.conn];
+    return `<aside class="drawer" data-close><div class="safe-top"></div>
+    <div class="dr-head in" ${lag()}><i class="mark"></i><b>Project Athena</b></div>
+    <button class="conn in" ${lag()} data-cycle title="Tap to see the other states"><span class="dot ${dot}"></span>${text}</button>
+    ${[["home", "chat", "Chat"], ["notes", "note", "Notes"], ["vault", "folder", "Vault"], ["apps", "apps", "Apps"]]
+      .map(([go, ic, t]) => `<button class="nav in" ${lag()} data-go="${go}">${I(ic)}${t}</button>`).join("")}
+    <div class="dr-list in" ${lag()}><div class="dr-sec top">Chats</div>
+      ${chats.map(([when, list]) => `<div class="dr-sec">${when}</div>` + list.map(([t, st]) => `<button class="dc" data-go="${st === "answering" ? "running" : "chat"}"><span>${t}</span>${st === "answering" ? `<span class="typing"></span>` : ""}</button>`).join("")).join("")}
+    </div>
+    <nav class="tabs dr-tabs"><div class="tabs-row"><span class="ind"></span>
+      <button class="tab" data-go="home" aria-label="New chat">${I("compose")}</button>
+      <button class="tab" data-toast="Searches every chat" aria-label="Search">${I("search")}</button>
+      <button class="tab" data-go="settings" aria-label="Settings">${I("settings")}</button></div></nav>
+  </aside>`;
+  },
+
+  plus: () => `<div class="scrim" data-close></div><div class="sheet"><div class="grabber"></div>
+    <div class="tiles"><button class="tile" data-toast="Opens the camera">${I("camera")}Camera</button><button class="tile" data-toast="Opens your photos">${I("image")}Photos</button><button class="tile" data-toast="Opens Files">${I("file")}Files</button></div>
+    <div class="grp">
+      ${row("folder", "From the Vault", "Attach a file or a folder", chev, 'data-go="vault"')}
+      ${row("globe", "Search the web", "", `<span class="sw on" data-sw></span>`)}
+      ${row("shield", "Changes", "", `<span class="segs"><button class="seg-b">Ask first</button><button class="seg-b on">Auto</button></span>`, "", "div")}
+      ${row("spark", "Reasoning", "", `<span class="segs"><button class="seg-b">Off</button><button class="seg-b on">Low</button><button class="seg-b">High</button></span>`, "", "div")}
+    </div></div>`,
+
+  model: () => `<div class="scrim" data-close></div><div class="sheet tall"><div class="grabber"></div>
+    <div class="sheet-h"><span class="ghost"></span><h3>Model</h3><button class="rb" data-close aria-label="Close">${I("close")}</button></div>
+    <div class="field">${I("search")}<input placeholder="Search 23 models"></div>
+    <div class="scroll">
+      <div class="glabel">${HOST} · Ollama</div>
+      <div class="grp">${[["qwen3.8:27b", "27B · thinks · reads images", true], ["qwen3.8:8b", "8B · thinks"], ["gemma4:27b", "27B · reads images"], ["gpt-oss:20b", "20B · thinks"], ["llama4:16x17b", "109B · slow on this computer"], ["qwen3.8:4b", "4B · fastest, for short tasks"]]
+        .map(([n, s, on]) => `<button class="rw plain" data-pick="${n}"><span class="tx"><span class="t">${n}</span><span class="s">${s}</span></span>${on ? I("check", "check") : ""}</button>`).join("")}</div>
+      <div class="glabel">${HOST} · LM Studio</div>
+      <div class="grp">${[["mistral-small-4", "24B"], ["phi-5", "14B · thinks"], ["deepseek-r2-distill", "32B · thinks"]]
+        .map(([n, s]) => `<button class="rw plain" data-pick="${n}"><span class="tx"><span class="t">${n}</span><span class="s">${s}</span></span></button>`).join("")}</div>
+      <div class="glabel">Cloud · OpenRouter</div>
+      <div class="grp">${row("globe", "14 models", "Sent to OpenRouter when you use them", chev)}</div>
+      <p class="sheet-foot">Models run on ${HOST}. The phone only shows the answers.</p>
+    </div></div>`,
+
+  upload: () => `<div class="scrim" data-close></div><div class="sheet"><div class="grabber"></div>
+    <div class="sheet-h"><span class="ghost"></span><h3>Add to Vault</h3><button class="rb" data-close aria-label="Close">${I("close")}</button></div>
+    <div class="tiles"><button class="tile" data-toast="Saved in Vault">${I("camera")}Camera</button><button class="tile" data-toast="Saved in Vault">${I("image")}Photos</button><button class="tile" data-toast="Saved in Vault">${I("file")}Files</button></div>
+    <div class="grp">${row("folder", "New folder", "", chev)}${row("note", "New note here", "", chev)}</div></div>`,
+
+  sharesheet: () => `<div class="scrim"></div><div class="sheet"><div class="grabber"></div>
+    <div class="sheet-h"><button class="txt" data-toast="Back to Photos">Cancel</button><h3>Project Athena</h3><button class="txt r" data-toast="Sent. Opens the chat when you tap the notice">Send</button></div>
+    <div class="grp"><div class="share-prev"><span class="thumb"></span><div><b style="display:block;font-size:15.5px;font-weight:500">Boiler label.jpg</b><span style="font-size:13px;color:var(--ink-3)">2.4 MB · to ${HOST}</span></div></div></div>
+    <div class="msg-in">What does error E119 mean on this boiler?</div>
+    <div class="grp">
+      <button class="rw" data-radio><span class="radio on"></span><span class="tx"><span class="t">Start a new chat</span></span></button>
+      <button class="rw" data-radio><span class="radio"></span><span class="tx"><span class="t">Add to a chat</span><span class="s">Fix the boiler error E119</span></span>${chev}</button>
+      <button class="rw" data-radio><span class="radio"></span><span class="tx"><span class="t">Save in the Vault</span><span class="s">Inbox</span></span>${chev}</button>
+    </div></div>`,
+};
+
+class Phone {
+  constructor(el) {
+    this.el = el;
+    this.start = { screen: el.dataset.start, overlay: el.dataset.overlay || "" };
+    if (this.start.screen === "share") this.start.overlay = "sharesheet";
+    Object.assign(this, this.start);
+    this.conn = this.screen === "offline" ? "bad" : "ok";
+    this.tabX = "";
+    el.addEventListener("click", (e) => this.click(e));
+    el.addEventListener("input", (e) => this.typed(e));
+    el.classList.add("first-paint");
+    this.paint();
+  }
+  paint(enter = false) {
+    this.el.innerHTML = `<div class="scr">${STATUS}${SCREENS[this.screen](this)}${this.overlay ? OVERLAYS[this.overlay](this) : ""}<div class="homebar"></div></div>`;
+    if (enter) this.el.querySelector(".scr").classList.add("enter");
+    this.slideTab();
+    this.placeThumbs();
+  }
+  /* The tab highlight moves from the tab you were on to the one you picked. */
+  slideTab() {
+    const ind = this.el.querySelector(".tabs:not(.dr-tabs) .ind");
+    if (!ind) return;
+    const to = ind.style.transform;
+    if (this.tabX && this.tabX !== to) {
+      ind.style.transition = "none";
+      ind.style.transform = this.tabX;
+      ind.getBoundingClientRect();
+      ind.style.transition = "";
+      ind.style.transform = to;
+    }
+    this.tabX = to;
+  }
+  /* Segmented controls: one thumb that slides under the chosen option. */
+  placeThumbs() {
+    this.el.querySelectorAll(".segs").forEach((segs) => {
+      let thumb = segs.querySelector(".thumb");
+      const fresh = !thumb;
+      if (fresh) { thumb = document.createElement("span"); thumb.className = "thumb"; segs.prepend(thumb); thumb.style.transition = "none"; }
+      const on = segs.querySelector(".on");
+      thumb.style.width = `${on.offsetWidth}px`;
+      thumb.style.transform = `translateX(${on.offsetLeft}px)`;
+      if (fresh) { thumb.getBoundingClientRect(); thumb.style.transition = ""; }
+    });
+  }
+  /* Change the state, paint, and let the overlay that was open slide or fade away on top. */
+  dismiss(change, enter = false) {
+    const was = this.overlay;
+    change();
+    this.paint(enter);
+    if (!was || was === this.overlay) return;
+    const scr = this.el.querySelector(".scr");
+    const tmp = document.createElement("div");
+    tmp.innerHTML = OVERLAYS[was](this);
+    const before = scr.querySelector(".homebar");
+    [...tmp.children].forEach((node) => { node.classList.add("closing"); node.style.pointerEvents = "none"; scr.insertBefore(node, before); });
+    this.placeThumbs();
+    setTimeout(() => scr.querySelectorAll(":scope > .closing").forEach((node) => node.remove()), 300);
+  }
+  toast(text) {
+    this.el.querySelector(".toast")?.remove();
+    const t = document.createElement("div");
+    t.className = "toast"; t.textContent = text;
+    this.el.querySelector(".scr").appendChild(t);
+    setTimeout(() => t.remove(), 1600);
+  }
+  typed(e) {
+    if (!e.target.closest(".cmp")) return;
+    const box = e.target.closest(".cmp");
+    const end = box.lastElementChild;
+    if (end.classList.contains("send") && end.dataset.toast === "Stopped") return;
+    if (e.target.value && !end.classList.contains("send")) end.outerHTML = `<button class="send swap" data-go="chat" aria-label="Send">${I("up")}</button>`;
+    if (!e.target.value && end.classList.contains("send")) end.outerHTML = `<button class="rb mic swap" data-toast="Dictation uses the phone's keyboard mic" aria-label="Dictate">${I("mic")}</button>`;
+  }
+  click(e) {
+    this.el.classList.remove("first-paint");
+    const t = e.target.closest("[data-go],[data-open],[data-close],[data-toast],[data-sw],.seg-b,[data-pick],[data-radio],[data-cycle]");
+    if (!t || t.closest(".closing")) return;
+    if (t.matches("[data-cycle]")) {
+      const order = ["ok", "warn", "bad"];
+      this.conn = order[(order.indexOf(this.conn) + 1) % order.length];
+      t.querySelector(".dot").className = `dot ${CONN[this.conn][0]}`;
+      t.lastChild.textContent = CONN[this.conn][1];
+      return;
+    }
+    if (t.matches("[data-sw]") || t.querySelector?.("[data-sw]")) { (t.matches("[data-sw]") ? t : t.querySelector("[data-sw]")).classList.toggle("on"); return; }
+    if (t.matches(".seg-b")) { t.parentElement.querySelectorAll(".seg-b").forEach((b) => b.classList.toggle("on", b === t)); this.placeThumbs(); return; }
+    if (t.matches("[data-radio]")) { t.parentElement.querySelectorAll(".radio").forEach((r) => r.classList.toggle("on", t.contains(r))); return; }
+    if (t.matches("[data-pick]")) { this.dismiss(() => { this.overlay = ""; }); this.toast(`Now using ${t.dataset.pick}`); return; }
+    if (t.matches("[data-close]")) {
+      if (e.target === t || t.classList.contains("rb") || e.target.matches(".dr-list")) this.dismiss(() => { this.overlay = this.start.screen === "share" ? "sharesheet" : ""; });
+      return;
+    }
+    if (t.dataset.open) { this.overlay = t.dataset.open; this.paint(); return; }
+    if (t.dataset.go) {
+      const to = t.dataset.go;
+      this.dismiss(() => { this.screen = to; this.overlay = ""; }, true);
+      return;
+    }
+    if (t.dataset.toast) this.toast(t.dataset.toast);
+  }
+}
+
+document.getElementById("fit-legend").innerHTML = Object.entries(FIT).map(([kind, [, words]]) => `<span>${fitIcons(kind)}${words}</span>`).join("");
+
+if (location.hash === "#light" || location.hash === "#dark") {
+  document.documentElement.dataset.theme = location.hash.slice(1);
+  document.querySelectorAll("[data-theme-set]").forEach((o) => o.setAttribute("aria-pressed", String(o.dataset.themeSet === location.hash.slice(1))));
+}
+document.querySelectorAll(".ph").forEach((el) => new Phone(el));
+document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
+  document.documentElement.dataset.theme = b.dataset.themeSet;
+  document.querySelectorAll("[data-theme-set]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+}));
+</script>
+</body>
+</html>

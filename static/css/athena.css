@@ -39,6 +39,9 @@
   --c3: #A86A00; --c3-bg: #FBF2DE;
   --c4: #B3403A; --c4-bg: #FBE9E8;
   --c5: #6A4FB0; --c5-bg: #EFEBF8;
+  /* Status in the phone layout: where an app fits, the connection to the computer. */
+  --ok: #2E7D4F; --warn: #A86A00; --bad: #B3403A;
+  --veil: rgba(251, 251, 250, .6);
   --sheet: #FFFFFF; --sheet-ink: #191918; --sheet-ink-2: #56564F; --sheet-ink-3: #85857E; --sheet-line: #DADAD5; --sheet-sunken: #F4F4F2;
 }
 [data-theme="dark"] {
@@ -61,6 +64,8 @@
   --c3: #E3B24F; --c3-bg: rgba(227, 178, 79, .13);
   --c4: #EE8A83; --c4-bg: rgba(238, 138, 131, .13);
   --c5: #AE98EC; --c5-bg: rgba(174, 152, 236, .14);
+  --ok: #6CC795; --warn: #E3B24F; --bad: #EE8A83;
+  --veil: rgba(17, 17, 17, .5);
   --sheet: #F7F7F5; --sheet-ink: #191918; --sheet-ink-2: #56564F; --sheet-ink-3: #85857E; --sheet-line: #DADAD5; --sheet-sunken: #EDEDEA;
 }
 

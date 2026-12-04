@@ -148,3 +148,66 @@ def test_the_kit_has_the_phone_classes() -> None:
     assert "height: 44px" in phone and "font-size: 16px" in phone
     # The phone rules come last, so they win over the rules for wider screens.
     assert css.rstrip().endswith("}") and css.index("@media (max-width: 600px)") > css.index(".app-content .input {")
+
+
+# ─────────────────────────── Home on a phone: recent work (docs/PLAN-mobile.md) ───────────────────────────
+
+
+def test_home_shows_nothing_on_a_new_install(client, vault) -> None:
+    assert client.get("/api/recent").json() == {"items": []}
+
+
+def test_home_shows_the_latest_chat_run_and_app_newest_first(client, db, vault) -> None:
+    import time
+
+    from core.database import AgentRun, WorkflowRun
+    from src import chat
+
+    now = int(time.time() * 1000)
+    talk = chat.create_session(db, "Trip plan")
+    talk.updated_at = now - 60_000
+    db.add(AgentRun(agent_id="a1", agent_name="Reader", session_id="s-agent", status="done", created_at=now - 5_000, ended_at=now + 5_000))
+    # A step of a workflow shows as its workflow, never on its own.
+    db.add(AgentRun(agent_id="a2", agent_name="Step", session_id="s-step", status="done", created_at=now, ended_at=now + 9_000, workflow_run_id="w0"))
+    db.add(AgentRun(agent_id="a3", agent_name="Busy", status="working", created_at=now + 1_000))
+    db.commit()
+    apps.create_app(vault, "Books", "tracker", FITS)
+    items = client.get("/api/recent").json()["items"]
+    assert [i["kind"] for i in items] == ["run", "app", "chat"]
+    assert items[0] == {"kind": "run", "runKind": "agent", "name": "Reader", "status": "done", "at": now + 5_000, "href": "#/chat/s-agent"}
+    assert items[1]["title"] == "Books" and items[1]["href"] == "#/apps/Books"
+    assert items[2] == {"kind": "chat", "title": "Trip plan", "at": now - 60_000, "running": False, "href": f"#/chat/{talk.id}"}
+
+    # A later workflow run opens its answer in the Vault, or its folder before there is one.
+    folder = "Workflows/Weekly digest/2026-12-04 0900"
+    db.add(WorkflowRun(workflow_id="w1", workflow_name="Weekly digest", status="needs_you", folder=folder, created_at=now + 20_000))
+    db.commit()
+    run = client.get("/api/recent").json()["items"][0]
+    assert run["runKind"] == "workflow" and run["status"] == "needs_you"
+    assert run["href"] == "#/vault/Workflows/Weekly%20digest/2026-12-04%200900"
+    (vault / folder).mkdir(parents=True)
+    (vault / folder / "Answer.md").write_text("Done.", encoding="utf-8")
+    assert client.get("/api/recent").json()["items"][0]["href"] == "#/vault/Workflows/Weekly%20digest/2026-12-04%200900/Answer.md"
+
+
+def test_home_still_shows_chats_without_a_vault(client, db, env) -> None:
+    from src import chat
+
+    chat.create_session(db, "Hello")
+    db.commit()
+    assert [i["kind"] for i in client.get("/api/recent").json()["items"]] == ["chat"]
+
+
+def test_the_session_names_the_computer(client, monkeypatch) -> None:
+    import socket
+    import sys
+
+    from src import remote
+
+    assert isinstance(client.get("/api/session").json()["computer"], str)
+    monkeypatch.setattr(remote, "_computer", None)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(socket, "gethostname", lambda: "mini.example.lan")
+    assert remote.computer_name() == "mini"
+    monkeypatch.setattr(socket, "gethostname", lambda: "other")
+    assert remote.computer_name() == "mini", "read once"

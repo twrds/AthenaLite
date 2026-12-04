@@ -32,7 +32,7 @@ def session(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     device = devices.of(request)
     remote_request = devices.is_remote(request)
     return {"version": config.VERSION, "remote": remote_request, "signedIn": not remote_request or device is not None,
-            "device": device, "host": remote.snapshot()["hosts"][:1]}
+            "device": device, "host": remote.snapshot()["hosts"][:1], "computer": remote.computer_name()}
 
 
 @router.post("/devices/signin")

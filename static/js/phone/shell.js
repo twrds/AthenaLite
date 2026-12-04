@@ -1,30 +1,40 @@
 /**
- * The phone layout (docs/PLAN-project-athena.md, part 3): the same address,
- * the same server, a layout for a narrow screen. Under 720 px the page shows a
- * bar at the bottom with Chat, Notes, Vault and Apps, and More (Full version,
- * Sign out). Each area is the desktop's own view, laid out for a phone by
- * static/css/phone.css under `.phone`; only the chat list is the phone's own
- * (phone/chats.js), as the desktop keeps it in the side bar.
+ * The phone layout (docs/PLAN-project-athena.md part 3, redone in docs/PLAN-mobile.md): the
+ * same address, the same server, a layout for a narrow screen. Under 720 px the page shows Chat,
+ * Notes and Apps as three floating icons at the bottom, with a highlight that slides to the one
+ * picked, and a drawer (phone/drawer.js) with Vault, the chats and Settings. Chat opens on Home
+ * (phone/home.js). Each area is the desktop's own view, laid out for a phone by
+ * static/css/phone.css under `.phone`.
  *
- * Mail, Calendar, Agents, Workflows and Settings are not in the phone layout.
- * "Full version" shows the desktop layout, and the choice is kept on this
- * device until "Phone version" switches back.
+ * Mail, Calendar, Agents and Workflows are not in the phone layout. "Full version" (in Settings)
+ * shows the desktop layout, and the choice is kept on this device until "Phone version"
+ * switches back.
  */
 
-import { api } from "../api.js";
-import { h, mount } from "../dom.js";
+import { h } from "../dom.js";
 import { icon } from "../icons.js";
 import * as store from "../store.js";
 
 export const PHONE_WIDTH = 720;
 export const LAYOUT_KEY = "athena-lite-layout";
 
+/** The screens the phone layout has. */
 export const PHONE_AREAS = [
   { name: "chat", label: "Chat", icon: "chat" },
-  { name: "notes", label: "Notes", icon: "pen" },
+  { name: "notes", label: "Notes", icon: "note" },
   { name: "vault", label: "Vault", icon: "folder" },
   { name: "apps", label: "Apps", icon: "apps" },
+  { name: "settings", label: "Settings", icon: "settings" },
 ];
+
+/** The three at the bottom. */
+export const TABS = ["chat", "notes", "apps"];
+
+/** The tabs show on Home, the notes list and the apps list; a chat, a note, an app, the Vault and Settings have the room. */
+export function tabsShown(route) {
+  if (!route || !TABS.includes(route.name)) return false;
+  return !route.sub || (route.name === "chat" && route.sub === "new");
+}
 
 const NAMES = { mail: "Mail", calendar: "Calendar", agents: "Agents", settings: "Settings" };
 
@@ -55,50 +65,29 @@ export function wantPhone(width = window.innerWidth ?? 1280) {
   return narrow(width) && chosenLayout() !== "full";
 }
 
-/** The bottom bar. `onLayout()` is called when the person picks Full version. */
-export function renderTabs({ onLayout }) {
-  const links = PHONE_AREAS.map((area) => h("a", { class: "tab", href: `#/${area.name}`, dataset: { area: area.name } },
-    icon(area.icon), h("span", { text: area.label })));
-  const moreBtn = h("button", { class: "tab", type: "button", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"), h("span", { text: "More" }));
-  const menu = h("div", { class: "menu up right tabs-menu", role: "menu", hidden: true });
-  const close = () => {
-    menu.hidden = true;
-    moreBtn.setAttribute("aria-expanded", "false");
-  };
-  moreBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (!menu.hidden) {
-      close();
-      return;
-    }
-    const device = store.state.session?.device;
-    mount(menu,
-      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "Full version", onclick: () => { close(); chooseLayout("full"); onLayout?.(); } }),
-      device ? h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: async () => {
-        close();
-        try {
-          await api.post("/api/devices/signout");
-        } catch {
-          /* signed out either way */
-        }
-        location.reload();
-      }, text: `Sign out ${device.name}` }) : null);
-    menu.hidden = false;
-    moreBtn.setAttribute("aria-expanded", "true");
+/** The floating tabs. The highlight sits under the current tab and slides when it changes. */
+export function renderTabs() {
+  const links = TABS.map((name) => {
+    const area = PHONE_AREAS.find((a) => a.name === name);
+    return h("a", { class: "p-tab", href: `#/${name}`, dataset: { area: name }, "aria-label": area.label, title: area.label }, icon(area.icon, { size: 24 }));
   });
-  const onDoc = () => close();
-  document.addEventListener("click", onDoc);
-  const el = h("nav", { class: "tabs", "aria-label": "Main" }, links, h("div", { class: "menu-wrap tab-more" }, moreBtn, menu));
+  const ind = h("span", { class: "p-ind", "aria-hidden": "true" });
+  const el = h("nav", { class: "p-tabs", "aria-label": "Main" }, h("div", { class: "p-tabs-row" }, ind, links));
   const mark = (route) => {
-    for (const link of links) {
-      const on = link.dataset.area === route?.name;
-      link.classList.toggle("on", on);
-      link.setAttribute("aria-current", on ? "page" : "false");
-    }
+    const at = TABS.indexOf(route?.name);
+    links.forEach((link, i) => {
+      link.classList.toggle("on", i === at);
+      if (i === at) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    if (at >= 0) ind.style.setProperty("--at", String(at));
+    const shown = tabsShown(route);
+    el.hidden = !shown;
+    document.querySelector("#app")?.classList.toggle("p-with-tabs", shown);
   };
   mark(store.state.route);
   const off = store.on("route", mark);
-  return { el, dispose: () => { off(); document.removeEventListener("click", onDoc); } };
+  return { el, dispose: () => { off(); document.querySelector("#app")?.classList.remove("p-with-tabs"); } };
 }
 
 /** An area that is only in the full layout. */
@@ -118,4 +107,12 @@ export function renderElsewhere(route, { onLayout }) {
 export function phoneSwitch({ onLayout }) {
   return h("button", { class: "phone-switch", type: "button", onclick: () => { chooseLayout("auto"); onLayout?.(); } },
     icon("back", { size: 14 }), "Phone version");
+}
+
+/** The round menu button at the left of a screen's top row: it opens the drawer (phone/drawer.js). */
+export function menuButton() {
+  return h("button", { class: "p-round p-menu", type: "button", "aria-label": "Menu", title: "Menu", onclick: (event) => {
+    event.stopPropagation();
+    store.emit("drawer");
+  } }, icon("menu", { size: 20 }));
 }

@@ -1,10 +1,10 @@
-/* The phone layout (static/js/phone/shell.js): only under `.phone`, which the
+/* The phone layout (static/js/phone/shell.js, docs/PLAN-mobile.md): only under `.phone`, which the
    page sets under 720 px unless this device chose the full version. The same
    theme tokens as athena.css; light and dark both follow them. Touch targets
    are 44 px, the notch and the home bar are kept clear, and fields use 16 px
    text so iOS does not zoom into them. */
 
-.vault-back, .chat-back, .phone-note-box { display: none; }
+.vault-back, .phone-note-box { display: none; }
 .phone-switch { display: flex; align-items: center; gap: 6px; margin: 8px 10px 0; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); color: var(--ink-2); font-size: 12.5px; }
 .phone-switch:hover { background: var(--hover); color: var(--ink); }
 
@@ -12,17 +12,154 @@
 .app.phone > .side { display: none; }
 .app.phone > main { flex: 1; min-height: 0; overflow: hidden; }
 
-/* The bottom bar. */
-.tabs { display: flex; flex: none; align-items: stretch; border-top: 1px solid var(--line); background: var(--surface); padding-bottom: env(safe-area-inset-bottom); }
-.tabs .tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 0 4px; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 11px; text-decoration: none; -webkit-tap-highlight-color: transparent; }
-.tabs .tab svg { width: 20px; height: 20px; }
-.tabs .tab.on { color: var(--ink); font-weight: 500; }
-.tabs .tab:active { background: var(--press); }
-.tabs .tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: var(--r); }
-.tabs .tab-more { position: relative; flex: 1; display: flex; }
-.tabs .tab-more > .tab { width: 100%; }
-.tabs-menu { min-width: 220px; right: 8px; }
-.tabs-menu .menu-item { min-height: 44px; }
+/* ---------- The phone shell (docs/PLAN-mobile.md, stage 1) ---------- */
+
+/* Phone pieces in views the desktop shares (the chat's top row): hidden unless .phone. */
+.p-menu, .p-model, .p-new { display: none; }
+
+/* Round buttons in a top row. */
+.p-round { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); text-decoration: none; -webkit-tap-highlight-color: transparent; transition: background .15s, transform .2s var(--ease); }
+.p-round:active { background: var(--press); transform: scale(.94); }
+.p-round:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.p-round.sm { width: 36px; height: 36px; }
+.p-round-gap { width: 44px; flex: none; }
+.phone .p-menu { display: inline-grid; }
+
+/* Icon sizes on a phone (svg.i is 16px everywhere else). */
+.p-round svg.i { width: 20px; height: 20px; }
+.p-round.sm svg.i { width: 16px; height: 16px; }
+.p-tab svg.i { width: 24px; height: 24px; }
+.p-nav svg.i { width: 25px; height: 25px; }
+.p-ic svg.i { width: 18px; height: 18px; }
+.p-ic.big svg.i { width: 20px; height: 20px; }
+.p-field svg.i { width: 17px; height: 17px; }
+
+/* The tabs: three icons floating over the page; the highlight slides to the one picked. */
+.p-tabs { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: center; padding: 24px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, transparent, var(--bg) 55%); pointer-events: none; }
+.p-tabs[hidden] { display: none; }
+.p-tabs-row { position: relative; display: flex; gap: 22px; pointer-events: auto; }
+.p-tab { position: relative; z-index: 1; display: grid; place-items: center; width: 72px; height: 48px; border: 0; border-radius: 24px; background: none; color: var(--ink-3); text-decoration: none; -webkit-tap-highlight-color: transparent; transition: color .35s var(--ease), transform .2s var(--ease); }
+.p-tab:active { transform: scale(.88); }
+.p-tab.on { color: var(--ink); }
+.p-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.p-ind { --at: 0; position: absolute; top: 0; left: 0; width: 72px; height: 48px; border: 1px solid var(--line-2); border-radius: 24px; background: var(--surface); transform: translateX(calc(var(--at) * 94px)); transition: transform .5s cubic-bezier(.34, 1.32, .64, 1); }
+.app.phone.p-with-tabs > main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+
+/* The drawer: the whole screen over the page, blurred. */
+.p-drawer { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: var(--veil); -webkit-backdrop-filter: blur(28px) saturate(1.3); backdrop-filter: blur(28px) saturate(1.3); animation: p-veil .4s var(--ease); }
+.p-drawer[hidden] { display: none; }
+.p-drawer.closing { animation: p-veil-out .28s var(--ease) forwards; pointer-events: none; }
+.p-drawer .p-in { animation: p-in-left .5s var(--ease) backwards; }
+.p-drawer.closing .p-in, .p-drawer.closing .p-dr-tabs { animation: none; }
+.p-dr-head { display: flex; align-items: center; gap: 10px; padding: 16px 28px 4px; }
+.p-dr-head .mark { width: 18px; height: 26px; }
+.p-dr-head b { font-size: 17px; font-weight: 600; }
+.p-conn { display: flex; align-items: center; gap: 8px; margin: 0 28px 14px; font-size: 13.5px; color: var(--ink-2); }
+.p-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); transition: background .4s, box-shadow .4s; }
+.p-dot.warn { background: var(--warn); box-shadow: none; animation: p-ring 1.6s ease-out infinite; }
+.p-dot.bad { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
+.p-nav { display: flex; align-items: center; gap: 18px; height: 56px; padding: 0 28px; color: var(--ink); font-size: 22px; font-weight: 500; letter-spacing: -.01em; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.p-nav:active { background: var(--press); }
+.p-nav:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+.p-dr-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 0 120px; -webkit-mask: linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 40px)); mask: linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 40px)); }
+.p-dr-sec { margin: 16px 28px 4px; font-size: 13px; color: var(--ink-3); }
+.p-dr-sec.top { margin-top: 18px; font-size: 16px; font-weight: 600; color: var(--ink); }
+.p-dc { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 28px; color: var(--ink); font-size: 17px; text-decoration: none; }
+.p-dc:active { background: var(--press); }
+.p-dc-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.p-run { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ink); animation: p-pulse 1.2s ease-in-out infinite; }
+.p-dr-empty { margin: 8px 28px; color: var(--ink-3); font-size: 14px; }
+.p-dr-tabs { background: none; animation: p-fade .4s var(--ease) .1s backwards; }
+.p-dr-tabs .p-tab { color: var(--ink); }
+
+/* Sheets from the bottom. */
+.p-sheet-layer { position: fixed; inset: 0; z-index: 60; }
+.p-scrim { position: absolute; inset: 0; background: var(--scrim); animation: p-fade .25s var(--ease); }
+.p-sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; max-height: calc(100% - 56px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: 28px 28px 0 0; background: var(--surface); animation: p-rise .42s var(--ease); transition: transform .3s var(--ease); }
+.p-sheet.tall { top: 56px; }
+.p-sheet.dragging { transition: none; }
+.p-sheet-layer.closing .p-sheet { animation: p-sink .26s var(--ease) forwards; }
+.p-sheet-layer.closing .p-scrim { animation: p-fade-out .26s var(--ease) forwards; }
+.p-sheet-layer.closing { pointer-events: none; }
+.p-sheet-head { flex: none; padding-top: 8px; touch-action: none; cursor: grab; }
+.p-grab { width: 38px; height: 5px; margin: 0 auto 10px; border-radius: 3px; background: var(--line-2); }
+.p-sheet-title { display: flex; align-items: center; height: 40px; margin-bottom: 8px; }
+.p-sheet-title h2 { flex: 1; margin: 0; text-align: center; font-size: 17px; font-weight: 600; }
+.p-sheet-gap { width: 36px; flex: none; }
+.p-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.p-field { display: flex; align-items: center; gap: 8px; height: 44px; margin-bottom: 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sunken); color: var(--ink-3); }
+.p-field-input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font-size: 16px; }
+.p-hit { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.p-hit:active { background: var(--press); }
+.p-hit-t { font-weight: 500; }
+.p-hit-s { font-size: 13px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Grouped rows (Home's cards, Settings). */
+.p-grp { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; }
+.p-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.p-row + .p-row { border-top: 1px solid var(--line); }
+.p-row:active { background: var(--press); }
+.p-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.p-ic { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--sunken); color: var(--ink-2); }
+.p-ic.big { width: 46px; height: 46px; border-radius: 50%; }
+.p-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.p-t { font-size: 15.5px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.p-s { font-size: 13px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.p-v { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 15px; color: var(--ink-3); }
+.p-glabel { margin: 22px 8px 6px; font-size: 13px; color: var(--ink-3); }
+
+/* Home: a new chat on a phone. */
+.p-home { display: flex; flex-direction: column; justify-content: center; min-height: 100%; padding: 8px 6px 16px; }
+.p-hello { display: flex; flex-direction: column; align-items: center; text-align: center; animation: p-rise-in .5s var(--ease) backwards; }
+.p-hello .mark { width: 30px; height: 48px; margin-bottom: 14px; }
+.p-greet { margin: 0; font-family: var(--serif); font-weight: 500; font-size: 32px; line-height: 1.15; letter-spacing: -.02em; }
+.p-hello p { margin: 6px 0 0; font-size: 17px; color: var(--ink-2); }
+.p-recent { margin-top: 28px; }
+.p-label { margin: 0 6px 8px; font-size: 13px; color: var(--ink-3); }
+.p-recent .p-row { animation: p-rise-in .5s var(--ease) backwards; }
+.p-recent .p-row:nth-child(2) { animation-delay: .05s; }
+.p-recent .p-row:nth-child(3) { animation-delay: .1s; }
+
+/* Settings on a phone. */
+.p-top { display: flex; align-items: center; gap: 8px; flex: none; height: 60px; padding: 0 16px; }
+.p-top-title { flex: 1; margin: 0; text-align: center; font-size: 17px; font-weight: 600; }
+.p-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.p-set { padding: 4px 16px 32px; }
+.p-me { display: flex; align-items: center; gap: 14px; padding: 14px; }
+.p-me b { font-size: 17px; font-weight: 600; }
+.p-out { display: block; width: 100%; height: 52px; margin-top: 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; }
+.p-out:active { background: var(--press); }
+
+/* The chat's top row: the drawer, the model and where it runs, a new chat. */
+.phone .chat > .bar { height: 60px; padding: 0 16px; border-bottom: 0; }
+.phone .chat > .bar > h1, .phone .chat > .bar > .app-chip { display: none; }
+.phone .p-model { display: flex; flex-direction: column; align-items: center; min-width: 0; margin: 0 auto; padding: 4px 12px; border: 0; border-radius: 14px; background: none; color: var(--ink); font: inherit; }
+.phone .p-model:active { background: var(--press); }
+.phone .p-model-n { display: flex; align-items: center; gap: 4px; max-width: 100%; font-size: 16px; font-weight: 600; }
+.phone .p-model-n span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.phone .p-model-n svg { flex: none; color: var(--ink-3); }
+.phone .p-model-w { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--ink-3); }
+.phone .chat > .bar > .sp { display: none; }
+.phone .p-new { display: inline-grid; }
+/* Until stage 2's model sheet: today's model menu comes up from the bottom, over the page dimmed. */
+.phone .composer .model-menu:not([hidden]) { position: fixed; left: 0; right: 0; top: auto; bottom: 0; z-index: 60; width: auto; max-width: none; max-height: 70dvh; padding: 10px 8px calc(12px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; box-shadow: 0 0 0 100vmax var(--scrim); animation: p-rise .4s var(--ease); }
+
+/* Screens rise in. */
+.phone #main > .view { animation: p-rise-in .4s var(--ease); }
+
+@keyframes p-veil { from { background: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); } }
+@keyframes p-veil-out { to { background: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); opacity: 0; } }
+@keyframes p-in-left { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes p-rise { from { transform: translateY(100%); } }
+@keyframes p-sink { to { transform: translateY(100%); } }
+@keyframes p-fade { from { opacity: 0; } }
+@keyframes p-fade-out { to { opacity: 0; } }
+@keyframes p-rise-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes p-ring { 0% { box-shadow: 0 0 0 0 var(--warn); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes p-pulse { 50% { opacity: .25; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) {
+  .phone *, .p-sheet-layer * { animation: none !important; transition: none !important; }
+}
 
 /* Shared pieces at touch size. */
 .phone .bar { height: 52px; padding: 0 12px; gap: 8px; }
@@ -33,17 +170,7 @@
 .phone .input, .phone textarea, .phone select, .phone [contenteditable="true"] { font-size: 16px; }
 .phone .input { height: 40px; }
 
-/* Chat: the list as a screen, then the chat full width with the box above the keyboard. */
-.pchat-list { overflow: hidden; }
-.pchats-search { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.pchats { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
-.pchat { display: flex; flex-direction: column; gap: 3px; min-height: 56px; justify-content: center; padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }
-.pchat:active { background: var(--press); }
-.pchat-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pchat-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
-.pchat-when { flex: none; font-size: 12px; color: var(--ink-3); }
-.pchat-app, .pchat-snip { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pchats-empty { padding: 24px 16px; margin: 0; }
+/* Chat: full width, the box above the keyboard. */
 .phone .chat .thread { padding: 16px 14px 8px; }
 .phone .composer-wrap { padding: 6px 10px 10px; }
 .phone .composer { padding: 10px 10px 6px 12px; }
@@ -71,7 +198,6 @@
 .phone .vault.has-file > .note-pane { display: flex; overflow: auto; }
 .phone .vault > .tree { border-right: 0; }
 .phone .vault-back { display: inline-flex; }
-.phone .chat-back { display: inline-grid; margin-left: -6px; }
 .phone .note { padding: 14px 16px 40px; }
 .phone .note img, .phone .note video { max-width: 100%; height: auto; }
 .phone .tree-list [role="treeitem"], .phone .tree-list .row { min-height: 40px; }

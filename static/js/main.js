@@ -3,10 +3,10 @@
  * Routing is the URL hash (`#/mail`, `#/settings/privacy`), so a reload stays
  * where it was.
  *
- * Under 720 px the page shows the phone layout (static/js/phone/shell.js):
- * a bar at the bottom with Chat, Notes, Vault and Apps in place of the side
- * bar, the chat list as a screen of its own, and the rest in the full version.
- * It is picked at start and again when the width crosses 720 px.
+ * Under 720 px the page shows the phone layout (static/js/phone/shell.js,
+ * docs/PLAN-mobile.md): Chat, Notes and Apps as floating tabs and a drawer in
+ * place of the side bar, Home for a new chat, and the rest in the full
+ * version. It is picked at start and again when the width crosses 720 px.
  */
 
 import { api } from "./api.js";
@@ -26,8 +26,10 @@ import { renderSettings } from "./views/settings.js";
 import { renderSignIn } from "./views/signin.js";
 import { renderVault } from "./views/vault.js";
 import { renderWelcome } from "./views/welcome.js";
-import { renderChatList } from "./phone/chats.js";
-import { narrow, PHONE_AREAS, phoneSwitch, renderElsewhere, renderTabs, wantPhone } from "./phone/shell.js";
+import { renderDrawer } from "./phone/drawer.js";
+import { renderHome } from "./phone/home.js";
+import { renderPhoneSettings } from "./phone/settings.js";
+import { menuButton, narrow, PHONE_AREAS, phoneSwitch, renderElsewhere, renderTabs, wantPhone } from "./phone/shell.js";
 
 const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
 
@@ -49,15 +51,21 @@ let disposeView = null;
 let current = null;
 let disposeRail = null;
 let disposeTabs = null;
+let disposeDrawer = null;
 let phone = false;
 const PHONE_NAMES = new Set(PHONE_AREAS.map((a) => a.name));
 
-/** Which screen a route is: on the phone the chat list and the areas left out are screens of their own. */
+/** Which screen a route is: on the phone the areas left out are a screen of their own. */
 export function screenOf(route, onPhone) {
   if (!onPhone) return route.name;
   if (!PHONE_NAMES.has(route.name)) return `elsewhere:${route.name}`;
-  if (route.name === "chat" && !route.sub) return "chatlist";
   return route.name;
+}
+
+/** On the phone, the drawer's menu button at the left of a screen's own top row (until stage 3 redoes them). */
+function addMenuButton(el) {
+  if (el.querySelector(".p-menu")) return;
+  el.querySelector(".bar, .tree-head, .nt-list-head")?.prepend(menuButton());
 }
 
 function showView() {
@@ -65,7 +73,7 @@ function showView() {
   const route = parseHash(location.hash);
   store.state.route = route;
   store.emit("route", route);
-  // On the phone, #/chat is the list and #/chat/new the desktop's new chat.
+  // On the phone, #/chat and #/chat/new are Home: a new chat.
   const viewRoute = phone && route.name === "chat" && route.sub === "new" ? { ...route, sub: "" } : route;
   const screen = screenOf(route, phone);
   if (current?.name === screen && current.view.update) {
@@ -73,10 +81,10 @@ function showView() {
     return;
   }
   disposeView?.();
-  const view = screen === "chatlist" ? renderChatList()
-    : screen.startsWith("elsewhere:") ? renderElsewhere(route, { onLayout: showShell })
-      : route.name === "settings" ? renderSettings(route)
-        : route.name === "chat" ? renderChat(viewRoute)
+  const home = phone && route.name === "chat" && !viewRoute.sub ? renderHome() : null;
+  const view = screen.startsWith("elsewhere:") ? renderElsewhere(route, { onLayout: showShell })
+    : route.name === "settings" ? (phone ? renderPhoneSettings({ onLayout: showShell }) : renderSettings(route))
+      : route.name === "chat" ? renderChat(viewRoute, { hello: home ? () => home : null })
           : route.name === "vault" ? renderVault(route)
             : route.name === "mail" ? renderMail(route)
               : route.name === "calendar" ? renderCalendar(route)
@@ -84,6 +92,7 @@ function showView() {
                   : route.name === "agents" ? renderAgents(route)
                     : route.name === "apps" ? renderApps(route) : renderPlaceholder(route);
   mount(main, view.el);
+  if (phone && route.name !== "chat") addMenuButton(view.el);
   disposeView = view.dispose ?? null;
   current = { name: screen, view };
   document.title = route.name === "settings" ? "Settings · Project Athena" : `${AREAS.find((a) => a.name === route.name)?.label} · Project Athena`;
@@ -99,12 +108,17 @@ function showShell() {
   disposeRail = null;
   disposeTabs?.();
   disposeTabs = null;
-  app.querySelector(":scope > .tabs")?.remove();
+  disposeDrawer?.();
+  disposeDrawer = null;
+  app.querySelector(":scope > .p-tabs")?.remove();
   if (phone) {
     $("#rail").replaceChildren();
-    const tabs = renderTabs({ onLayout: showShell });
+    const tabs = renderTabs();
     app.append(tabs.el);
-    disposeTabs = tabs.dispose;
+    disposeTabs = () => { tabs.dispose(); tabs.el.remove(); };
+    const drawer = renderDrawer();
+    app.append(drawer.el);
+    disposeDrawer = drawer.dispose;
   } else {
     disposeRail = renderRail($("#rail"));
     // The full layout on a phone: the way back to the phone layout.
