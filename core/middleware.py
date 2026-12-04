@@ -90,9 +90,11 @@ def _hostname(host_header: str) -> str:
 
 
 def _is_app_page(scope: dict[str, Any]) -> bool:
-    """`GET /api/apps/<name>/page`: the only response with a policy of its own."""
+    """`GET /api/apps/<name>/page` and `GET /api/chat/answer-frame`: the only responses with a policy of their own."""
     path = str(scope.get("path") or "")
-    return scope.get("method", "GET").upper() == "GET" and path.startswith("/api/apps/") and path.endswith("/page") and path.count("/") == 4
+    if scope.get("method", "GET").upper() != "GET":
+        return False
+    return path == "/api/chat/answer-frame" or (path.startswith("/api/apps/") and path.endswith("/page") and path.count("/") == 4)
 
 
 def allowed_origins(port: int) -> set[str]:

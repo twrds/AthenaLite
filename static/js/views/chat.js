@@ -116,10 +116,31 @@ function fileCard(file, sessionId) {
     store.remote() ? null : h("button", { class: "btn sm ghost", type: "button", text: "Show in folder", onclick: () => call("reveal") }));
 }
 
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/** "Searched rtings.com and 21 others": one line that opens to the pages an answer read. */
+export function sourcesSummary(sources) {
+  const first = sources.map((s) => hostOf(s.url)).find(Boolean) || "the web";
+  const others = sources.length - 1;
+  return others <= 0 ? `Searched ${first}` : `Searched ${first} and ${others} ${others === 1 ? "other" : "others"}`;
+}
+
 function sourceChips(sources) {
-  return h("div", { class: "sources" }, sources.map((s, i) => h("a", {
-    class: "src", href: s.url, target: "_blank", rel: "noopener noreferrer", title: s.url,
-  }, h("b", { text: String(i + 1) }), s.title || s.url)));
+  // Each keeps its number (an answer may cite [3]); a page read twice is listed once.
+  const seen = new Set();
+  const unique = sources.map((s, i) => ({ ...s, n: i + 1 })).filter((s) => s.url && !seen.has(s.url) && seen.add(s.url));
+  if (!unique.length) return null;
+  return h("details", { class: "sources" },
+    h("summary", { text: sourcesSummary(unique) }),
+    h("div", { class: "sources-list" }, unique.map((s) => h("a", {
+      class: "src", href: s.url, target: "_blank", rel: "noopener noreferrer", title: s.url,
+    }, h("b", { text: String(s.n) }), s.title || s.url))));
 }
 
 function guardCard(confirm, onAnswer) {
@@ -230,7 +251,8 @@ export function renderAssistant(message, sessionId, { streaming = false, onRetry
   else if (streaming && !flowCard && !message.steps?.length && !message.reasoning && !message.confirm) el.append(h("div", { class: "typing", "aria-label": "Answering" }, h("span"), h("span"), h("span")));
   for (const file of message.files ?? []) el.append(fileCard(file, sessionId));
   for (const item of message.apps ?? []) el.append(appLine(item, { here: appHere }));
-  if (message.sources?.length) el.append(sourceChips(message.sources));
+  const sourceList = message.sources?.length ? sourceChips(message.sources) : null;
+  if (sourceList) el.append(sourceList);
   if (message.confirm) {
     el.append(guardCard(message.confirm, (allow) => (onConfirm ? onConfirm(message, allow) : answerConfirm(sessionId, message, allow))));
   }

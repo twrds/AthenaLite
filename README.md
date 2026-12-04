@@ -12,7 +12,7 @@ calendar, and let agents and workflows do the repeat work. Every request that le
 is listed in Settings, Privacy.
 
 > **Status:** in development, nothing released yet. Built so far: first run, the app shell,
-> Chat (with files, office documents, Python, web search and answer cards), the Vault (your
+> Chat (with files, office documents, Python, web search, answer cards, diagrams and small apps), the Vault (your
 > Obsidian folder with search, links and a knowledge graph), Mail (any IMAP account, or Outlook on a
 > Windows PC), Calendar (CalDAV, calendar links, a local calendar, or Outlook on a Windows PC), Agents
 > and workflows with schedules, Apps (five templates, or your own described to a model, saved as files in

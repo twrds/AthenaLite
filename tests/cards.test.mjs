@@ -12,12 +12,12 @@ import { JSDOM } from "jsdom";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dom = new JSDOM("<!doctype html><html><body><div class=\"ai\"></div></body></html>", { url: "http://127.0.0.1:7300/" });
-for (const key of ["window", "document", "Node", "HTMLElement", "Event", "MouseEvent", "navigator"]) {
+for (const key of ["window", "document", "Node", "HTMLElement", "Event", "MouseEvent", "navigator", "MutationObserver"]) {
   Object.defineProperty(globalThis, key, { value: key === "window" ? dom.window : dom.window[key], configurable: true, writable: true });
 }
 
 const { renderMarkdown, safeHref } = await import(pathToFileURL(join(ROOT, "static", "js", "markdown.js")).href);
-const { parse, TYPES } = await import(pathToFileURL(join(ROOT, "static", "js", "chatui", "registry.js")).href);
+const { parse, TYPES, balance } = await import(pathToFileURL(join(ROOT, "static", "js", "chatui", "registry.js")).href);
 
 let passes = 0;
 let failures = 0;
@@ -484,13 +484,103 @@ await test("every example in src/prompts/cards.md draws a card", () => {
     assert.equal(md("```ui\n" + body + "\n```").querySelector(".aicard-fallback"), null, body.slice(0, 60));
   }
   assert.deepEqual([...seen].sort(), [...TYPES].sort());
-  assert.ok(prompt.split(/\s+/).filter(Boolean).length < 900, "cards.md is 900 words or more");
+  // Diagrams and small apps (```widget) added about 300 words.
+  assert.ok(prompt.split(/\s+/).filter(Boolean).length < 1200, "cards.md is 1200 words or more");
 });
 
 await test("the card styles are in the app stylesheet", () => {
   // Colour rules for the whole stylesheet are checked by tests/test_design.py.
   const css = readFileSync(join(ROOT, "static", "css", "athena.css"), "utf8");
   for (const name of [".aicard-head", ".md-code", ".hl-green", ".ui-s1"]) assert.ok(css.includes(name), `${name} missing from athena.css`);
+});
+
+
+/* ---------- Repairs, tables, diagrams and small apps ---------- */
+
+await test("a card with a closing bracket too few is drawn, not shown as its source", () => {
+  // A model wrote `"]]}` where `"]}]}` was meant (seen on a phone, Dec 2026).
+  const source = '{"type": "compare", "items": [{"title": "Sony", "value": "~$800", "points": ["Real rears"], "highlight": true}, {"title": "Samsung", "points": ["True 5.1.2", "Rears cost extra"]]}';
+  const result = parse(source);
+  assert.ok(result.ok, result.error);
+  assert.deepEqual(result.spec.items.map((i) => i.title), ["Sony", "Samsung"]);
+  assert.deepEqual(result.spec.items[1].points, ["True 5.1.2", "Rears cost extra"]);
+  const node = md("```ui\n" + source + "\n```");
+  assert.equal(node.querySelector(".aicard-fallback"), null);
+  assert.equal(node.querySelectorAll(".ui-tile").length, 2);
+  // A line break inside a string is read as one.
+  assert.equal(parse('{"type": "callout", "text": "one\ntwo"}').spec.text, "one\ntwo");
+  // Brackets inside strings are left alone, and a stray closer is dropped.
+  assert.equal(balance('{"a": "x]}"}'), '{"a": "x]}"}');
+  assert.equal(balance('{"a": 1}]'), '{"a": 1}');
+});
+
+await test("a table keeps words whole, so a short first column is not squeezed to a letter", () => {
+  const css = readFileSync(join(ROOT, "static", "css", "athena.css"), "utf8");
+  assert.match(css, /\.ui-table th, \.ui-table td \{ overflow-wrap: normal; word-break: normal; \}/);
+  assert.match(css, /\.ui-table td \{ min-width: 4\.5em; \}/);
+});
+
+const frameMod = await import(pathToFileURL(join(ROOT, "static", "js", "chatui", "answerframe.js")).href);
+
+await test("a widget block is a sandboxed frame; while the answer arrives it is a placeholder", () => {
+  const svg = '<svg viewBox="0 0 400 120"><rect class="box" x="10" y="10" width="100" height="40"/></svg>';
+  const waiting = md("```widget\n" + svg + "\n```", { streaming: true });
+  assert.equal(waiting.querySelector("iframe"), null);
+  assert.equal(text(waiting.querySelector(".aicard-pending-label")), "Drawing a diagram");
+  const app = md("```widget\n<button>Go</button><script>1</script>", { streaming: true });
+  assert.equal(text(app.querySelector(".aicard-pending-label")), "Drawing a small app");
+  const node = md("```widget\n" + svg + "\n```");
+  const frame = node.querySelector(".aicard--widget iframe");
+  assert.equal(frame.getAttribute("sandbox"), "allow-scripts");
+  assert.equal(frame.getAttribute("src"), "/api/chat/answer-frame?theme=light");
+  assert.equal(frame.getAttribute("title"), "Diagram");
+  // The HTML is never put into the chat page itself.
+  assert.equal(node.querySelector("svg rect.box"), null);
+  // In the person's own message it is a code block, and so is a plain ```html block.
+  assert.ok(md("```widget\n" + svg + "\n```", { cards: false }).querySelector("pre"));
+  assert.equal(md("```html\n" + svg + "\n```").querySelector("iframe"), null);
+});
+
+await test("the frame gets the block's HTML when it is ready, and its height when it says it", () => {
+  const html = "<p>Hello</p>";
+  const node = md("```widget\n" + html + "\n```");
+  document.body.append(node);
+  const frame = node.querySelector("iframe");
+  const sent = [];
+  frame.contentWindow.postMessage = (message) => sent.push(message);
+  const say = (data, source = frame.contentWindow) => window.dispatchEvent(new window.MessageEvent("message", { data, source }));
+  say({ type: "athena:ready" });
+  assert.deepEqual(sent, [{ type: "athena:widget", html }]);
+  say({ type: "athena:size", height: 321 });
+  assert.equal(frame.style.height, "321px");
+  say({ type: "athena:size", height: 99999 });
+  assert.equal(frame.style.height, "2400px");
+  // Another window's messages are not this frame's.
+  say({ type: "athena:size", height: 50 }, window);
+  assert.equal(frame.style.height, "2400px");
+  // Light and dark follow the app.
+  document.documentElement.dataset.theme = "dark";
+  return new Promise((resolve) => setTimeout(() => {
+    assert.deepEqual(sent.at(-1), { type: "athena:theme", theme: "dark" });
+    delete document.documentElement.dataset.theme;
+    node.remove();
+    resolve();
+  }, 0));
+});
+
+await test("a widget too large or empty says so", () => {
+  assert.equal(text(md("```widget\n\n```").querySelector("summary")), "This card is empty.");
+  const big = "<p>" + "x".repeat(frameMod.MAX_WIDGET) + "</p>";
+  assert.equal(text(md("```widget\n" + big + "\n```").querySelector("summary")), "This card is too large to show.");
+});
+
+await test("cards.md shows a diagram and a small app", () => {
+  const prompt = readFileSync(join(ROOT, "src", "prompts", "cards.md"), "utf8").replace(/\r\n/g, "\n");
+  const blocks = [...prompt.matchAll(/^```widget\n([\s\S]*?)\n```$/gm)].map((m) => m[1]);
+  assert.equal(blocks.length, 2);
+  assert.equal(frameMod.widgetLabel(blocks[0]), "a diagram");
+  assert.equal(frameMod.widgetLabel(blocks[1]), "a small app");
+  assert.ok(!/https?:/.test(blocks.join("")));
 });
 
 console.log(`${passes} passed, ${failures} failed`);

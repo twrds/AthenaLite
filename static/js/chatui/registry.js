@@ -324,15 +324,58 @@ export function normalise(spec) {
   return card ? card.normalise(spec) : null;
 }
 
-/** JSON as small models write it: trailing commas, lone backslashes. */
+/**
+ * Brackets as they should be: a closer that skips one (`"]]}` where `"]}]}`
+ * was meant) gets the missing closers put in, a stray closer is dropped, and
+ * whatever is still open at the end is closed. Line breaks inside strings
+ * become `\n`. What is still open at the end stays open: a block cut off
+ * part way is not a card.
+ */
+export function balance(raw) {
+  const pairs = { "}": "{", "]": "[" };
+  const closer = { "{": "}", "[": "]" };
+  const stack = [];
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      if (ch === "\\") {
+        out += ch + (raw[i + 1] ?? "");
+        i += 1;
+      } else if (ch === '"') {
+        inString = false;
+        out += ch;
+      } else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else out += ch;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") stack.push(ch);
+    else if (ch === "}" || ch === "]") {
+      if (!stack.includes(pairs[ch])) continue;
+      while (stack[stack.length - 1] !== pairs[ch]) out += closer[stack.pop()];
+      stack.pop();
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** JSON as small models write it: trailing commas, lone backslashes, a bracket too few. */
 function lenientJson(raw) {
   try {
     return JSON.parse(raw);
   } catch {
-    const repaired = raw
-      .replace(/,(\s*[}\]])/g, "$1")
-      .replace(/\\(\\|["/bfnrt]|u[0-9a-fA-F]{4})?/g, (whole, valid) => (valid ? whole : "\\\\"));
-    return JSON.parse(repaired);
+    const fixed = raw.replace(/\\(\\|["/bfnrt]|u[0-9a-fA-F]{4})?/g, (whole, valid) => (valid ? whole : "\\\\"));
+    const repaired = (text) => text.replace(/,(\s*[}\]])/g, "$1");
+    try {
+      return JSON.parse(repaired(fixed));
+    } catch {
+      return JSON.parse(repaired(balance(fixed)));
+    }
   }
 }
 

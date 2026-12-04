@@ -458,3 +458,68 @@ def fits_computer(html: str) -> bool:
     for tag in _MAIN_TAG.findall(text):
         bodies += [a[1:-1] for a in _STYLE_ATTR.findall(tag)]
     return not any(float(n) < COMPUTER_MIN_PX for body in bodies for n in _MAX_WIDTH.findall(body))
+
+
+# ─────────────────────────── Diagrams and small apps in a chat answer ───────────────────────────
+
+#: What a ```widget block in an answer runs in (static/js/chatui/answerframe.js): an app page with the
+#: kit and the same policy, whose body waits for the block's HTML from the chat by message. The
+#: HTML is never part of this response, so the page is the same for every block.
+WIDGET_PAGE = r"""<head><style>
+html, body { margin: 0; background: transparent !important; }
+#widget { padding: 14px; }
+#widget > svg, #widget svg.diagram { display: block; width: 100%; max-width: 500px; height: auto; margin: 0 auto; }
+svg text { fill: var(--ink); font-family: var(--sans, system-ui, sans-serif); font-size: 15px; }
+svg .box { fill: var(--surface); stroke: var(--line-2); stroke-width: 1; }
+svg .muted { fill: var(--ink-3); }
+svg .line { stroke: var(--ink-3); stroke-width: 1.5; fill: none; }
+svg .c1 { stroke: var(--c1); } svg .c2 { stroke: var(--c2); } svg .c3 { stroke: var(--c3); }
+svg .c4 { stroke: var(--c4); } svg .c5 { stroke: var(--c5); }
+svg .fill-c1 { fill: var(--c1-bg); stroke: var(--c1); } svg .fill-c2 { fill: var(--c2-bg); stroke: var(--c2); }
+svg .fill-c3 { fill: var(--c3-bg); stroke: var(--c3); } svg .fill-c4 { fill: var(--c4-bg); stroke: var(--c4); }
+svg .fill-c5 { fill: var(--c5-bg); stroke: var(--c5); }
+svg text.c1 { fill: var(--c1); stroke: none; } svg text.c2 { fill: var(--c2); stroke: none; }
+svg text.c3 { fill: var(--c3); stroke: none; } svg text.c4 { fill: var(--c4); stroke: none; }
+svg text.c5 { fill: var(--c5); stroke: none; }
+</style></head>
+<body><div id="widget"></div>
+<script>
+(function () {
+  var box = document.getElementById("widget");
+  var shown = false;
+  function size() {
+    var height = Math.ceil(box.getBoundingClientRect().height);
+    window.parent.postMessage({ type: "athena:size", height: height }, "*");
+  }
+  function show(html) {
+    shown = true;
+    box.innerHTML = html;
+    // Scripts set by innerHTML do not run; each is made again, in order.
+    Array.prototype.slice.call(box.querySelectorAll("script")).forEach(function (old) {
+      var code = document.createElement("script");
+      code.textContent = old.textContent;
+      old.replaceWith(code);
+    });
+    // A diagram is as tall as its viewBox says, not the 150 px a browser gives an SVG by default.
+    Array.prototype.slice.call(box.querySelectorAll("svg[viewBox]")).forEach(function (svg) {
+      var v = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+      if (v.length === 4 && v[2] > 0 && v[3] > 0 && !svg.hasAttribute("height")) svg.style.aspectRatio = v[2] + " / " + v[3];
+    });
+    if (window.ResizeObserver) new ResizeObserver(size).observe(box);
+    size();
+    setTimeout(size, 200);
+  }
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent || shown) return;
+    var m = event.data;
+    if (m && m.type === "athena:widget" && typeof m.html === "string") {
+      try { show(m.html); } catch (error) { athena.fail(error, "widget"); }
+    }
+  });
+})();
+</script></body>"""
+
+
+def widget_page(theme: str = "light") -> str:
+    """The frame a diagram or small app from a chat answer is shown in."""
+    return render(WIDGET_PAGE, theme=theme, title="Answer")

@@ -17,10 +17,12 @@ Use plain Markdown for most answers. Add a card only when it makes the answer ea
 - Choices with pros and cons: use `options`.
 - The same content in two or more forms: use `tabs`.
 - A formula the reader can try with sliders: use `calc`.
+- How things connect, flow or are laid out: draw a diagram in a `widget` block.
+- A tool the reader can use, like a loan or budget calculator with several inputs: build a small app in a `widget` block.
 
 Rules:
 
-- Use at most three cards in one answer.
+- Use at most three cards in one answer, and at most one `widget`.
 - Write a short sentence before each card that says what it shows.
 - Only use numbers you know. Never invent data for a chart.
 
@@ -128,6 +130,40 @@ Two to six `items`, each with a `label` and `content`. The content is Markdown. 
 
 ```ui
 {"type": "calc", "inputs": [{"name": "p", "label": "Loan", "min": 1000, "max": 50000, "value": 10000, "unit": "$"}, {"name": "r", "label": "Rate", "min": 0, "max": 10, "value": 5, "unit": "%"}], "output": {"label": "Interest per year", "expr": "p * r / 100", "unit": "$"}}
+```
+
+## Diagrams and small apps
+
+A fenced block with the language `widget` holds HTML that is shown in the answer, with no internet: an `<svg>` diagram, or a small app with one `<script>` at the end. Write the HTML itself, not JSON. Keep it under 300 lines.
+
+Diagrams: `<svg viewBox="0 0 400 H">`, 400 wide so it reads on a phone; stack parts top to bottom. Text is 15 px; use `font-size="12"` at the smallest. Classes follow light and dark: `box`, `line`, `muted` (quiet text), `c1` to `c5` (blue, green, amber, red, violet lines or text), `fill-c1` to `fill-c5` (tinted boxes). Other colors only as `var(--ink)`, `var(--ink-3)`, `var(--surface)`, `var(--c1)` and so on.
+
+```widget
+<svg viewBox="0 0 400 120">
+  <rect class="fill-c1" x="10" y="30" width="120" height="56" rx="10"/>
+  <text x="70" y="63" text-anchor="middle">Router</text>
+  <line class="line" x1="130" y1="58" x2="270" y2="58"/>
+  <text class="muted" x="200" y="48" text-anchor="middle" font-size="12">Ethernet</text>
+  <rect class="box" x="270" y="30" width="120" height="56" rx="10"/>
+  <text x="330" y="63" text-anchor="middle">Computer</text>
+</svg>
+```
+
+Small apps: use the classes `field`, `input`, `btn`, `row`, `tiles`, `tile`, `muted`, and `athena.fmt.money(n, "USD")` or `athena.fmt.number(n)`.
+
+```widget
+<label class="field"><span>Loan</span><input class="input" id="p" type="number" value="200000"></label>
+<label class="field"><span>Rate %</span><input class="input" id="r" type="number" value="4.5" step="0.1"></label>
+<label class="field"><span>Years</span><input class="input" id="y" type="number" value="25"></label>
+<p>Monthly payment: <b id="out"></b></p>
+<script>
+function calc() {
+  var p = +document.getElementById("p").value, r = +document.getElementById("r").value / 1200, n = +document.getElementById("y").value * 12;
+  document.getElementById("out").textContent = athena.fmt.money(r ? p * r / (1 - Math.pow(1 + r, -n)) : p / n, "USD");
+}
+document.querySelectorAll("input").forEach(function (el) { el.addEventListener("input", calc); });
+calc();
+</script>
 ```
 
 ## Highlights

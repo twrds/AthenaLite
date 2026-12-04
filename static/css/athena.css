@@ -519,7 +519,13 @@ table.t td.why { max-width: 220px; overflow: hidden; white-space: nowrap; text-o
 .file-meta { flex: 1; min-width: 0; }
 .file-name { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fileicon { position: relative; display: grid; place-items: end center; flex: none; width: 34px; height: 40px; padding-bottom: 5px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--surface); font: 600 9px var(--mono); letter-spacing: .04em; color: var(--ink-2); }
-.sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.sources { margin: 8px 0 0; font-size: 13px; color: var(--ink-3); }
+.sources > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; padding: 2px 0; }
+.sources > summary::-webkit-details-marker { display: none; }
+.sources > summary::after { content: "\203A"; display: inline-block; transition: transform .15s; }
+.sources[open] > summary::after { transform: rotate(90deg); }
+.sources > summary:hover { color: var(--ink-2); }
+.sources-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .src { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 3px 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); font-size: 12px; color: var(--ink-2); text-decoration: none; white-space: nowrap; text-overflow: ellipsis; }
 .src:hover { color: var(--ink); border-color: var(--line-2); }
 .ai .src b { font: 600 10.5px var(--mono); color: var(--c1); }
@@ -710,6 +716,14 @@ mark.hl { padding: 0 5px; border-radius: 4px; background: var(--sunken); color: 
 .ui-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .ui-table th { padding: 8px 14px; border-bottom: 1px solid var(--line); text-align: left; font-size: 12px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
 .ui-table td { padding: 8px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+/* Words stay whole in a table (.md breaks anywhere): a short first column keeps its words on one
+   line, and a wide table scrolls sideways instead of squeezing a column to one letter. */
+.ui-table th, .ui-table td { overflow-wrap: normal; word-break: normal; }
+.ui-table td { min-width: 4.5em; }
+@container (max-width: 560px) {
+  .ui-table th { white-space: normal; min-width: 6em; }
+  .ui-table th, .ui-table td { padding-left: 10px; padding-right: 10px; }
+}
 .ui-table tr:last-child td { border-bottom: 0; }
 .ui-table .is-right { text-align: right; }
 .ui-table .is-center { text-align: center; }
@@ -840,6 +854,8 @@ mark.hl { padding: 0 5px; border-radius: 4px; background: var(--sunken); color: 
 }
 
 /* A card that could not be drawn */
+.aicard--widget { padding: 0; }
+.ui-widget-frame { display: block; width: 100%; height: 160px; border: 0; background: transparent; color-scheme: normal; }
 .aicard-fallback { margin: 12px 0; font-size: 12.5px; color: var(--ink-3); }
 .aicard-fallback pre { max-height: 240px; margin: 8px 0 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunken); color: var(--ink-2); font: 12px/1.5 var(--mono); white-space: pre-wrap; }
 

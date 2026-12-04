@@ -14,13 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from core.database import get_db, get_pref, now_ms, set_pref
 from core.exceptions import AthenaError, BadRequest
 from routes.live_routes import SSE_HEADERS
-from src import chat, chatindex, chatrefs, chattools, firstrun
+from src import apppage, chat, chatindex, chatrefs, chattools, firstrun
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -307,6 +307,15 @@ async def open_file(payload: dict[str, Any] = Body(...), db: Session = Depends(g
     else:
         _launch(["xdg-open", str(path)])
     return {"ok": True}
+
+
+@router.get("/answer-frame")
+def answer_frame(theme: str = "light") -> HTMLResponse:
+    """The frame for a diagram or small app in an answer (static/js/chatui/answerframe.js): the app
+    kit's sandbox, with no network. The block's HTML arrives by message, not in this page."""
+    return HTMLResponse(apppage.widget_page(theme), headers={
+        "Content-Security-Policy": apppage.POLICY, "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-store",
+    })
 
 
 @router.get("/files/download")

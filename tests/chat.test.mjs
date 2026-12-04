@@ -110,7 +110,7 @@ nextStream = scripted([
   { type: "confirmed", id: "c1", allow: true },
   { type: "step", id: "b", label: "Wrote Vault/Reports/Plan.docx", status: "done" },
   { type: "files", files: [{ path: "/v/Reports/Plan.docx", name: "Plan.docx", display: "Vault/Reports/Plan.docx", kind: "docx", action: "created", summary: "" }] },
-  { type: "sources", sources: [{ title: "Example source", url: "https://www.example.com/a" }] },
+  { type: "sources", sources: [{ title: "Example source", url: "https://www.example.com/a" }, { title: "Second", url: "https://prisjakt.se/b" }, { title: "Second again", url: "https://prisjakt.se/b" }, { title: "Third", url: "https://rtings.com/c" }] },
   { type: "done", messageId: "m9", title: "Summarize the plan" },
 ], 6, held);
 
@@ -158,11 +158,23 @@ await test("files and sources show under the answer", async () => {
   click(byText(".file-card button", "Open"));
   await settle();
   assert.deepEqual(calls.find((c) => c.path === "/api/chat/files/open").body, { path: "/v/Reports/Plan.docx", sessionId: "s-new" });
+  // The pages read fold into one line; a page read twice counts once.
+  const fold = answer.querySelector("details.sources");
+  assert.equal(fold.open, false);
+  assert.equal(text(fold.querySelector("summary")), "Searched example.com and 2 others");
+  assert.deepEqual([...fold.querySelectorAll(".src b")].map(text), ["1", "2", "4"]);
   const src = answer.querySelector(".sources a");
   assert.equal(src.getAttribute("href"), "https://www.example.com/a");
   assert.equal(src.getAttribute("rel"), "noopener noreferrer");
   assert.equal(sendBtn().getAttribute("aria-label"), "Send");
   assert.ok(answer.querySelector(".msg-tools [aria-label='Copy answer']"));
+});
+
+await test("the sources line counts the others", async () => {
+  const { sourcesSummary } = await import(new URL("../static/js/views/chat.js", import.meta.url).href);
+  assert.equal(sourcesSummary([{ url: "https://www.prisjakt.se/x" }]), "Searched prisjakt.se");
+  assert.equal(sourcesSummary([{ url: "https://www.prisjakt.se/x" }, { url: "https://a.com" }]), "Searched prisjakt.se and 1 other");
+  assert.equal(sourcesSummary([{ url: "not a url" }, { url: "https://a.com" }]), "Searched a.com and 1 other");
 });
 
 await test("the new chat appears under Recent", async () => {

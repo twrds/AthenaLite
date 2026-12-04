@@ -21,6 +21,7 @@
 import { h } from "./dom.js";
 import { isCardFence, namedSource } from "./chatui/registry.js";
 import { placeholder, renderMarkdownTable, renderUiBlock } from "./chatui/render.js";
+import { renderWidgetBlock } from "./chatui/answerframe.js";
 
 /* ---------- Inline ---------- */
 
@@ -349,6 +350,10 @@ function renderBlocks(lines, options) {
       const closed = index < lines.length;
       index += 1;
       const source = body.join("\n");
+      if (options.components && /^(widget|diagram)$/i.test(language)) {
+        out.push(renderWidgetBlock(source, { closed, streaming: options.streaming }));
+        continue;
+      }
       if (options.components && isCardFence(language)) {
         const isUi = /^ui$/i.test(language);
         const named = isUi ? null : namedSource(language, source);

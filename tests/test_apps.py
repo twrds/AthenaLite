@@ -702,3 +702,21 @@ def test_an_app_is_found_whatever_the_case_of_its_name(vault) -> None:
     assert apps.get_app(vault, "SALES")["id"] == "Sales"
     with pytest.raises(NotFound):
         apps.get_app(vault, "Sale")
+
+
+def test_the_answer_frame_is_the_app_sandbox_and_holds_no_answer(client) -> None:
+    """Diagrams and small apps in an answer (```widget, static/js/chatui/answerframe.js) run in
+    the app kit's sandbox; the block's HTML arrives by message, never in this page."""
+    page = client.get("/api/chat/answer-frame", params={"theme": "dark"})
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    policy = page.headers["content-security-policy"]
+    for part in ("default-src 'none'", "connect-src 'none'", "form-action 'none'", "frame-ancestors 'self'", "sandbox allow-scripts"):
+        assert part in policy
+    assert page.headers["x-frame-options"] == "SAMEORIGIN"
+    body = page.text
+    assert "svg.style.aspectRatio" in body
+    assert 'data-theme="dark"' in body and 'id="widget"' in body and "athena:widget" in body and "athena.start()" in body
+    assert "http://" not in body.replace("http://www.w3.org/2000/svg", "") and "https://" not in body
+    assert '<html lang="en" data-theme="light">' in client.get("/api/chat/answer-frame", params={"theme": "x"}).text
+    # Only a GET of that exact path gets the frame policy.
+    assert client.get("/api/chat/answer-frame/x").headers.get("x-frame-options") in ("DENY", None)
