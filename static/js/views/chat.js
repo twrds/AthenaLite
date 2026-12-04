@@ -23,7 +23,8 @@ import { errorLine, toast } from "../ui.js";
 import { modelMenu, modelName, recentModels, rememberModel } from "../modelmenu.js";
 import * as reasoning from "../reasoning.js";
 import { memoryLines } from "./memory.js";
-import { menuButton } from "../phone/shell.js";
+import { menuButton, wantPhone } from "../phone/shell.js";
+import { answerSheet, modelSheet, plusSheet } from "../phone/chatsheets.js";
 
 /** sessionId -> {messages, running, stream, listeners:Set} */
 const active = new Map();
@@ -212,7 +213,7 @@ export function appLine(item, { here = "" } = {}) {
 }
 
 /** One answer. Agent runs show theirs with this too, answering the OK card through `onConfirm`. */
-export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null, appHere = "", workflowCard = null } = {}) {
+export function renderAssistant(message, sessionId, { streaming = false, onRetry = null, onConfirm = null, appHere = "", workflowCard = null, onAgain = null, onMore = null } = {}) {
   const el = h("div", { class: "ai", dataset: message.id ? { id: message.id } : null });
   // A message that named a workflow: its run, as a card that follows it (flowrun.js).
   const flowCard = message.workflowRun && workflowCard ? workflowCard(message) : null;
@@ -257,6 +258,10 @@ export function renderAssistant(message, sessionId, { streaming = false, onRetry
     // Under the last answer when it failed or was stopped: ask again.
     onRetry ? h("button", { class: "btn sm ghost msg-retry", type: "button", title: "Answer the last message again", onclick: onRetry },
       icon("refresh", { size: 14 }), "Retry") : null,
+    // On a phone (static/css/phone.css shows these there only): ask the last message again, and More.
+    onAgain ? h("button", { class: "icon-btn p-only", type: "button", title: "Ask again", "aria-label": "Ask again", onclick: onAgain }, icon("refresh")) : null,
+    onMore && !streaming && message.text ? h("button", { class: "icon-btn p-only", type: "button", title: "More", "aria-label": "More for this answer",
+      onclick: () => onMore(message) }, icon("more")) : null,
   ].filter(Boolean);
   if (tools.length) el.append(h("div", { class: "msg-tools" }, tools));
   return el;
@@ -450,7 +455,7 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
   // The box: lists, tables and code look formatted while they are written (static/js/composerbox.js).
   const box = composerBox({
     rows: docked ? 2 : 1, label: "Message",
-    placeholder: docked ? "Ask about this app or say what to change" : "Ask anything. Drop files here.",
+    placeholder: docked ? "Ask about this app or say what to change" : wantPhone() ? "Ask anything" : "Ask anything. Drop files here.",
     onEnter: () => submit(),
     onChange: () => renderPills(),
     onAt: () => openMention(),
@@ -525,24 +530,30 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
     textarea: box,
     hasWorkflow: () => st.references.some((r) => r.kind === "workflow"),
   });
+  // The phone's chat box is one row (static/css/phone.css): +, the text, and the mic or send.
+  const phonePlus = h("button", { class: "p-only p-plus", type: "button", "aria-label": "Add", title: "Add",
+    onclick: (event) => { event.stopPropagation(); openPlusSheet(); } }, icon("plus", { size: 22 }));
+  const phoneMic = h("button", { class: "p-only p-mic", type: "button", "aria-label": "Dictate", title: "Dictate",
+    onclick: () => { box.focus(); toast("Tap the mic on your keyboard to dictate."); } }, icon("mic", { size: 22 }));
   const more = h("button", { class: "icon-btn", type: "button", title: "More", "aria-label": "Chat options", hidden: true }, icon("more"));
   const moreMenu = h("div", { class: "menu right", hidden: true, role: "menu" });
 
   const composer = h("div", { class: "composer" },
-    mention.el, chipsRow, box.el,
+    mention.el, chipsRow, phonePlus, box.el,
     h("div", { class: "crow" },
       h("div", { class: "menu-wrap" }, plusBtn, menu), atBtn, fileInput, webPill, modePill,
       h("span", { class: "sp" }),
       h("div", { class: "menu-wrap" }, reasonPill, reasonMenu),
       h("div", { class: "menu-wrap" }, modelPill, h("div", { class: "menu right up model-menu", hidden: true, role: "listbox" })),
-      sendBtn));
+      sendBtn),
+    phoneMic);
 
   // The app this chat is about, on the Chat page: a chip that opens it.
   const appChip = h("a", { class: "chip app-chip", hidden: true });
   // The phone layout's top row (static/css/phone.css shows these there only): the drawer, the
   // model and where it runs, and a new chat.
   const phoneModel = h("button", { class: "p-model", type: "button", "aria-haspopup": "listbox", title: "Choose a model",
-    onclick: (event) => { event.stopPropagation(); openModelMenu(); } },
+    onclick: (event) => { event.stopPropagation(); openPhoneModels(); } },
   h("span", { class: "p-model-n" }, h("span"), icon("down", { size: 14 })), h("span", { class: "p-model-w" }));
   const el = docked
     ? h("section", { class: "view chat docked", "aria-label": "Chat about this app" }, thread, h("div", { class: "composer-wrap" }, composer))
@@ -591,6 +602,8 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
     mount(sendBtn, icon(running ? "stop" : "up"));
     sendBtn.setAttribute("aria-label", running ? "Stop" : "Send");
     sendBtn.disabled = !running && box.isEmpty() && !st.attachments.length && !st.references.length;
+    // On a phone an empty box shows the mic where send is.
+    composer.classList.toggle("is-empty", sendBtn.disabled);
     draft.save();
   }
 
@@ -658,6 +671,8 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
         workflowCard: (message) => flowCardFor(message, messages[i - 1]),
         streaming: i === last && st.entry.running,
         onRetry: i === last && !st.entry.running && failed(m) ? () => retry(st.entry, { web: st.web, mode: st.mode }) : null,
+        onAgain: i === last && !st.entry.running && !failed(m) && !docked ? () => askAgain() : null,
+        onMore: docked ? null : (message) => answerSheet(message.text, { title: st.session?.title }),
       });
       if (st.flashId && m.id === st.flashId) node.classList.add("flash");
       nodes.push(node);
@@ -972,6 +987,47 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
     models.open();
   }
 
+  /** Answer the last message again (a phone's Ask again under the last answer). */
+  function askAgain() {
+    if (st.entry?.running || !st.id) return;
+    retry(st.entry, { web: st.web, mode: st.mode });
+    renderPills();
+  }
+
+  /** Files from the phone: the camera, its photos, or any file. */
+  function pickFiles(kind) {
+    if (kind === "files") fileInput.removeAttribute("accept");
+    else fileInput.accept = "image/*";
+    if (kind === "camera") fileInput.setAttribute("capture", "environment");
+    else fileInput.removeAttribute("capture");
+    fileInput.click();
+  }
+
+  function openPlusSheet() {
+    closeMenus();
+    plusSheet({
+      web: st.web,
+      mode: st.mode,
+      model: currentModel(),
+      pickFiles,
+      fromVault: () => openMention(),
+      setWeb: (on) => { st.web = on; renderPills(); },
+      setMode: (mode) => { st.mode = mode === "ask" ? "ask" : "auto"; renderPills(); },
+      onReasoning: () => renderPills(),
+    });
+  }
+
+  function openPhoneModels() {
+    closeMenus();
+    modelSheet({
+      current: () => currentModel(),
+      onPick: (model) => {
+        rememberModel(model);
+        chooseModel(model);
+      },
+    });
+  }
+
   /* -- wiring -- */
 
   function openMention() {
@@ -996,7 +1052,12 @@ export function renderChat(route, { docked = false, appId = "", empty = null, he
       h("button", { class: "menu-item", type: "button", role: "menuitem", onclick: () => { closeMenus(); st.folderInput = true; renderChips(); } }, icon("folder", { size: 14 }), "Attach a folder"),
     ]);
   });
-  fileInput.addEventListener("change", () => { uploadFiles([...fileInput.files]); fileInput.value = ""; });
+  fileInput.addEventListener("change", () => {
+    uploadFiles([...fileInput.files]);
+    fileInput.value = "";
+    fileInput.removeAttribute("accept");
+    fileInput.removeAttribute("capture");
+  });
   more.addEventListener("click", (event) => {
     event.stopPropagation();
     openMenu(moreMenu, [

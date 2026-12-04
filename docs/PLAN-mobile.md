@@ -1,7 +1,7 @@
 # Project Athena on a phone: a new phone layout, then a phone app
 
 Status: design approved 4 Dec 2026 (all recommendations, plus the five tweaks below). Mockups:
-`docs/mockups/mobile.html` (open it in a browser; every phone works). Stage 1 is being built.
+`docs/mockups/mobile.html` (open it in a browser; every phone works). Stage 1 is committed; stage 2 is built.
 
 The phone layout from 0.7.0 works, but it is the desktop squeezed: the model menu runs off the screen, the chat box
 holds five controls in one row, and the bottom bar has five tabs. This plan redoes the phone layout around one chat
@@ -86,8 +86,14 @@ Project Athena today. The desktop layout does not change.
 - The + sheet: Camera, Photos, Files; From the Vault; Search the web; Changes (Ask first or Auto); Reasoning (the
   levels the model has).
 - The model sheet: search, grouped by where the model runs, what each model can do, the current one checked.
+  What a model can do shows only what is known for sure: its size when the name says it (27B), and "thinks"
+  when it takes a reasoning setting. Reading images is learned only when a model refuses one, so it is not shown.
+  A group of more than 8 models shows as one row that opens it.
 - Messages: yours in a bubble, answers full width. Thinking and each tool step fold into one line that opens.
-  Copy, Ask again, and More (Save as note, Share) under an answer.
+  Copy, Ask again, and More (Save as note, Share) under an answer. Ask again is under the last answer only, and
+  Share only where the phone's browser can share.
+- The mic does not record: no browser dictation keeps the voice on the device, so it brings up the keyboard,
+  whose own mic dictates.
 
 ### Stage 3: Notes, Apps, Vault, Settings
 

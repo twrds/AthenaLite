@@ -29,6 +29,8 @@ export function openSheet({ title = "", body = null, tall = false, label = "", o
     head, h("div", { class: "p-sheet-body" }, body));
   const scrim = h("div", { class: "p-scrim", onclick: () => close() });
   const el = h("div", { class: "p-sheet-layer" }, scrim, sheet);
+  // A tap in the sheet is not a tap on the page under it ("a click outside closes it" handlers).
+  el.addEventListener("click", (event) => event.stopPropagation());
   let closed = false;
 
   function close() {

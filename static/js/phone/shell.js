@@ -116,3 +116,28 @@ export function menuButton() {
     store.emit("drawer");
   } }, icon("menu", { size: 20 }));
 }
+
+/**
+ * Keep the page above the phone's keyboard: the layout gets the visible height (`--vvh`) and
+ * follows the visible part when the browser scrolls it (`--vvtop`), so the chat box sits right
+ * on top of the keyboard. Returns a function that stops it.
+ */
+export function followKeyboard(app) {
+  const vv = window.visualViewport;
+  if (!vv || !app) return () => {};
+  const update = () => {
+    app.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+    app.style.setProperty("--vvtop", `${Math.round(vv.offsetTop || 0)}px`);
+    app.classList.toggle("p-kb", (window.innerHeight || vv.height) - vv.height > 120);
+  };
+  update();
+  vv.addEventListener("resize", update);
+  vv.addEventListener("scroll", update);
+  return () => {
+    vv.removeEventListener("resize", update);
+    vv.removeEventListener("scroll", update);
+    app.style.removeProperty("--vvh");
+    app.style.removeProperty("--vvtop");
+    app.classList.remove("p-kb");
+  };
+}

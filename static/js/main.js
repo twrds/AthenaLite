@@ -29,7 +29,7 @@ import { renderWelcome } from "./views/welcome.js";
 import { renderDrawer } from "./phone/drawer.js";
 import { renderHome } from "./phone/home.js";
 import { renderPhoneSettings } from "./phone/settings.js";
-import { menuButton, narrow, PHONE_AREAS, phoneSwitch, renderElsewhere, renderTabs, wantPhone } from "./phone/shell.js";
+import { followKeyboard, menuButton, narrow, PHONE_AREAS, phoneSwitch, renderElsewhere, renderTabs, wantPhone } from "./phone/shell.js";
 
 const NAMES = new Set([...AREAS.map((a) => a.name), "settings"]);
 
@@ -52,6 +52,7 @@ let current = null;
 let disposeRail = null;
 let disposeTabs = null;
 let disposeDrawer = null;
+let disposeKeyboard = null;
 let phone = false;
 const PHONE_NAMES = new Set(PHONE_AREAS.map((a) => a.name));
 
@@ -110,6 +111,8 @@ function showShell() {
   disposeTabs = null;
   disposeDrawer?.();
   disposeDrawer = null;
+  disposeKeyboard?.();
+  disposeKeyboard = null;
   app.querySelector(":scope > .p-tabs")?.remove();
   if (phone) {
     $("#rail").replaceChildren();
@@ -119,6 +122,7 @@ function showShell() {
     const drawer = renderDrawer();
     app.append(drawer.el);
     disposeDrawer = drawer.dispose;
+    disposeKeyboard = followKeyboard(app);
   } else {
     disposeRail = renderRail($("#rail"));
     // The full layout on a phone: the way back to the phone layout.
