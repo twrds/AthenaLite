@@ -1,7 +1,7 @@
 [package]
 name = "project-athena-mobile"
 # The app's version is in tauri.conf.json (the phone app has its own, apart from core/config.py).
-version = "0.9.2"
+version = "0.9.3"
 description = "Project Athena for iPhone and Android: its own sign-in screens, then the workspace from your computer"
 license = "Apache-2.0"
 edition = "2021"
