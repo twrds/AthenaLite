@@ -53,6 +53,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.9.1
         CFBundleVersion: "0.9.1"
+        # Only standard HTTPS: TestFlight then asks no export questions (docs/PLAN-mobile.md, stage 7).
+        ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: project-athena-mobile_iOS/project-athena-mobile_iOS.entitlements
       properties:

@@ -11,13 +11,13 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 
 from core import config, netlog
 from core.database import get_db, get_pref, set_pref
 from core.exceptions import BadRequest, NotFound
-from src import background, devices, live, remote
+from src import background, devices, live, phoneapp, remote
 
 router = APIRouter(tags=["devices"])
 
@@ -32,7 +32,24 @@ def session(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     device = devices.of(request)
     remote_request = devices.is_remote(request)
     return {"version": config.VERSION, "remote": remote_request, "signedIn": not remote_request or device is not None,
-            "device": device, "host": remote.snapshot()["hosts"][:1], "computer": remote.computer_name()}
+            "device": device, "host": remote.snapshot()["hosts"][:1], "computer": remote.computer_name(),
+            "app": phoneapp.offer() if device is not None else None}
+
+
+@router.get("/devices/app")
+def phone_app() -> dict[str, Any]:
+    """The newest phone app, and whether this computer already keeps its Android copy."""
+    kept = phoneapp.cached()
+    return {**(phoneapp.offer() or {"version": None, "android": False}),
+            "size": kept["size"] if kept else None, "sha256": kept["sha256"] if kept else None}
+
+
+@router.get("/devices/app.apk")
+async def phone_app_apk() -> FileResponse:
+    """The Android app of the latest release, for a signed-in phone to install (docs/PLAN-mobile.md, stage 7)."""
+    kept = await phoneapp.apk()
+    return FileResponse(kept["path"], media_type="application/vnd.android.package-archive", filename=kept["name"],
+                        headers={"X-Athena-Sha256": kept["sha256"], "Cache-Control": "no-store"})
 
 
 @router.post("/devices/signin")

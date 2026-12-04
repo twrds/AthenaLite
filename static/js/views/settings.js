@@ -1193,7 +1193,7 @@ function updateGroup() {
         error || data?.error ? h("div", { class: "pad" }, errorLine(error || data.error)) : null,
         h("div", { class: "srow" },
           h("div", { class: "txt" }, h("div", { class: "t", text: "Check for updates" }),
-            h("div", { class: "s", text: "Asks GitHub once a day. Each check is listed in Privacy." })),
+            h("div", { class: "s", text: "Asks GitHub once a day, and gets the phone app when a phone updates. Each is listed in Privacy." })),
           h("span", { class: "sp" }),
           switchEl({ on: prefs.updateCheck !== false, label: "Check for updates",
             onChange: async (on) => { try { await savePrefs({ updateCheck: on }); } catch (e) { toast(e.message); } render(); } })),

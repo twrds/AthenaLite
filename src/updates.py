@@ -198,6 +198,11 @@ async def check(*, root: Path | None = None, transport: httpx.AsyncBaseTransport
 
     if packaged():
         return await check_release(transport=transport, publish=publish)
+    from src import devices, phoneapp
+
+    if devices.anyone():
+        # A copy run from Git checks commits, but a signed-in phone still wants to hear about its app.
+        await phoneapp.refresh(transport=transport)
     here = await asyncio.to_thread(local, root)
     if not here.get("git") or not here.get("repo") or not here.get("branch"):
         return _set(status="unknown", behind=0, commits=[], error=blocked(here), checkedAt=_now(), publish=publish)
@@ -255,6 +260,9 @@ async def check_release(*, transport: httpx.AsyncBaseTransport | None = None, pu
         tag = str(data.get("tag_name") or "")
     except (ValueError, AttributeError):
         return _set(error="GitHub's answer could not be read.", checkedAt=_now(), publish=publish)
+    from src import phoneapp
+
+    phoneapp.note(data)
     latest, here = version_key(tag), version_key(config.VERSION)
     if latest is None or here is None:
         return _set(error="GitHub's latest release has no version number.", checkedAt=_now(), publish=publish)

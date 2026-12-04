@@ -5,10 +5,12 @@
  * - a notification when an answer finishes while the app is in the background (asked for the
  *   first time a message is sent, never out of the blue);
  * - the app lock (Face ID, Touch ID or a fingerprint when the app opens), in Settings;
- * - what other apps shared to Project Athena (stage 6, static/js/phone/share.js).
+ * - what other apps shared to Project Athena (stage 6, static/js/phone/share.js);
+ * - updating the app itself (stage 7, static/js/phone/settings.js).
  *
  * In a browser each of these does nothing. The page reaches the app through Tauri's bridge,
- * which the app allows only for haptics, notifications, the lock, reading its own settings and shares
+ * which the app allows only for haptics, notifications, the lock, reading its own settings, shares and
+ * updating itself
  * (mobile/src-tauri/capabilities/workspace*.json).
  */
 
@@ -90,4 +92,29 @@ export async function finishShare(id) {
   } catch {
     /* it goes after a day anyway */
   }
+}
+
+/**
+ * The app itself, `{version, platform, testflight}` (platform "android" or "ios"; testflight when
+ * the iPhone app came from TestFlight), or null in a browser.
+ */
+export async function appInfo() {
+  if (!inApp()) return null;
+  try {
+    const saved = await call("saved");
+    return saved?.mobile
+      ? { version: String(saved.appVersion ?? ""), platform: String(saved.platform ?? ""), testflight: Boolean(saved.testflight) }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Update the app. Android: the app downloads the new version from the computer and Android asks to
+ * install it (`{started: true}`), or first asks to let the app install apps (`{allow: true}`).
+ * iPhone: TestFlight opens. Throws with the reason when it can't.
+ */
+export async function updateApp() {
+  return (await call("update_app")) ?? {};
 }

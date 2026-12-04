@@ -125,10 +125,19 @@ export function menuButton() {
 export function followKeyboard(app) {
   const vv = window.visualViewport;
   if (!vv || !app) return () => {};
+  // The keyboard is up when the visible part is much shorter than the tallest it has been at this
+  // width. Not innerHeight: in the phone app's web view it shrinks with the keyboard too.
+  let width = 0;
+  let tallest = 0;
   const update = () => {
+    if (vv.width !== width) {
+      width = vv.width;
+      tallest = 0;
+    }
+    tallest = Math.max(tallest, vv.height, window.innerHeight || 0);
     app.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
     app.style.setProperty("--vvtop", `${Math.round(vv.offsetTop || 0)}px`);
-    app.classList.toggle("p-kb", (window.innerHeight || vv.height) - vv.height > 120);
+    app.classList.toggle("p-kb", tallest - vv.height > 120);
   };
   update();
   vv.addEventListener("resize", update);

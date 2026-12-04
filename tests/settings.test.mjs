@@ -769,7 +769,7 @@ await test("Updates: check now, and the daily check can be turned off", async ()
   click(byText(".spane .group button", "Check now"));
   await settle(40);
   assert.match(text(group().querySelector(".update-state")), /^Up to date\. Checked today at /);
-  assert.match(text(group()), /Asks GitHub once a day\. Each check is listed in Privacy\./);
+  assert.match(text(group()), /Asks GitHub once a day, and gets the phone app when a phone updates\. Each is listed in Privacy\./);
   click(group().querySelector('[aria-label="Check for updates"]'));
   await settle();
   assert.deepEqual(patches().at(-1), { updateCheck: false });

@@ -71,12 +71,41 @@ adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-u
 ```
 
 A debug build is signed with the SDK's own debug key, so it installs on any phone with installing
-from this computer allowed (USB debugging on, or copy the APK to the phone and open it). A release
-build for others needs a signing key of its own (`docs/PLAN-mobile.md`, stage 7).
+from this computer allowed (USB debugging on, or copy the APK to the phone and open it).
+
+### The release key and updates (`docs/PLAN-mobile.md`, stage 7)
+
+Every release carries `Project-Athena_<version>_android.apk`, signed with the project's own key, and a
+phone updates from Settings, About. Android installs an update only when it is signed with the same key as
+the app on the phone, so the key is made once and never changes. Make it, keep a copy outside the
+repository (a lost key means every phone removes the app and installs it again):
+
+```bash
+keytool -genkeypair -v -keystore project-athena-release.jks -alias project-athena -keyalg RSA -keysize 4096 -validity 36500
+base64 -i project-athena-release.jks | pbcopy
+```
+
+Then add the repository secrets `ANDROID_KEYSTORE` (the base64 just copied), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` (`project-athena`) and `ANDROID_KEY_PASSWORD`. Without them a release has no Android app.
+To sign a release build on this computer instead, put the same four in
+`src-tauri/gen/android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; Git
+ignores the file and `*.jks`).
+
+A phone with a debug build has to remove it once and install the release APK from the release page; from
+then on the button updates it.
+
+### iPhone: TestFlight
+
+With the secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (an App Store Connect API
+key with Admin access, its `.p8` text) each release also builds the iPhone app and sends it to TestFlight.
+Create the app in App Store Connect first (`app.athenalite.mobile`), add yourself as an internal tester and
+install TestFlight on the iPhone. The app's Settings, About then points to TestFlight when a newer version
+is out.
 
 ## Tests
 
-- `cargo test` in `src-tauri/`: the relay, the share inbox, and the address and version checks.
+- `cargo test` in `src-tauri/`: the relay, the share inbox, the update's checksum, and the address and version checks.
 - `node tests/mobileapp.test.mjs` (from the repository root): the app's own screens.
 - `node tests/share.test.mjs`: the sheet that asks where a share goes.
+- `node tests/phoneupdate.test.mjs`: updating the app from Settings, About.
 - `python -m pytest tests/test_mobile.py`: what the computer's pages may ask of the app, versions, licences.

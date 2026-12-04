@@ -168,6 +168,11 @@ def lookup(key: str | None) -> dict[str, str] | None:
     return _load().get(hash_key(key))
 
 
+def anyone() -> bool:
+    """True when at least one device is signed in."""
+    return bool(_load())
+
+
 def known(device_id: str) -> bool:
     """True while this device is still signed in."""
     return any(item["id"] == device_id for item in _load().values())

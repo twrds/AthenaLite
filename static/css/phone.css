@@ -46,6 +46,9 @@
 .p-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .p-ind { --at: 0; position: absolute; top: 0; left: 0; width: 72px; height: 48px; border: 1px solid var(--line-2); border-radius: 24px; background: var(--surface); transform: translateX(calc(var(--at) * 94px)); transition: transform .5s cubic-bezier(.34, 1.32, .64, 1); }
 .app.phone.p-with-tabs > main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+/* With the keyboard up the tabs go and the page ends at the keyboard: no room kept for them or the home bar. */
+.app.phone.p-kb > .p-tabs { display: none; }
+.app.phone.p-kb.p-with-tabs > main { padding-bottom: 0; }
 
 /* The drawer: the whole screen over the page, blurred. */
 .p-drawer { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: var(--veil); -webkit-backdrop-filter: blur(28px) saturate(1.3); backdrop-filter: blur(28px) saturate(1.3); animation: p-veil .4s var(--ease); }
@@ -321,3 +324,5 @@
 .p-share .p-back { min-height: 44px; border: 0; color: var(--ink-2); }
 .p-share .p-back svg.i { width: 18px; height: 18px; }
 .p-share button.p-row:disabled { opacity: .5; }
+/* Updating the phone app, in Settings, About. */
+.p-settings button.p-update:disabled { opacity: .5; }

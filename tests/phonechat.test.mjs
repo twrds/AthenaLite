@@ -188,6 +188,36 @@ await test("the page follows the keyboard: the visible height, and a class while
   assert.ok(app.classList.contains("phone"));
 });
 
+await test("in the phone app the keyboard is seen even though the web view's innerHeight shrinks with it", () => {
+  const listeners = {};
+  window.visualViewport = { width: 402, height: 874, offsetTop: 0, addEventListener: (k, fn) => { listeners[k] = fn; }, removeEventListener: (k) => { delete listeners[k]; } };
+  Object.defineProperty(window, "innerHeight", { value: 874, configurable: true });
+  const box = document.createElement("div");
+  const stop = shell.followKeyboard(box);
+  assert.ok(!box.classList.contains("p-kb"));
+  window.visualViewport.height = 538;
+  Object.defineProperty(window, "innerHeight", { value: 538, configurable: true });
+  listeners.resize();
+  assert.ok(box.classList.contains("p-kb"));
+  window.visualViewport.height = 874;
+  Object.defineProperty(window, "innerHeight", { value: 874, configurable: true });
+  listeners.resize();
+  assert.ok(!box.classList.contains("p-kb"));
+  window.visualViewport.width = 874;
+  window.visualViewport.height = 402;
+  Object.defineProperty(window, "innerHeight", { value: 402, configurable: true });
+  listeners.resize();
+  assert.ok(!box.classList.contains("p-kb"), "turning the phone is not the keyboard");
+  stop();
+});
+
+await test("with the keyboard up the tabs go and no room is kept for them", () => {
+  const css = readFileSync(new URL("../static/css/phone.css", import.meta.url), "utf8");
+  assert.match(css, /^\.app\.phone\.p-kb > \.p-tabs \{ display: none; \}/m);
+  assert.match(css, /^\.app\.phone\.p-kb\.p-with-tabs > main \{ padding-bottom: 0; \}/m);
+  assert.match(css, /^\.app\.phone\.p-kb \.composer-wrap \{ padding-bottom: 8px; \}/m);
+});
+
 await test("model notes: a plain size and thinking, nothing guessed", () => {
   assert.equal(sheets.sizeOf("qwen3.8:27b"), "27B");
   assert.equal(sheets.sizeOf("gpt-oss:20b"), "20B");

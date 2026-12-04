@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "workspace",
-  "description": "The computer's pages, shown through the relay on 127.0.0.1: notifications, reading and changing the app lock (static/js/native.js), and what other apps shared (static/js/phone/share.js). They cannot reach the address, the key, signing in or out.",
+  "description": "The computer's pages, shown through the relay on 127.0.0.1: notifications, reading and changing the app lock (static/js/native.js), what other apps shared (static/js/phone/share.js) and updating the app (static/js/phone/settings.js). They cannot reach the address, the key, signing in or out.",
   "windows": [
     "main"
   ],
@@ -15,6 +15,7 @@
     "allow-saved",
     "allow-set-lock",
     "allow-pending-share",
-    "allow-finish-share"
+    "allow-finish-share",
+    "allow-update-app"
   ]
 }

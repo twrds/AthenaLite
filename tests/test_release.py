@@ -45,7 +45,8 @@ def test_tests_come_first_and_the_tag_must_match_the_version() -> None:
     for command in ("ruff check .", "python -m pytest -q", "python -m core.egress", "node tests/run-browser-tests.mjs"):
         assert command in runs, command
     assert '"$GITHUB_REF_NAME" != "v$VERSION"' in runs
-    assert jobs["build"]["needs"] == "test" and jobs["release"]["needs"] == "build"
+    assert jobs["build"]["needs"] == jobs["android"]["needs"] == jobs["iphone"]["needs"] == "test"
+    assert jobs["release"]["needs"] == ["build", "android", "iphone"]
 
 
 def test_every_system_builds_and_smoke_tests_its_backend() -> None:

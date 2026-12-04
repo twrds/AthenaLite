@@ -1,7 +1,7 @@
 # Project Athena on a phone: a new phone layout, then a phone app
 
 Status: design approved 4 Dec 2026 (all recommendations, plus the five tweaks below). Mockups:
-`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0, stage 3 in 0.8.1 and stages 4 and 5 (the phone app) in 0.9.0 and stage 6 (sharing) in 0.9.1 (4 Dec). Stage 7 is next.
+`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0, stage 3 in 0.8.1 and stages 4 and 5 (the phone app) in 0.9.0 and stage 6 (sharing) in 0.9.1 (4 Dec). Stage 7 (builds, release and updating the app with one button, and the keyboard fix) is built, not yet released.
 
 The phone layout from 0.7.0 works, but it is the desktop squeezed: the model menu runs off the screen, the chat box
 holds five controls in one row, and the bottom bar has five tabs. This plan redoes the phone layout around one chat
@@ -191,12 +191,91 @@ link, picture, the live stream and the apps' frames would need rewriting for ano
   `gen/apple/Externals` is empty (otherwise the Rust libraries are added as resources), then restore the app's
   `Info.plist`, which xcodegen rewrites without the keys Tauri adds.
 
-### Stage 7: builds and release
+### Stage 7: builds, release and updating the app (built; the update checked in the Android emulator, the keyboard on both)
 
-- The release workflow builds the Android APK, signed with a key kept as a repository secret, and adds it to the
-  release with its checksum.
-- iOS builds on the macOS runner once the Apple account exists, and goes to TestFlight by hand. The App Store needs a
-  demo computer or a video for the reviewer.
+Goal: from the first release of this stage on, a new phone app never needs a cable, Xcode or Android Studio.
+On Android an update is one button and the system's Install; on iPhone TestFlight updates the app by itself.
+Most changes need no app update at all (the app shows the computer's own pages); this is for the app's own part:
+the relay, the Share extension, permissions, icons.
+
+**The Android APK in every release**
+
+- The release workflow builds a release APK (`tauri android build --apk`, universal, so phones and emulators
+  both take it), signed with one key kept as repository secrets (`ANDROID_KEYSTORE` base64,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). It is added to the release as
+  `Project-Athena_<version>_android.apk` and to `SHA256SUMS.txt`.
+- John makes the key once (the command goes in `mobile/README.md`) and keeps a copy outside the repository: a lost
+  key means every phone has to remove the app and install it again.
+- Android only installs an update signed with the same key as the app on the phone. So the debug builds on phones
+  now (signed with the SDK's debug key) are removed once, by hand, and the first release APK is installed from
+  the release page. From then on, updates come through the button.
+- `versionCode` comes from the version (Tauri: major x 1,000,000 + minor x 1,000 + patch), so it always grows.
+
+**The update button on Android**
+
+- The computer learns the newest app version from GitHub's latest release, the request `check_release` already
+  makes (same guard, log and daily switch, listed in Settings, Privacy). A Git install, which checks commits,
+  makes that one request as well when a phone is signed in. Newer means the release's tag is newer than the
+  app's version and the release lists `Project-Athena_<version>_android.apk`.
+- `/api/session` gains `app: {version, android}` (`android` true when the APK is there). The phone's Settings,
+  About shows "Update the app to 0.9.x" under the version when the app is older.
+- Tapping it: the computer downloads the APK from the release (the address is made here from the tag, never taken
+  from GitHub's answer, as `check_release` does now), checks it against the release's `SHA256SUMS.txt`, keeps it
+  in the data folder (one copy, removed when a newer one comes) and serves it to signed-in phones only, at
+  `/api/devices/app.apk`. The phone only ever talks to the computer.
+- In the app a new command, `update_app` (allowed to the computer's pages: it takes no arguments), reads
+  `/api/devices/app.apk` from the computer with the app's key (src/update.rs), into the app's own cache, checks
+  the size and the SHA-256 the computer sends with it (`X-Athena-Sha256`), and hands it to Android's installer
+  (InstallPlugin.kt: `ACTION_VIEW` through the app's FileProvider, only for a file in its own cache). Android
+  shows its own "Do you want to update this app?". The first time, Android first opens "Install unknown apps" for
+  Project Athena (`REQUEST_INSTALL_PACKAGES`); the page then says "Allow Project Athena to install apps, then tap
+  Update again."
+- Android checks the APK's signature against the installed app, so even a computer that served a wrong file could
+  not install anything but our signed app.
+- The row says "Getting it from the computer...", then "Android asks you to install it." (no progress bar: the
+  app's own APK is small). After the install the app starts again, and the relay and sign-in come back by
+  themselves.
+
+**iPhone: TestFlight**
+
+- iOS never lets an app install itself, so the button there is TestFlight, which updates the app by itself like
+  the App Store. Internal testing (up to 100 people on the team) needs no review from Apple.
+- John's part, once: create the app in App Store Connect (`app.athenalite.mobile`, with the Share extension and the
+  App Group already registered by the signing run), make an App Store Connect API key (Admin, so the
+  run can make the distribution certificate and profiles itself), and add the
+  secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`. Then install TestFlight on the iPhone
+  and accept the invitation. Never in the repository: the team ID and the key.
+- The release workflow, on the macOS runner, builds a signed archive with automatic signing through the API key
+  (`tauri ios build --export-method app-store-connect`, with `APPLE_API_KEY`, `APPLE_API_ISSUER` and
+  `APPLE_API_KEY_PATH`) and uploads it with `xcrun altool`. `--build-number` is the workflow's run number, so a
+  re-run never collides with an upload already made. `ITSAppUsesNonExemptEncryption` is false (only
+  standard HTTPS), so each build skips the export question.
+- Until the secrets exist the job is skipped, not failed, so releases go on.
+- The phone's Settings, About on an iPhone shows "Update the app to 0.9.x, Install it from TestFlight" when the
+  computer knows a newer app version and this app came from TestFlight (its receipt is a sandbox receipt); it
+  opens TestFlight (`itms-beta://`). An app installed from Xcode shows only its version. TestFlight's automatic
+  updates are on by default.
+- The App Store later needs a demo computer or a video for the reviewer; not in this stage.
+
+**The keyboard (a fix that came with this stage)**
+
+- iPhone: the web view put its form bar (up, down and a check mark) above the keyboard, and the page never saw
+  the keyboard (the app's `innerHeight` shrinks with it), so it kept room for the tabs and the home bar. The bar is
+  removed (src/keyboard.rs: the web view's content view gets a subclass whose `inputAccessoryView` is nil), and
+  the page sees the keyboard by the tallest visible height at this width (static/js/phone/shell.js). With the
+  keyboard up the tabs go and the chat box sits on the keyboard.
+- Android: edge to edge, Android no longer made the page shorter for the keyboard, so the chat box was under it.
+  MainActivity pads the page by the keyboard's height.
+
+**Tests**
+
+- pytest: the app version in `/api/session`; the APK address made from the tag; a wrong checksum refused and
+  nothing served; `/api/devices/app.apk` only for signed-in phones; the Git install makes one release request
+  only when a phone is signed in; the workflow signs the APK from secrets and skips TestFlight without them.
+- jsdom: About shows the button only when the app is older; Android's steps and the one-line notice; the iPhone
+  TestFlight row; nothing in a browser.
+- cargo: the checksum's form and the SHA-256 used to compare it.
+- By hand: the emulator updates 0.9.x to the next version with the button; the iPhone takes a TestFlight build.
 
 ## Risks and checks
 

@@ -36,7 +36,8 @@ def test_the_computers_pages_cannot_reach_the_key_or_sign_in() -> None:
         cap = CAPS[name]
         assert cap["remote"]["urls"] == ["http://127.0.0.1:*"], name
         assert cap["windows"] == ["main"]
-    assert CAPS["workspace"]["permissions"] == ["notification:default", "allow-saved", "allow-set-lock", "allow-pending-share", "allow-finish-share"]
+    assert CAPS["workspace"]["permissions"] == ["notification:default", "allow-saved", "allow-set-lock", "allow-pending-share",
+                                                "allow-finish-share", "allow-update-app"]
     assert CAPS["workspace-mobile"]["permissions"] == ["haptics:allow-impact-feedback", "biometric:allow-authenticate"]
     allowed = set(CAPS["workspace"]["permissions"]) | set(CAPS["workspace-mobile"]["permissions"])
     for command in ("allow-sign-in", "allow-forget", "allow-open", "allow-check", "allow-remember-computer", "allow-pending-link", "core:default", "deep-link:default"):
@@ -54,7 +55,8 @@ def test_every_command_has_a_permission_and_nothing_more() -> None:
     listed = set(re.findall(r'"([a-z_]+)"', build.split("commands(", 1)[1].split(")", 1)[0]))
     lib = (APP / "src" / "lib.rs").read_text(encoding="utf-8")
     handled = set(re.search(r"generate_handler!\[([^\]]+)\]", lib).group(1).replace(" ", "").split(","))
-    assert listed == handled == {"saved", "check", "sign_in", "remember_computer", "set_lock", "forget", "open", "pending_link", "pending_share", "finish_share"}
+    assert listed == handled == {"saved", "check", "sign_in", "remember_computer", "set_lock", "forget", "open", "pending_link",
+                                 "pending_share", "finish_share", "update_app"}
 
 
 def test_the_app_and_the_computer_agree_on_versions() -> None:
@@ -212,3 +214,73 @@ def test_android_takes_shares_of_anything() -> None:
     assert 'android:mimeType="*/*"' in manifest
     main = (ANDROID_MAIN / "java" / "app" / "athenalite" / "mobile" / "MainActivity.kt").read_text(encoding="utf-8")
     assert main.count("ShareInbox.take(") == 2
+
+
+# Stage 7: the keyboard, and updating the app.
+
+
+def test_the_iphone_keyboard_has_no_form_bar() -> None:
+    """The web view's bar with up, down and a check mark above the keyboard is removed at start."""
+    lib = (APP / "src" / "lib.rs").read_text(encoding="utf-8")
+    setup = lib.split(".setup(|app|", 1)[1]
+    assert "keyboard::hide_form_bar(&window);" in setup
+    keyboard = (APP / "src" / "keyboard.rs").read_text(encoding="utf-8")
+    assert "sel!(inputAccessoryView)" in keyboard and "std::ptr::null_mut()" in keyboard
+    assert '#[cfg(target_os = "ios")]' in keyboard
+
+
+def test_android_updates_only_from_the_apps_own_cache() -> None:
+    manifest = (ANDROID_MAIN / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />' in manifest
+    plugin = (ANDROID_MAIN / "java" / "app" / "athenalite" / "mobile" / "InstallPlugin.kt").read_text(encoding="utf-8")
+    assert "@TauriPlugin" in plugin and "fun install(invoke: Invoke)" in plugin
+    assert "activity.cacheDir.canonicalPath" in plugin, "only the update the app downloaded"
+    assert "canRequestPackageInstalls()" in plugin and "ACTION_MANAGE_UNKNOWN_APP_SOURCES" in plugin
+    lib = (APP / "src" / "lib.rs").read_text(encoding="utf-8")
+    assert 'register_android_plugin("app.athenalite.mobile", "InstallPlugin")' in lib
+    update = (APP / "src" / "update.rs").read_text(encoding="utf-8")
+    assert '"/api/devices/app.apk"' in update.replace("{url}", "") and "x-athena-sha256" in update
+
+
+def test_the_android_release_is_signed_from_the_environment_or_a_file_not_in_git() -> None:
+    gradle = (APP / "gen" / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    for name in ("ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"):
+        assert f'"{name}"' in gradle, name
+    ignored = (APP / "gen" / "android" / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert {"keystore.properties", "*.jks", "*.keystore", "/tauri.settings.gradle"} <= set(ignored)
+    tracked = subprocess.run(["git", "ls-files", "mobile"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    assert not [f for f in tracked if f.endswith((".jks", ".keystore", "keystore.properties"))]
+
+
+def test_the_release_builds_the_signed_apk_and_sends_iphone_to_testflight() -> None:
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    assert set(jobs["release"]["needs"]) == {"build", "android", "iphone"}
+    android = "\n".join(str(step.get("run", "")) for step in jobs["android"]["steps"])
+    assert "Project-Athena_${APP_VERSION}_android.apk" in android
+    assert "apksigner" in android and "verify" in android
+    assert "secrets.ANDROID_KEYSTORE" in jobs["android"]["env"]["HAVE_ANDROID_SIGNING"]
+    for job, flag in (("android", "HAVE_ANDROID_SIGNING"), ("iphone", "HAVE_TESTFLIGHT")):
+        for step in jobs[job]["steps"]:
+            assert flag in str(step.get("if", "")), f"{job}: every step waits for its secrets"
+    iphone = "\n".join(str(step.get("run", "")) for step in jobs["iphone"]["steps"])
+    assert "--export-method app-store-connect" in iphone and '--build-number "$GITHUB_RUN_NUMBER"' in iphone
+    assert "xcrun altool --upload-app" in iphone
+    from src import phoneapp
+
+    assert phoneapp.android_name("0.9.2") == "Project-Athena_0.9.2_android.apk", "the name the computer looks for"
+
+
+def test_testflight_asks_no_export_questions() -> None:
+    plist = plistlib.loads((APPLE / "project-athena-mobile_iOS" / "Info.plist").read_bytes())
+    assert plist["ITSAppUsesNonExemptEncryption"] is False
+    assert "ITSAppUsesNonExemptEncryption: false" in (APPLE / "project.yml").read_text(encoding="utf-8")
+
+
+def test_android_pads_the_page_for_the_keyboard() -> None:
+    """Edge to edge, Android does not make the page shorter for the keyboard; MainActivity does."""
+    main = (ANDROID_MAIN / "java" / "app" / "athenalite" / "mobile" / "MainActivity.kt").read_text(encoding="utf-8")
+    assert "setOnApplyWindowInsetsListener" in main and "WindowInsetsCompat.Type.ime()" in main
+    assert main.index("enableEdgeToEdge()") < main.index("setOnApplyWindowInsetsListener")

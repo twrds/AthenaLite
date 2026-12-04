@@ -3,6 +3,10 @@
  * should know. This phone (its name and Sign out), the connection to the computer, Search the
  * web, the look on this phone, Full version and About. The default model is shown: it is
  * changed on the computer, as are the other settings that belong to it.
+ *
+ * In the phone app, About also has the app's own version, and when the computer says a newer one
+ * is out (`/api/session`, `app`), the way to it (stage 7): on Android the computer hands the
+ * new app over and Android installs it; on iPhone it is in TestFlight.
  */
 
 import { api } from "../api.js";
@@ -24,6 +28,59 @@ function row(ic, title, { sub = "", value = null, onclick = null } = {}) {
 }
 
 const LOOKS = [["light", "Light"], ["dark", "Dark"], ["system", "System"]];
+
+/** True when version `a` ("0.9.2") is newer than `b`. */
+export function newer(a, b) {
+  const parts = (v) => String(v ?? "").replace(/^v/, "").split(/[-+]/)[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i += 1) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  }
+  return false;
+}
+
+/**
+ * The phone app's row in About: its version, or the way to a newer one. Filled in once the app
+ * says what it is; in a browser it stays empty.
+ */
+function appRow(session) {
+  // A placeholder the row takes the place of, so it sits between the rows like the others.
+  const slot = h("span", { class: "p-app-slot", hidden: true });
+  native.appInfo().then((info) => {
+    if (!info) return;
+    const latest = session.app?.version;
+    const ios = info.platform === "ios";
+    // Android: when the release has the Android app. iPhone: when this app came from TestFlight.
+    const canUpdate = latest && newer(latest, info.version) && (ios ? info.testflight : info.platform === "android" && session.app.android);
+    if (!canUpdate) {
+      slot.replaceWith(row("phone", "Phone app", { value: h("span", { class: "p-v", text: info.version }) }));
+      return;
+    }
+    const sub = ios ? "Install it from TestFlight" : `This phone has ${info.version}`;
+    const button = row("refresh", `Update the app to ${latest}`, { sub, onclick: async () => {
+      const line = button.querySelector(".p-s");
+      button.disabled = true;
+      if (!ios) line.textContent = "Getting it from the computer...";
+      try {
+        const done = await native.updateApp();
+        if (done.allow) {
+          line.textContent = sub;
+          toast("Allow Project Athena to install apps, then tap Update again.");
+        } else if (!ios) {
+          line.textContent = "Android asks you to install it.";
+        }
+      } catch (error) {
+        line.textContent = sub;
+        toast(error?.message ?? "The update did not work. Try again.");
+      } finally {
+        button.disabled = false;
+      }
+    } });
+    button.classList.add("p-update");
+    slot.replaceWith(button);
+  });
+  return slot;
+}
 
 export function renderPhoneSettings({ onLayout } = {}) {
   const session = store.state.session ?? {};
@@ -92,7 +149,8 @@ export function renderPhoneSettings({ onLayout } = {}) {
       h("div", { class: "p-grp" },
         row("out", "Full version", { sub: "Agents, Mail, Calendar and the rest", value: icon("chevron", { size: 16 }),
           onclick: () => { chooseLayout("full"); onLayout?.(); } }),
-        row("info", "About", { value: h("span", { class: "p-v", text: `Project Athena ${session.version ?? boot.version ?? ""}`.trim() }) })),
+        row("info", "About", { value: h("span", { class: "p-v", text: `Project Athena ${session.version ?? boot.version ?? ""}`.trim() }) }),
+        appRow(session)),
       device ? h("button", { class: "p-out", type: "button", text: `Sign out ${device.name}`, onclick: signOut }) : null)));
   const off = store.on("live", () => {
     const now = connection();

@@ -13,6 +13,19 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// The release is signed with the project's own key (docs/PLAN-mobile.md, stage 7): Android installs
+// an update only when it is signed with the same key. The release workflow passes it in the
+// environment; on a computer, keystore.properties (not in Git) in gen/android can hold the same.
+// Without a key the release build is left unsigned.
+val keystoreProperties = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+fun signing(env: String, property: String): String? =
+    System.getenv(env)?.takeIf { it.isNotEmpty() } ?: keystoreProperties.getProperty(property)
+
 android {
     compileSdk = 36
     namespace = "app.athenalite.mobile"
@@ -23,6 +36,17 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        create("release") {
+            val store = signing("ANDROID_KEYSTORE_PATH", "storeFile")
+            if (store != null) {
+                storeFile = rootProject.file(store)
+                storePassword = signing("ANDROID_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = signing("ANDROID_KEY_ALIAS", "keyAlias")
+                keyPassword = signing("ANDROID_KEY_PASSWORD", "keyPassword")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -37,6 +61,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfigs.getByName("release").takeIf { it.storeFile != null }?.let { signingConfig = it }
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }

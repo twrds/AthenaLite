@@ -24,7 +24,7 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["net", "rt", "macros", "time"] }
+tokio = { version = "1", features = ["net", "rt", "macros", "time", "fs", "io-util"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
@@ -34,6 +34,8 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 url = "2"
 getrandom = "0.2"
 subtle = "2"
+# The update's checksum (src/update.rs).
+sha2 = "0.11"
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
@@ -41,6 +43,8 @@ keyring = { version = "3", features = ["apple-native"] }
 [target.'cfg(target_os = "ios")'.dependencies]
 # The App Group folder the Share extension writes into (src/share.rs).
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSFileManager", "NSString", "NSURL"] }
+# The keyboard without the web view's form bar (src/keyboard.rs).
+objc2 = "0.6"
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-biometric = "2"

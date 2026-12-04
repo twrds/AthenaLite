@@ -191,6 +191,10 @@ any app to Project Athena and pick where it goes: a new chat, one of your chats,
 Vault. The app needs Project Athena 0.9.0 or later on the computer (0.9.1 for sharing). Building it
 yourself: `mobile/README.md`.
 
+Updating the app: on Android, Settings, About shows **Update the app** when a newer release is out. The
+computer gets the new app from the release, checks it and hands it to the phone, and Android asks you to
+install it. On iPhone the app comes from TestFlight, which updates it.
+
 ## Use it from Claude Desktop
 
 Settings, Claude Desktop, **Install in Claude Desktop**. Project Athena builds a small extension

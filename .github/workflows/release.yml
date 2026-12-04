@@ -22,6 +22,16 @@
 # installed apps read once the release is published. The public half of the key
 # is in desktop/src-tauri/tauri.conf.json; without the secret, a release has
 # no updates and the apps offer the download instead.
+#
+# The phone app (docs/PLAN-mobile.md, stage 7, mobile/README.md):
+#   Android: with ANDROID_KEYSTORE (base64 of the release keystore), ANDROID_KEYSTORE_PASSWORD,
+#            ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD the release gets
+#            Project-Athena_<version>_android.apk, signed. The computer hands it to signed-in
+#            phones, which update from Settings. Always the same key: Android installs an
+#            update only when it is signed like the app already on the phone.
+#   iPhone:  with APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (the text of an App
+#            Store Connect API key, Admin access) the app is built and sent to TestFlight.
+# Without their secrets these jobs build nothing and the release has no phone app.
 
 name: release
 
@@ -222,9 +232,126 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  android:
+    name: build (android)
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    env:
+      HAVE_ANDROID_SIGNING: ${{ secrets.ANDROID_KEYSTORE != '' }}
+    steps:
+      - name: Without the signing key there is no Android app
+        if: env.HAVE_ANDROID_SIGNING != 'true'
+        working-directory: .
+        run: echo "::notice::No ANDROID_KEYSTORE secret, so this release has no Android app."
+      - uses: actions/checkout@v5
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+      - uses: actions/setup-java@v5
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v5
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: The app's version matches the tag
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        run: |
+          VERSION="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match mobile/src-tauri/tauri.conf.json ($VERSION)."
+            exit 1
+          fi
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Build the signed APK
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npm ci
+          npm run tauri android build -- --apk --ci
+          rm -f "$RUNNER_TEMP/release.jks"
+      - name: Check the signature and collect it
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        run: |
+          APK=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "$APK"
+          mkdir -p ../out
+          cp "$APK" "../out/Project-Athena_${APP_VERSION}_android.apk"
+          ls -la ../out
+      - uses: actions/upload-artifact@v4
+        if: env.HAVE_ANDROID_SIGNING == 'true'
+        with:
+          name: installers-android
+          path: out/*
+          if-no-files-found: error
+
+  iphone:
+    name: TestFlight (iphone)
+    needs: test
+    runs-on: macos-15
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    env:
+      HAVE_TESTFLIGHT: ${{ secrets.ASC_KEY_P8 != '' && secrets.APPLE_TEAM_ID != '' }}
+    steps:
+      - name: Without the App Store Connect key nothing goes to TestFlight
+        if: env.HAVE_TESTFLIGHT != 'true'
+        working-directory: .
+        run: echo "::notice::No ASC_KEY_P8 or APPLE_TEAM_ID secret, so nothing goes to TestFlight."
+      - uses: actions/checkout@v5
+        if: env.HAVE_TESTFLIGHT == 'true'
+      - uses: actions/setup-node@v5
+        if: env.HAVE_TESTFLIGHT == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.HAVE_TESTFLIGHT == 'true'
+        with:
+          targets: aarch64-apple-ios
+      - name: Build and send to TestFlight
+        if: env.HAVE_TESTFLIGHT == 'true'
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.ASC_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8
+          printf '%s\n' "$ASC_KEY_P8" > "$APPLE_API_KEY_PATH"
+          npm ci
+          # The build number is the run number, so each upload is new to TestFlight.
+          npm run tauri ios build -- --export-method app-store-connect --build-number "$GITHUB_RUN_NUMBER" --ci
+          IPA="$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)"
+          test -n "$IPA"
+          xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+          rm -f "$APPLE_API_KEY_PATH"
+
   release:
     name: draft release
-    needs: build
+    needs: [build, android, iphone]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -6,9 +6,12 @@
 //! (or the app's private storage on Android, store.rs). Then the relay (relay.rs) starts on
 //! the phone's loopback and the window opens the computer's own pages through it.
 
+mod keyboard;
 mod relay;
 mod share;
 mod store;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod update;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -83,6 +86,8 @@ fn saved(app: AppHandle) -> Value {
         "signedIn": !saved.url.is_empty() && store::key(&app).is_some(),
         "appVersion": app_version(&app),
         "mobile": cfg!(mobile),
+        "platform": if cfg!(target_os = "android") { "android" } else if cfg!(target_os = "ios") { "ios" } else { "desktop" },
+        "testflight": update::from_testflight(),
     })
 }
 
@@ -255,6 +260,54 @@ fn finish_share(app: AppHandle, id: String) {
     }
 }
 
+/// Update this app (update.rs). Android: download the new app from the computer and hand it to
+/// Android's installer; `{"allow": true}` means Android first asked the person to let the app
+/// install apps. iPhone: open TestFlight.
+#[tauri::command]
+async fn update_app(app: AppHandle) -> Result<Value, Failure> {
+    #[cfg(target_os = "ios")]
+    {
+        app.run_on_main_thread(update::open_testflight).map_err(|e| fail("update", e.to_string()))?;
+        Ok(json!({ "started": true }))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let saved = store::load(&app);
+        let key = store::key(&app).ok_or_else(|| fail("signin", "Sign in to the computer first."))?;
+        let dir = app.path().app_cache_dir().map_err(|e| fail("update", e.to_string()))?.join("update");
+        update::clean(&dir);
+        let path = update::download(&relay::client(), &saved.url, &key, &dir).await.map_err(|m| fail("update", m))?;
+        let installer = app.state::<Installer<tauri::Wry>>();
+        installer
+            .0
+            .run_mobile_plugin_async::<Value>("install", json!({ "path": path.to_string_lossy() }))
+            .await
+            .map_err(|e| fail("update", e.to_string()))
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
+        Err(fail("update", "Update the app on the phone."))
+    }
+}
+
+/// Android's installer, in the app's own Kotlin (InstallPlugin.kt).
+#[cfg(target_os = "android")]
+struct Installer<R: tauri::Runtime>(tauri::plugin::PluginHandle<R>);
+
+fn installer<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("installer")
+        .setup(|_app, _api| {
+            #[cfg(target_os = "android")]
+            {
+                let handle = _api.register_android_plugin("app.athenalite.mobile", "InstallPlugin")?;
+                _app.manage(Installer(handle));
+            }
+            Ok(())
+        })
+        .build()
+}
+
 /// The link waiting for the app's screens, once.
 #[tauri::command]
 fn pending_link(state: State<'_, Shared>) -> Option<String> {
@@ -266,19 +319,21 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(installer());
     #[cfg(mobile)]
     {
         builder = builder.plugin(tauri_plugin_biometric::init()).plugin(tauri_plugin_haptics::init());
     }
     builder
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![saved, check, sign_in, remember_computer, set_lock, forget, open, pending_link, pending_share, finish_share])
+        .invoke_handler(tauri::generate_handler![saved, check, sign_in, remember_computer, set_lock, forget, open, pending_link, pending_share, finish_share, update_app])
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
 
             let handle = app.handle().clone();
             if let Some(window) = app.get_webview_window("main") {
+                keyboard::hide_form_bar(&window);
                 if let Ok(mut home) = window.url() {
                     home.set_fragment(None);
                     home.set_query(None);

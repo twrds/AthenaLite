@@ -120,6 +120,8 @@ is under the GPL or AGPL.
 | webpki-roots | CDLA-Permissive-2.0 | the root certificates for https addresses |
 | keyring | MIT or Apache-2.0 | the device key in the Keychain on iPhone |
 | objc2-foundation | MIT | finding the folder the app shares with its Share extension on iPhone |
+| objc2 | MIT | the iPhone keyboard without the web view's form bar, and opening TestFlight |
+| sha2 | MIT or Apache-2.0 | checking an app update the computer hands over |
 | getrandom, subtle, serde, serde_json | MIT or Apache-2.0 (subtle BSD-3-Clause) | the relay's secret and comparing it |
 | Other Rust crates the above use | MIT, Apache-2.0, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, 0BSD, CC0-1.0, CDLA-Permissive-2.0 or MPL-2.0 | the full list is `mobile/src-tauri/Cargo.lock`. The MPL-2.0 ones (cssparser, cssparser-macros, selectors, dtoa-short, option-ext) are used unmodified. Crates offered under a choice of licences that includes LGPL or BSL (r-efi, ryu) are used under MIT or Apache-2.0 |
 | WebKit (iPhone), Android System WebView | the system's own | the web view comes with the phone and is not shipped |
