@@ -55,7 +55,7 @@ is listed in Settings, Privacy.
   schedules and apps. What it makes waits for your OK.
 - **Other devices and your phone.** Reach the same Project Athena, with one chat history, from your
   laptop, tablet or phone over your own [Tailscale](https://tailscale.com) or Headscale network. On a
-  phone it has a layout of its own with Chat, Notes, Vault and Apps.
+  phone it has a layout of its own, made for a thumb, with Home, a drawer and the chat.
 - **Settings.** Models, mail, calendar, connections, skills, Claude Desktop, other devices and privacy.
 
 Athena works without asking for permission. It always asks before it sends mail or invites,
@@ -171,8 +171,11 @@ opened to the internet and there is no account with us.
 3. On the device, open the address. Choose Add a device on the computer and enter the 6-digit code
    it shows. The device stays signed in until you remove it in the same list.
 
-On a phone the page has its own layout: Chat, Notes, Vault and Apps, with Full version in More. Add
-it to the home screen to open it like an app. Settings that belong to the computer (model servers,
+On a phone the page has its own layout. Chat opens on Home with your recent work, and Chat, Notes and
+Apps sit as three icons at the bottom. The menu button (or a swipe from the left edge) opens the drawer
+with Vault, your chats, search, Settings and the connection to the computer. In a chat, + adds photos
+and files and sets web search and reasoning, and the model's name picks the model. Full version is in
+Settings. Add it to the home screen to open it like an app. Settings that belong to the computer (model servers,
 connections, updates, remote access) can be seen from another device and changed only on the computer.
 
 ## Use it from Claude Desktop

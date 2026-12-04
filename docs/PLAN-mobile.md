@@ -1,7 +1,7 @@
 # Project Athena on a phone: a new phone layout, then a phone app
 
 Status: design approved 4 Dec 2026 (all recommendations, plus the five tweaks below). Mockups:
-`docs/mockups/mobile.html` (open it in a browser; every phone works). Stage 1 is committed; stage 2 is built.
+`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0 (4 Dec); stage 3 follows in 0.8.1.
 
 The phone layout from 0.7.0 works, but it is the desktop squeezed: the model menu runs off the screen, the chat box
 holds five controls in one row, and the bottom bar has five tabs. This plan redoes the phone layout around one chat
@@ -56,7 +56,7 @@ The desktop's design language, laid out for a thumb:
 - round 44 px buttons at the top, a pill-shaped chat box, bottom sheets with a grabber;
 - the same words for things as the desktop.
 
-## Part 1 (0.8.0): the new phone layout, in the browser
+## Part 1 (0.8.0 and 0.8.1): the new phone layout, in the browser
 
 Built in the existing phone layout (`static/js/phone/`, `static/css/phone.css`), so it reaches every phone that opens
 Project Athena today. The desktop layout does not change.

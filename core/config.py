@@ -23,7 +23,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 APP_NAME = "Project Athena"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7300
