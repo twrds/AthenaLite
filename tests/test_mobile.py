@@ -266,7 +266,7 @@ def test_the_release_builds_the_signed_apk_and_sends_iphone_to_testflight() -> N
         for step in jobs[job]["steps"]:
             assert flag in str(step.get("if", "")), f"{job}: every step waits for its secrets"
     iphone = "\n".join(str(step.get("run", "")) for step in jobs["iphone"]["steps"])
-    assert "--export-method app-store-connect" in iphone and '--build-number "$GITHUB_RUN_NUMBER"' in iphone
+    assert "--export-method app-store-connect" in iphone and 'bundleVersion' in iphone and '$GITHUB_RUN_NUMBER' in iphone
     assert "xcrun altool --upload-app" in iphone
     from src import phoneapp
 
@@ -284,3 +284,14 @@ def test_android_pads_the_page_for_the_keyboard() -> None:
     main = (ANDROID_MAIN / "java" / "app" / "athenalite" / "mobile" / "MainActivity.kt").read_text(encoding="utf-8")
     assert "setOnApplyWindowInsetsListener" in main and "WindowInsetsCompat.Type.ime()" in main
     assert main.index("enableEdgeToEdge()") < main.index("setOnApplyWindowInsetsListener")
+
+
+def test_the_iphone_icons_have_no_alpha_channel() -> None:
+    """App Store Connect refuses an app icon with an alpha channel, even a fully opaque one."""
+    from PIL import Image
+
+    icons = sorted((APP / "gen" / "apple" / "Assets.xcassets" / "AppIcon.appiconset").glob("*.png"))
+    assert icons
+    for path in icons:
+        with Image.open(path) as image:
+            assert image.mode == "RGB", f"{path.name} is {image.mode}"

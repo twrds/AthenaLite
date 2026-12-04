@@ -96,11 +96,19 @@ then on the button updates it.
 
 ### iPhone: TestFlight
 
-With the secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (an App Store Connect API
-key with Admin access, its `.p8` text) each release also builds the iPhone app and sends it to TestFlight.
-Create the app in App Store Connect first (`app.athenalite.mobile`), add yourself as an internal tester and
-install TestFlight on the iPhone. The app's Settings, About then points to TestFlight when a newer version
-is out.
+Once, in App Store Connect (a paid Apple Developer account):
+
+1. **Apps, +, New App**: iOS, any name not taken on the App Store, bundle ID `app.athenalite.mobile` (it is
+   listed once Xcode has signed the app for an iPhone), any SKU.
+2. **Users and Access, Integrations, App Store Connect API, Team Keys**: generate a key with **Admin** access
+   (it lets the build make its own distribution certificate and profiles). Download the `.p8` (Apple gives it
+   only once) and note the key ID and the issuer ID.
+3. Add the repository secrets `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (the `.p8` file's text).
+
+Each release then builds the iPhone app and sends it to TestFlight, with the release's run number as its
+build number (the Share extension gets the same one). After Apple has processed it, add yourself to an
+internal testing group in the app's TestFlight tab and install it with the TestFlight app. The app's
+Settings, About then points to TestFlight when a newer version is out.
 
 ## Tests
 

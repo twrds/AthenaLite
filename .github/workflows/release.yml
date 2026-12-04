@@ -342,8 +342,10 @@ jobs:
           export APPLE_API_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8
           printf '%s\n' "$ASC_KEY_P8" > "$APPLE_API_KEY_PATH"
           npm ci
-          # The build number is the run number, so each upload is new to TestFlight.
-          npm run tauri ios build -- --export-method app-store-connect --build-number "$GITHUB_RUN_NUMBER" --ci
+          # The build number is the run number, so each upload is new to TestFlight. Apple wants at most
+          # three numbers (tauri's --build-number would make 0.9.4.N), and the Share extension the same one.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" src-tauri/gen/apple/ShareExtension/Info.plist
+          npm run tauri ios build -- --export-method app-store-connect --ci --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$GITHUB_RUN_NUMBER\"}}}"
           IPA="$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)"
           test -n "$IPA"
           xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"

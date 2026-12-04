@@ -224,3 +224,14 @@ def test_update_files_are_signed_by_their_whole_path(tmp_path, monkeypatch) -> N
     (tmp_path / "out" / "file.bin").write_bytes(b"x")
     assert module.sign(Path("out") / "file.bin") == "sig"
     assert Path(seen[0][-1]).is_absolute(), "the signer runs in desktop/, so a relative path would miss the file"
+
+
+def test_testflight_builds_carry_a_build_number_apple_accepts_on_the_app_and_its_extension() -> None:
+    """Apple takes at most three numbers in CFBundleVersion (tauri's --build-number makes 0.9.4.N), and
+    the Share extension must carry the app's own."""
+    jobs = _workflow()["jobs"]
+    run = "\n".join(str(s.get("run", "")) for s in _steps(jobs["iphone"]))
+    assert "ios build -- --export-method app-store-connect --ci --config" in run and "--build-number \"" not in run
+    assert '/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" src-tauri/gen/apple/ShareExtension/Info.plist' in run
+    assert '\\"bundleVersion\\":\\"$GITHUB_RUN_NUMBER\\"' in run
+    assert run.index("PlistBuddy") < run.index("tauri ios build")

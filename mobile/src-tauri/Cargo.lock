@@ -2770,7 +2770,7 @@ dependencies = [
 
 [[package]]
 name = "project-athena-mobile"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "bytes",
  "futures-util",
