@@ -24,6 +24,7 @@ import { marked } from "../rail.js";
 import * as store from "../store.js";
 import { toast } from "../ui.js";
 import { vaultHash } from "./vault.js";
+import { wantPhone } from "../phone/shell.js";
 
 export const SAVE_DELAY_MS = 700;
 export const RENAME_DELAY_MS = 900;
@@ -59,6 +60,12 @@ export function groupNotes(notes, now = Date.now()) {
   const out = new Map(GROUPS.map((g) => [g, []]));
   for (const note of notes) out.get(groupOf(note.updatedAt, now)).push(note);
   return [...out].filter(([, items]) => items.length);
+}
+
+/** On a phone (docs/PLAN-mobile.md, stage 3): the pinned notes first, then the rest by when they changed. */
+export function phoneGroups(notes, now = Date.now()) {
+  const pinned = notes.filter((n) => n.pinned);
+  return [...(pinned.length ? [["Pinned", pinned]] : []), ...groupNotes(notes.filter((n) => !n.pinned), now)];
 }
 
 /** The time a list item shows: the clock today and yesterday, the weekday this week, else the date. */
@@ -133,6 +140,8 @@ export function renderNotes(route) {
   const items = h("div", { class: "nt-items", role: "list", "aria-label": "Notes" });
   const list = h("div", { class: "nt-list" },
     h("div", { class: "nt-list-head" }, h("label", { class: "nt-search" }, icon("search", { size: 14 }), searchInput), newBtn),
+    // The screen's title on a phone (static/css/phone.css shows it there only).
+    h("h1", { class: "p-only p-big", text: "Notes" }),
     items);
   const pane = h("div", { class: "nt-pane" });
   const grid = h("div", { class: "notes" }, folderNav, list, pane);
@@ -350,7 +359,7 @@ export function renderNotes(route) {
       mount(items, h("p", { class: "nt-list-empty", text: words }));
       return;
     }
-    mount(items, groupNotes(notes).map(([group, inGroup]) => [h("div", { class: "nt-group", text: group }), inGroup.map((n) => item(n))]));
+    mount(items, (wantPhone() && st.filter === "all" ? phoneGroups(notes) : groupNotes(notes)).map(([group, inGroup]) => [h("div", { class: "nt-group", text: group }), inGroup.map((n) => item(n))]));
   }
 
   async function runSearch(q, { paint = true } = {}) {

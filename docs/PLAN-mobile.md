@@ -1,7 +1,7 @@
 # Project Athena on a phone: a new phone layout, then a phone app
 
 Status: design approved 4 Dec 2026 (all recommendations, plus the five tweaks below). Mockups:
-`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0 (4 Dec); stage 3 follows in 0.8.1.
+`docs/mockups/mobile.html` (open it in a browser; every phone works). Stages 1 and 2 shipped in 0.8.0 and stage 3 in 0.8.1 (4 Dec). Part 2 (the phone app) is next.
 
 The phone layout from 0.7.0 works, but it is the desktop squeezed: the model menu runs off the screen, the chat box
 holds five controls in one row, and the bottom bar has five tabs. This plan redoes the phone layout around one chat
@@ -104,8 +104,11 @@ Project Athena today. The desktop layout does not change.
   phone (a `max-width` under 600 px on the main element); `fitsPhone` becomes `fits: {computer, phone}`, and the old
   field stays for older pages.
 - Vault: folders and files, + to add a photo, a picture from the camera or a file into the folder you are in.
+  The folder you are in is the open file's folder, or else the folder last opened in the list.
 - Settings on a phone: this device, Connection, Default model, Search the web, Appearance, Full version, About,
-  Sign out this phone. Settings only the computer may change are not shown.
+  Sign out this phone. Settings only the computer may change are not shown. The default model is shown with
+  "Set on the computer": choosing it goes through /api/setup, which only the computer may write. Appearance is
+  kept on the phone and leaves the computer's look alone.
 
 ## Part 2 (0.9.0): the phone app
 

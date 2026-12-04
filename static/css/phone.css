@@ -241,6 +241,15 @@
 .phone .notes.has-open > .nt-list { display: none; }
 .phone .notes.has-open > .nt-pane, .phone .notes.no-vault > .nt-pane { display: flex; }
 .phone .nt-back { display: grid; }
+/* The list (stage 3): a serif title, then each note with its title, two lines of it and when it changed. */
+.phone .p-big { display: block; flex: none; margin: 2px 20px 10px; font-family: var(--serif); font-weight: 500; font-size: 34px; line-height: 1.1; letter-spacing: -.02em; }
+.phone .nt-list-head { border-bottom: 0; }
+.phone .nt-group { padding: 14px 20px 4px; }
+.phone .nt-item { padding: 12px 20px; border-radius: 0; border-bottom: 1px solid var(--line); }
+.phone .nt-item-title { font-size: 16px; font-weight: 500; }
+.phone .nt-item-line { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 4px; margin-top: 2px; }
+.phone .nt-item-line .p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; font-size: 14px; color: var(--ink-2); }
+.phone .nt-item-line .t { font-size: 12.5px; color: var(--ink-3); }
 .phone .nt-doc { padding: 16px 16px 40px; }
 .phone .nt-tools, .phone .nt-toolbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
@@ -255,11 +264,30 @@
 .phone .note { padding: 14px 16px 40px; }
 .phone .note img, .phone .note video { max-width: 100%; height: auto; }
 .phone .tree-list [role="treeitem"], .phone .tree-list .row { min-height: 40px; }
+/* The list (stage 3): a serif title and rows for a thumb. */
+.phone .tree-head { border-bottom: 0; }
+.phone .tree-list .tn { gap: 10px; min-height: 52px; font-size: 16px; border-radius: 0; border-bottom: 1px solid var(--line); }
+.phone .tree-list .tn svg.i { width: 18px; height: 18px; }
 
 /* Apps: the list, then the app full screen in its frame. */
 .phone .apps-page.page { padding: 16px 14px 40px; }
-.phone .app-gallery, .phone .app-templates { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.phone .app-card { min-height: 0; }
+.phone .app-templates { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+/* Two cards a row, each with where it fits (phone/fit.js) in its corner (stage 3). */
+.phone .app-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.phone .app-card { position: relative; min-height: 0; gap: 10px; padding: 14px; border-radius: 20px; }
+.phone .app-card > .p-only { display: block; position: absolute; top: 14px; right: 14px; }
+.phone .app-card-icon { width: 42px; height: 42px; border-radius: 12px; }
+.phone .app-card-name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15.5px; font-weight: 600; }
+.phone .app-card-meta .app-fits, .phone .app-card-meta .faint { display: none; }
+.phone .apps-head .lede { display: none; }
+.phone .apps-page > .p-only { display: block; }
+.p-fit { display: inline-flex; align-items: center; gap: 7px; }
+.p-fit svg.i { width: 19px; height: 19px; }
+.p-fit .ok { color: var(--ok); }
+.p-fit .warn { color: var(--warn); }
+.p-fit-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 16px 4px 0; font-size: 12.5px; color: var(--ink-3); }
+.p-fit-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.p-fit-legend .p-fit svg.i { width: 15px; height: 15px; }
 .phone .app-top { padding: 10px 12px; flex-wrap: wrap; row-gap: 8px; }
 .phone .app-top-text { flex: 1 1 calc(100% - 56px); }
 .phone .app-top .app-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

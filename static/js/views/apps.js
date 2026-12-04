@@ -26,6 +26,7 @@ import * as store from "../store.js";
 import { modelMenu, modelName } from "../modelmenu.js";
 import { errorLine, toast } from "../ui.js";
 import { renderChat } from "./chat.js";
+import { fitIcons, fitLegend, fitsOf } from "../phone/fit.js";
 
 export const KIND_ICONS = { dashboard: "chart", tasks: "check", notes: "pen", tracker: "pulse", docs: "file", custom: "spark" };
 const COLLECTION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -331,11 +332,14 @@ export function renderApps(route) {
         h("a", { class: "btn", href: "#/apps/new" }, icon("plus"), "New app")),
         h("div", { class: "app-gallery" },
           data.apps.map((a) => h("a", { class: "card app-card", href: appHash(a.id) },
+            // On a phone (static/css/phone.css): where the app fits, as two icons.
+            h("span", { class: "p-only" }, fitIcons(a)),
             h("span", { class: "app-card-icon" }, icon(KIND_ICONS[a.kind] ?? "apps", { size: 18 })),
             h("span", { class: "app-card-name", text: a.name }),
             h("span", { class: "app-card-meta" }, h("span", { class: "chip", text: a.kindLabel }),
               a.fitsPhone ? h("span", { class: "chip app-fits", title: "This page works on a phone too" }, icon("check", { size: 12 }), "Fits a phone") : null,
-              h("span", { class: "faint small", text: changedText(a.updatedAt) }))))));
+              h("span", { class: "faint small", text: changedText(a.updatedAt) }))))),
+        h("div", { class: "p-only" }, fitLegend()));
     };
     paint();
     return { el: node, refresh: paint };
@@ -468,7 +472,8 @@ export function renderApps(route) {
       // Shown in the phone layout only (phone.css), for a page that has not passed the phone check.
       mount(phoneBox, app && app.fitsPhone === false
         ? h("p", { class: "phone-note" }, icon("alert", { size: 14 }),
-          h("span", { text: "Made for a larger screen. Ask the chat to make it fit a phone." }))
+          h("span", { text: fitsOf(app).phone === "maybe" ? "Some parts may not work on a phone. Ask the chat to make it fit a phone."
+            : "Made for a larger screen. Ask the chat to make it fit a phone." }))
         : null);
       if (!app) {
         mount(head, st.error ? h("div", { class: "app-missing" }, errorLine(st.error), h("a", { class: "btn sm", href: "#/apps", text: "Back to your apps" })) : null);

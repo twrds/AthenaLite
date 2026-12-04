@@ -211,3 +211,52 @@ def test_the_session_names_the_computer(client, monkeypatch) -> None:
     assert remote.computer_name() == "mini"
     monkeypatch.setattr(socket, "gethostname", lambda: "other")
     assert remote.computer_name() == "mini", "read once"
+
+
+# ─────────────────────────── Where an app fits (docs/PLAN-mobile.md, stage 3) ───────────────────────────
+
+
+@pytest.mark.parametrize("page, fit", [
+    (FITS, "fits"),
+    ("", "fits"),
+    ('<main class="app" style="width: 960px"></main><script></script>', "no"),
+    ("<main></main><style>.g { grid-template-columns: repeat(3, 200px) }</style><script></script>", "no"),
+    ("<main></main><style>.row:hover .actions { opacity: 1 }</style><script></script>", "maybe"),
+    ("<main><table><tr><td>1</td></tr></table></main><script></script>", "maybe"),
+    ("<main><table></table></main><style>.board { min-width: 1100px }</style><script></script>", "no"),
+])
+def test_a_page_fits_a_phone_may_fit_or_does_not(page, fit) -> None:
+    assert apppage.phone_fit(page) == fit
+
+
+@pytest.mark.parametrize("page, fits", [
+    (FITS, True),
+    ("<main class=\"app\"></main><style>main.app { max-width: 420px; margin: 0 auto }</style><script></script>", False),
+    ("<style>.app { max-width: 480px }</style><main class=\"app\"></main><script></script>", False),
+    ('<main class="app" style="max-width: 390px"></main><script></script>', False),
+    ("<style>.app { max-width: 1100px }</style><main class=\"app\"></main><script></script>", True),
+    ("<style>.card { max-width: 300px } .app-head { max-width: 320px }</style><main class=\"app\"></main><script></script>", True),
+])
+def test_only_a_page_written_for_a_phone_does_not_fit_a_computer(page, fits) -> None:
+    assert apppage.fits_computer(page) is fits
+
+
+@pytest.mark.parametrize("kind", ["dashboard", "tasks", "notes", "tracker", "docs"])
+def test_the_templates_fit_a_computer_and_a_phone(kind) -> None:
+    page = apppage.template(kind)
+    assert apppage.fits_computer(page) and apppage.phone_fit(page) == "fits"
+
+
+def test_apps_say_where_they_fit(vault) -> None:
+    apps.create_app(vault, "Books", "tracker", FITS)
+    apps.create_app(vault, "Board", "custom", "<main class=\"app\" style=\"width: 1400px\"><p>Wide</p></main>\n<script>athena.onData(function () {});</script>")
+    apps.create_app(vault, "Rows", "custom", "<main class=\"app\"><style>.r:hover .x { display: block }</style></main>\n<script>athena.onData(function () {});</script>")
+    apps.create_app(vault, "Habits", "custom", "<style>main.app { max-width: 420px }</style><main class=\"app\"></main>\n<script>athena.onData(function () {});</script>")
+    fits = {a["id"]: (a["fits"], a["fitsPhone"]) for a in apps.list_apps(vault)}
+    assert fits == {
+        "Books": ({"computer": True, "phone": "fits"}, True),
+        "Board": ({"computer": True, "phone": "no"}, False),
+        "Rows": ({"computer": True, "phone": "maybe"}, False),
+        "Habits": ({"computer": False, "phone": "fits"}, True),
+    }
+    assert apps.get_app(vault, "Rows")["fits"] == {"computer": True, "phone": "maybe"}

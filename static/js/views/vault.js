@@ -12,6 +12,8 @@ import { icon } from "../icons.js";
 import { renderMarkdown } from "../markdown.js";
 import * as store from "../store.js";
 import { errorLine, toast } from "../ui.js";
+import { wantPhone } from "../phone/shell.js";
+import { addSheet } from "../phone/vaultsheet.js";
 
 export function vaultHash(path) {
   return `#/vault/${String(path || "").split("/").map(encodeURIComponent).join("/")}`;
@@ -102,6 +104,8 @@ export function renderVault(route) {
     h("div", { class: "vault" },
       h("div", { class: "tree" },
         h("div", { class: "tree-head" }, search, h("div", { class: "menu-wrap" }, addBtn, addMenu)),
+        // The screen's title on a phone (static/css/phone.css shows it there only).
+        h("h1", { class: "p-only p-big", text: "Vault" }),
         treeBox,
         statusLine),
       notePane,
@@ -165,8 +169,10 @@ export function renderVault(route) {
   async function toggle(path) {
     if (st.expanded.has(path)) {
       st.expanded.delete(path);
+      if (st.lastFolder === path) st.lastFolder = path.split("/").slice(0, -1).join("/");
     } else {
       st.expanded.add(path);
+      st.lastFolder = path;
       if (!st.children.has(path)) await loadFolder(path);
     }
     renderTree();
@@ -493,12 +499,15 @@ export function renderVault(route) {
     }
   });
 
-  const currentFolder = () => (st.file && !st.file.error ? st.file.path.split("/").slice(0, -1).join("/") : "");
+  // On a phone the folder last opened in the list counts too: + adds to the folder you are in.
+  const currentFolder = () => (st.file && !st.file.error ? st.file.path.split("/").slice(0, -1).join("/") : wantPhone() ? st.lastFolder ?? "" : "");
   // Files from this device or a phone go into the open file's folder, or the Vault's top.
   const uploadInput = h("input", { type: "file", multiple: true, hidden: true });
   uploadInput.addEventListener("change", async () => {
     const files = [...(uploadInput.files ?? [])];
     uploadInput.value = "";
+    uploadInput.removeAttribute("accept");
+    uploadInput.removeAttribute("capture");
     if (!files.length) return;
     const folder = currentFolder();
     let saved = 0;
@@ -518,43 +527,64 @@ export function renderVault(route) {
     }
   });
   addMenu.after(uploadInput);
+  async function newNoteHere() {
+    const title = window.prompt("Note name", "Untitled");
+    if (!title?.trim()) return;
+    try {
+      const { path } = await api.post("/api/vault/note", { folder: currentFolder(), title: title.trim() });
+      const folder = path.split("/").slice(0, -1).join("/");
+      await loadFolder(folder);
+      store.state.vaultEditNext = path;
+      openFile(path);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  async function newFolderHere() {
+    const name = window.prompt("Folder name", "");
+    if (!name?.trim()) return;
+    try {
+      await api.post("/api/vault/folder", { parent: currentFolder(), name: name.trim() });
+      await loadFolder(currentFolder());
+      st.expanded.add(currentFolder());
+      renderTree();
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  /** On a phone: a picture from the camera, photos, or any file. */
+  function pickUpload(kind) {
+    if (kind === "files") uploadInput.removeAttribute("accept");
+    else uploadInput.accept = "image/*";
+    if (kind === "camera") uploadInput.setAttribute("capture", "environment");
+    else uploadInput.removeAttribute("capture");
+    uploadInput.click();
+  }
+
   addBtn.addEventListener("click", (event) => {
     event.stopPropagation();
+    if (wantPhone()) {
+      addSheet({ folder: currentFolder(), pick: pickUpload, newFolder: newFolderHere, newNote: newNoteHere });
+      return;
+    }
     if (!addMenu.hidden) {
       addMenu.hidden = true;
       return;
     }
     mount(addMenu,
-      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "New note", onclick: async () => {
+      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "New note", onclick: () => {
         addMenu.hidden = true;
-        const title = window.prompt("Note name", "Untitled");
-        if (!title?.trim()) return;
-        try {
-          const { path } = await api.post("/api/vault/note", { folder: currentFolder(), title: title.trim() });
-          const folder = path.split("/").slice(0, -1).join("/");
-          await loadFolder(folder);
-          store.state.vaultEditNext = path;
-          openFile(path);
-        } catch (error) {
-          toast(error.message);
-        }
+        newNoteHere();
       } }),
       h("button", { class: "menu-item", type: "button", role: "menuitem", text: "Upload files", onclick: () => {
         addMenu.hidden = true;
         uploadInput.click();
       } }),
-      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "New folder", onclick: async () => {
+      h("button", { class: "menu-item", type: "button", role: "menuitem", text: "New folder", onclick: () => {
         addMenu.hidden = true;
-        const name = window.prompt("Folder name", "");
-        if (!name?.trim()) return;
-        try {
-          await api.post("/api/vault/folder", { parent: currentFolder(), name: name.trim() });
-          await loadFolder(currentFolder());
-          st.expanded.add(currentFolder());
-          renderTree();
-        } catch (error) {
-          toast(error.message);
-        }
+        newFolderHere();
       } }));
     addMenu.hidden = false;
   });

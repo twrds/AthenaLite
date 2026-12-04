@@ -208,13 +208,16 @@ def _write_manifest(folder: Path, manifest: dict[str, Any]) -> None:
     vaultfs._atomic_write(folder / MANIFEST, (json.dumps(keep, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
-def _fits_phone(folder: Path) -> bool:
-    """True when the page passes apppage.phone_check (the "Fits a phone" mark in Apps)."""
+def _fits(folder: Path) -> dict[str, Any]:
+    """Where the page fits (apppage.phone_fit, apppage.fits_computer): the fit icons in Apps.
+    `fitsPhone` stays for pages and clients from before `fits`."""
     page = folder / PAGE
     try:
-        return apppage.fits_phone(page.read_text(encoding="utf-8", errors="replace")) if page.is_file() else True
+        html = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
     except OSError:
-        return True
+        html = ""
+    fits = {"computer": apppage.fits_computer(html), "phone": apppage.phone_fit(html)}
+    return {"fits": fits, "fitsPhone": fits["phone"] == "fits"}
 
 
 def _summary(vault: Path, folder: Path) -> dict[str, Any]:
@@ -225,7 +228,7 @@ def _summary(vault: Path, folder: Path) -> dict[str, Any]:
         "kindLabel": KIND_LABELS[manifest["kind"]],
         "folder": f"{APPS}/{folder.name}",
         "display": f"Vault/{APPS}/{folder.name}",
-        "fitsPhone": _fits_phone(folder),
+        **_fits(folder),
     }
 
 

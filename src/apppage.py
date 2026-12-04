@@ -388,15 +388,15 @@ def _grid_px(value: str) -> float:
     return sum(float(n) for n in _PX.findall(value))
 
 
-def phone_check(html: str) -> list[str]:
-    """What would break this page on a phone, in plain words; empty when it fits."""
+def _phone_problems(html: str) -> list[tuple[str, str]]:
+    """What would break this page on a phone: ("no", text) when it cannot work there, ("maybe", text) when it may."""
     text = html or ""
     if not text.strip() or EMPTY_MARK in text:
         return []
     styles = [_for_phones(s) for s in _STYLE_BLOCK.findall(text)]
     attrs = [a[1:-1] for a in _STYLE_ATTR.findall(text)]
     scripts = _SCRIPT_BLOCK.findall(text)
-    found: list[str] = []
+    found: list[tuple[str, str]] = []
 
     widths = []
     for chunk in [*styles, *attrs, *scripts]:
@@ -405,11 +405,11 @@ def phone_check(html: str) -> list[str]:
                 widths.append(f"{'min-width' if prop.lower() == 'minwidth' else prop.lower()}: {num.rstrip('0').rstrip('.') if '.' in num else num}px")
     if widths:
         shown = ", ".join(dict.fromkeys(widths))
-        found.append(f"A fixed width wider than a phone ({shown}). Use max-width or a percent.")
+        found.append(("no", f"A fixed width wider than a phone ({shown}). Use max-width or a percent."))
 
     for chunk in [*styles, *attrs, *scripts]:
         if any(_grid_px(v) > PHONE_GRID_PX for v in _GRID_COLS.findall(chunk)):
-            found.append("Grid columns with fixed widths. Use repeat(auto-fit, minmax(min(220px, 100%), 1fr)) or the cols class.")
+            found.append(("no", "Grid columns with fixed widths. Use repeat(auto-fit, minmax(min(220px, 100%), 1fr)) or the cols class."))
             break
 
     for css in styles:
@@ -419,13 +419,42 @@ def phone_check(html: str) -> list[str]:
                 hover = True
                 break
         if hover:
-            found.append("Something only shows on hover, and a phone has no hover. Show it always, or on a tap.")
+            found.append(("maybe", "Something only shows on hover, and a phone has no hover. Show it always, or on a tap."))
             break
 
     if _TABLE_TAG.search(text) and "table-wrap" not in text:
-        found.append("A table with no table-wrap around it. Put it in a div with class table-wrap so it scrolls sideways, or use athena.table.")
+        found.append(("maybe", "A table with no table-wrap around it. Put it in a div with class table-wrap so it scrolls sideways, or use athena.table."))
     return found
+
+
+def phone_check(html: str) -> list[str]:
+    """What would break this page on a phone, in plain words; empty when it fits."""
+    return [words for _, words in _phone_problems(html)]
 
 
 def fits_phone(html: str) -> bool:
     return not phone_check(html)
+
+
+def phone_fit(html: str) -> str:
+    """"fits", "maybe" (only small problems, such as a hover) or "no" (something wider than a phone)."""
+    kinds = {kind for kind, _ in _phone_problems(html)}
+    return "no" if "no" in kinds else "maybe" if kinds else "fits"
+
+
+#: A main element narrower than this was written for a phone, not for a computer.
+COMPUTER_MIN_PX = 600
+_MAIN_RULE = re.compile(r"(?:^|[\s,}])(?:main|\.app)(?![\w-])[^{},]*\{([^{}]*)\}", re.IGNORECASE)
+_MAIN_TAG = re.compile(r"<main\b[^>]*>", re.IGNORECASE)
+_MAX_WIDTH = re.compile(r"(?<![\w-])max-width\s*:\s*(\d+(?:\.\d+)?)px", re.IGNORECASE)
+
+
+def fits_computer(html: str) -> bool:
+    """False only for a page written for a phone: its main element kept under COMPUTER_MIN_PX wide."""
+    text = html or ""
+    bodies = []
+    for css in _STYLE_BLOCK.findall(text):
+        bodies += [m.group(1) for m in _MAIN_RULE.finditer(_COMMENT.sub("", css))]
+    for tag in _MAIN_TAG.findall(text):
+        bodies += [a[1:-1] for a in _STYLE_ATTR.findall(tag)]
+    return not any(float(n) < COMPUTER_MIN_PX for body in bodies for n in _MAX_WIDTH.findall(body))

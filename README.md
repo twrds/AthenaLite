@@ -174,8 +174,9 @@ opened to the internet and there is no account with us.
 On a phone the page has its own layout. Chat opens on Home with your recent work, and Chat, Notes and
 Apps sit as three icons at the bottom. The menu button (or a swipe from the left edge) opens the drawer
 with Vault, your chats, search, Settings and the connection to the computer. In a chat, + adds photos
-and files and sets web search and reasoning, and the model's name picks the model. Full version is in
-Settings. Add it to the home screen to open it like an app. Settings that belong to the computer (model servers,
+and files and sets web search and reasoning, and the model's name picks the model. In Apps, two icons say whether each app fits a computer, a
+phone or both (yellow: may work on a phone). Full version is in Settings. Add it to the home screen to
+open it like an app. Settings that belong to the computer (model servers,
 connections, updates, remote access) can be seen from another device and changed only on the computer.
 
 ## Use it from Claude Desktop

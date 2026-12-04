@@ -31,12 +31,15 @@ export function openSheet({ title = "", body = null, tall = false, label = "", o
   const el = h("div", { class: "p-sheet-layer" }, scrim, sheet);
   // A tap in the sheet is not a tap on the page under it ("a click outside closes it" handlers).
   el.addEventListener("click", (event) => event.stopPropagation());
+  // Going to another page (a link, the back gesture) takes the sheet away with the page.
+  window.addEventListener("hashchange", close);
   let closed = false;
 
   function close() {
     if (closed) return;
     closed = true;
     document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("hashchange", close);
     el.classList.add("closing");
     setTimeout(() => el.remove(), CLOSE_MS);
     if (before?.isConnected) before.focus?.();
