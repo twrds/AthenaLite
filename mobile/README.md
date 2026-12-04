@@ -47,10 +47,19 @@ If a build stops with "Directory not empty", remove the last build's app and bui
 
 ## Android
 
+The first time, `npm run tauri android init` makes `src-tauri/gen/android` (it is kept in the
+repository, with `res/xml/network_security_config.xml`, which allows plain http only to the phone's
+own loopback, where the relay runs). Then:
+
 ```bash
-npm run tauri android init
-npm run tauri android build -- --apk
+export JAVA_HOME=<a JDK 17> ANDROID_HOME=<the Android SDK> NDK_HOME=<the SDK>/ndk/<version>
+npm run tauri android build -- --apk --debug --target aarch64
+adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
+
+A debug build is signed with the SDK's own debug key, so it installs on any phone with installing
+from this computer allowed (USB debugging on, or copy the APK to the phone and open it). A release
+build for others needs a signing key of its own (`docs/PLAN-mobile.md`, stage 7).
 
 ## Tests
 

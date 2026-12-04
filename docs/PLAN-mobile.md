@@ -128,7 +128,7 @@ Project Athena today. The desktop layout does not change.
   with (`core/config.py` `MIN_APP`). The app says "Update Project Athena on the computer" or "Update this app"
   before anything breaks.
 
-### Stage 5: the app (built; iPhone checked in the simulator, Android waiting for its tools)
+### Stage 5: the app (built; checked in the iPhone simulator and the Android emulator)
 
 **Decision: the app shows the computer's own pages through a relay on the phone.** Copying `static/` into the app
 was the plan. It would make the phone layout one version behind the computer after every update, and every
@@ -159,6 +159,9 @@ link, picture, the live stream and the apps' frames would need rewriting for ano
   Settings, This phone (Face ID, Touch ID or a fingerprint, with the passcode as fallback), off by default.
 - A new chat on a phone no longer opens the keyboard by itself, and sheets stay below the status bar and above
   the keyboard (`static/css/phone.css`).
+- A QR code link is kept in the app until its own screens ask for it (`pending_link`), so a link that opens the
+  app before its window is ready (Android) is not lost. On Android, plain http is allowed only to `127.0.0.1`
+  (`gen/android/.../network_security_config.xml`), for the relay.
 - Camera and Photos come through the file picker, which both systems already offer (usage strings in
   `Info.ios.plist`).
 

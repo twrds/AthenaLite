@@ -25,7 +25,12 @@ struct Shared {
     relay: Mutex<Option<relay::Relay>>,
     /// Where the app's own screens are (tauri://localhost on iPhone, http://tauri.localhost on Android).
     home: Mutex<Option<Url>>,
+    /// A projectathena:// link not yet read by the app's screens (`pending_link`).
+    link: Mutex<Option<String>>,
 }
+
+/// The app's own screens when the window could not say (on Android it has no address yet at setup).
+const HOME: &str = if cfg!(target_os = "android") { "http://tauri.localhost/index.html" } else { "tauri://localhost/index.html" };
 
 #[derive(Debug, Serialize)]
 pub struct Failure {
@@ -173,7 +178,8 @@ fn stop_relay(state: &Shared) {
 }
 
 fn go_home(app: &AppHandle, hash: &str) {
-    let Some(mut url) = app.state::<Shared>().home.lock().unwrap().clone() else { return };
+    let stored = app.state::<Shared>().home.lock().unwrap().clone();
+    let Some(mut url) = stored.or_else(|| Url::parse(HOME).ok()) else { return };
     url.set_fragment(Some(hash));
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.navigate(url);
@@ -208,15 +214,23 @@ async fn open(app: AppHandle, state: State<'_, Shared>) -> Result<(), Failure> {
     window.navigate(start).map_err(|e| fail("window", e.to_string()))
 }
 
-/// A `projectathena://connect?url=...&code=...` link (the QR code on the computer) goes to the
-/// app's own screens, which connect and sign in with it.
+/// A `projectathena://connect?url=...&code=...` link (the QR code on the computer) is kept for the
+/// app's own screens, which connect and sign in with it. They ask for it when they start
+/// (`pending_link`), so a link that opened the app before its window was ready is not lost.
 fn take_link(app: &AppHandle, link: &Url) {
     if link.scheme() != "projectathena" {
         return;
     }
-    let encoded: String = url::form_urlencoded::byte_serialize(link.as_str().as_bytes()).collect();
-    stop_relay(&app.state::<Shared>());
-    go_home(app, &format!("link={encoded}"));
+    let state = app.state::<Shared>();
+    *state.link.lock().unwrap() = Some(link.to_string());
+    stop_relay(&state);
+    go_home(app, "link");
+}
+
+/// The link waiting for the app's screens, once.
+#[tauri::command]
+fn pending_link(state: State<'_, Shared>) -> Option<String> {
+    state.link.lock().unwrap().take()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -231,7 +245,7 @@ pub fn run() {
     }
     builder
         .manage(Shared::default())
-        .invoke_handler(tauri::generate_handler![saved, check, sign_in, remember_computer, set_lock, forget, open])
+        .invoke_handler(tauri::generate_handler![saved, check, sign_in, remember_computer, set_lock, forget, open, pending_link])
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
 

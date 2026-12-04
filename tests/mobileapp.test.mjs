@@ -163,7 +163,7 @@ await test("Use another computer forgets this one and goes back to Connect", asy
 await test("signed in before: the app goes straight to the computer's pages", async () => {
   const { app, called } = start({ saved: { ...fresh, url: COMPUTER.url, signedIn: true }, check: COMPUTER, remember_computer: null, open: null });
   await app.start();
-  assert.deepEqual(called.map((c) => c.command), ["saved", "check", "remember_computer", "open"]);
+  assert.deepEqual(called.map((c) => c.command), ["saved", "pending_link", "check", "remember_computer", "open"]);
 });
 
 await test("with the app lock on, Face ID comes first; a no keeps the app locked", async () => {
@@ -178,7 +178,7 @@ await test("with the app lock on, Face ID comes first; a no keeps the app locked
   await app.start();
   await settle();
   assert.equal(text($("h1")), "Project Athena is locked");
-  assert.deepEqual(called[1], { command: "plugin:biometric|authenticate", args: { reason: "Unlock Project Athena", allowDeviceCredential: true } });
+  assert.deepEqual(called[2], { command: "plugin:biometric|authenticate", args: { reason: "Unlock Project Athena", allowDeviceCredential: true } });
   assert.equal(text($(".error")), "Face ID was canceled.");
   assert.equal(called.some((c) => c.command === "open"), false);
   allow = true;
@@ -232,21 +232,36 @@ await test("the relay's unreachable hash shows Can't reach", async () => {
   assert.equal(text($("h1")), "Can't reach your computer");
 });
 
-await test("a QR link connects and signs in at once, in place of the old key", async () => {
+await test("a QR link waiting in the app connects and signs in at once, in place of the old key", async () => {
   const link = "projectathena://connect?url=https%3A%2F%2Fmini.tail1234.ts.net&code=481516";
-  const { app, called } = start({ saved: fresh, forget: null, check: COMPUTER, remember_computer: null, sign_in: { device: { name: "iPhone" } }, open: null },
-    `#link=${encodeURIComponent(link)}`);
+  const { app, called } = start({ saved: fresh, pending_link: link, forget: null, check: COMPUTER, remember_computer: null, sign_in: { device: { name: "iPhone" } }, open: null },
+    "#link");
   await app.start();
-  assert.deepEqual(called.map((c) => c.command), ["saved", "forget", "check", "remember_computer", "sign_in", "open"]);
-  assert.deepEqual(called[1].args, { computer: false });
-  assert.deepEqual(called[2].args, { url: "https://mini.tail1234.ts.net" });
-  assert.equal(called[4].args.code, "481516");
+  assert.deepEqual(called.map((c) => c.command), ["saved", "pending_link", "forget", "check", "remember_computer", "sign_in", "open"]);
+  assert.deepEqual(called[2].args, { computer: false });
+  assert.deepEqual(called[3].args, { url: "https://mini.tail1234.ts.net" });
+  assert.equal(called[5].args.code, "481516");
+  assert.equal(window.location.hash, "");
+});
+
+await test("a link that opened the app is read on the first start, with no hash", async () => {
+  const link = "projectathena://connect?url=https%3A%2F%2Fmini.tail1234.ts.net&code=481516";
+  const { app, called } = start({ saved: { ...fresh, url: "https://old.tail1234.ts.net", signedIn: true }, pending_link: link, forget: null, check: COMPUTER,
+    remember_computer: null, sign_in: { device: { name: "iPhone" } }, open: null });
+  await app.start();
+  assert.equal(called.find((c) => c.command === "sign_in").args.url, COMPUTER.url);
+});
+
+await test("no link waiting: the app starts as usual", async () => {
+  const { app, called } = start({ saved: fresh, pending_link: null });
+  await app.start();
+  assert.equal(text($("h1")), "Connect to your computer");
+  assert.equal(called.some((c) => c.command === "forget"), false);
 });
 
 await test("a QR link with a used code lands on Sign in with what the computer said", async () => {
   const link = "projectathena://connect?url=https%3A%2F%2Fmini.tail1234.ts.net&code=481516";
-  const { app } = start({ saved: fresh, forget: null, check: COMPUTER, remember_computer: null, sign_in: fail("bad-code", "That code is not right, or it ran out.") },
-    `#link=${encodeURIComponent(link)}`);
+  const { app } = start({ saved: fresh, pending_link: link, forget: null, check: COMPUTER, remember_computer: null, sign_in: fail("bad-code", "That code is not right, or it ran out.") });
   await app.start();
   assert.equal(text($("h1")), "Sign in");
   assert.equal(text($(".note")), "That code is not right, or it ran out.");

@@ -39,7 +39,7 @@ def test_the_computers_pages_cannot_reach_the_key_or_sign_in() -> None:
     assert CAPS["workspace"]["permissions"] == ["notification:default", "allow-saved", "allow-set-lock"]
     assert CAPS["workspace-mobile"]["permissions"] == ["haptics:allow-impact-feedback", "biometric:allow-authenticate"]
     allowed = set(CAPS["workspace"]["permissions"]) | set(CAPS["workspace-mobile"]["permissions"])
-    for command in ("allow-sign-in", "allow-forget", "allow-open", "allow-check", "allow-remember-computer", "core:default", "deep-link:default"):
+    for command in ("allow-sign-in", "allow-forget", "allow-open", "allow-check", "allow-remember-computer", "allow-pending-link", "core:default", "deep-link:default"):
         assert command not in allowed, command
 
 
@@ -54,7 +54,7 @@ def test_every_command_has_a_permission_and_nothing_more() -> None:
     listed = set(re.findall(r'"([a-z_]+)"', build.split("commands(", 1)[1].split(")", 1)[0]))
     lib = (APP / "src" / "lib.rs").read_text(encoding="utf-8")
     handled = set(re.search(r"generate_handler!\[([^\]]+)\]", lib).group(1).replace(" ", "").split(","))
-    assert listed == handled == {"saved", "check", "sign_in", "remember_computer", "set_lock", "forget", "open"}
+    assert listed == handled == {"saved", "check", "sign_in", "remember_computer", "set_lock", "forget", "open", "pending_link"}
 
 
 def test_the_app_and_the_computer_agree_on_versions() -> None:
@@ -130,3 +130,12 @@ def test_no_copyleft_rust_crates() -> None:
         if all(re.search(r"GPL|AFFERO", o) for o in options):
             bad.append(f"{package['name']}: {licence}")
     assert not bad, bad
+
+
+def test_android_allows_plain_http_only_to_the_relay() -> None:
+    main = APP / "gen" / "android" / "app" / "src" / "main"
+    manifest = (main / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert 'android:networkSecurityConfig="@xml/network_security_config"' in manifest
+    config = (main / "res" / "xml" / "network_security_config.xml").read_text(encoding="utf-8")
+    assert '<base-config cleartextTrafficPermitted="false" />' in config
+    assert re.findall(r"<domain[^>]*>([^<]+)</domain>", config) == ["127.0.0.1"]

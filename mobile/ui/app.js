@@ -258,9 +258,15 @@ export function createApp({ invoke, root = document.getElementById("screen"), wi
 
   async function start() {
     state = { ...state, ...(await invoke("saved")) };
-    const hash = decodeURIComponent(win.location.hash.replace(/^#/, ""));
+    const hash = win.location.hash.replace(/^#/, "");
     if (hash) win.history.replaceState(null, "", win.location.pathname);
-    const link = hash.startsWith("link=") ? readLink(hash.slice(5)) : null;
+    // A QR code link waits in the app until these screens ask for it (it may have opened the app).
+    let link = null;
+    try {
+      link = readLink((await invoke("pending_link")) ?? "");
+    } catch {
+      /* no link */
+    }
     if (link) return fromLink(link);
     if (hash === "signedout") return signIn("This phone was signed out of the computer. Enter a new code to sign in again.");
     if (!state.url) return connect();

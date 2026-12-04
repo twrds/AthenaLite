@@ -12,6 +12,7 @@
     "allow-set-lock",
     "allow-forget",
     "allow-open",
+    "allow-pending-link",
     "notification:default",
     "deep-link:default"
   ]
