@@ -139,3 +139,10 @@ def test_android_allows_plain_http_only_to_the_relay() -> None:
     config = (main / "res" / "xml" / "network_security_config.xml").read_text(encoding="utf-8")
     assert '<base-config cleartextTrafficPermitted="false" />' in config
     assert re.findall(r"<domain[^>]*>([^<]+)</domain>", config) == ["127.0.0.1"]
+
+
+def test_no_apple_team_id_in_the_xcode_project() -> None:
+    """`tauri ios build` writes APPLE_DEVELOPMENT_TEAM into the project; it is the builder's own and stays out."""
+    project = (APP / "gen" / "apple" / "project-athena-mobile.xcodeproj" / "project.pbxproj").read_text(encoding="utf-8")
+    assert "DEVELOPMENT_TEAM" not in project
+    assert "DEVELOPMENT_TEAM" not in (APP / "gen" / "apple" / "project.yml").read_text(encoding="utf-8")

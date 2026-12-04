@@ -39,6 +39,16 @@ xcrun devicectl list devices
 xcrun devicectl device install app --device <the iPhone's identifier> "src-tauri/gen/apple/build/arm64/Project Athena.ipa"
 ```
 
+If the install says "This provisioning profile cannot be installed on this device", the phone is not
+in your team's profile yet: `tauri ios build` builds for any iPhone, so Xcode does not add a new one.
+Let Xcode sign once for that phone, which registers it and fetches a new profile, then build again:
+
+```bash
+cd src-tauri/gen/apple && xcodebuild -allowProvisioningUpdates -project project-athena-mobile.xcodeproj -scheme project-athena-mobile_iOS -destination id=<the iPhone's identifier> DEVELOPMENT_TEAM=<your team ID> build
+```
+
+That build itself stops at the Rust step, which is expected: only the signing matters here.
+
 Opening the Xcode project and pressing Run does not work on its own: Xcode's build step talks to the
 Tauri command line, which `tauri ios build` or `tauri ios dev` starts.
 
