@@ -1,4 +1,5 @@
-fastapi>=0.115,<0.165.1  # 0.165.1 starts OpenTelemetry request tracing that crashes with opentelemetry-api 1.46 (every request fails)
+fastapi>=0.115
+opentelemetry-api<1.46  # FastAPI traces requests with it; 1.46.0 changed get_logger and every request fails
 uvicorn[standard]>=0.30
 SQLAlchemy>=2.0.30
 httpx>=0.27
