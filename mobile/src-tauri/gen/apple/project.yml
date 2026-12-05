@@ -51,8 +51,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.9.5
-        CFBundleVersion: "0.9.5"
+        CFBundleShortVersionString: 0.9.6
+        CFBundleVersion: "0.9.6"
         # Only standard HTTPS: TestFlight then asks no export questions (docs/PLAN-mobile.md, stage 7).
         ITSAppUsesNonExemptEncryption: false
     entitlements:
@@ -101,8 +101,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Project Athena
-        CFBundleShortVersionString: 0.9.5
-        CFBundleVersion: "0.9.5"
+        CFBundleShortVersionString: 0.9.6
+        CFBundleVersion: "0.9.6"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController

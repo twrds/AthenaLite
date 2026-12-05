@@ -96,7 +96,11 @@ then on the button updates it.
 
 ### iPhone: TestFlight
 
-Once, in App Store Connect (a paid Apple Developer account):
+Once, in the Apple Developer site, under Certificates, IDs & Profiles, Identifiers: register the App IDs
+`app.athenalite.mobile` and `app.athenalite.mobile.share` (the Share extension), both with **App Groups** on
+and the group `group.app.athenalite.mobile` chosen. Without the second one the build cannot sign the extension.
+
+Then in App Store Connect (a paid Apple Developer account):
 
 1. **Apps, +, New App**: iOS, any name not taken on the App Store, bundle ID `app.athenalite.mobile` (it is
    listed once Xcode has signed the app for an iPhone), any SKU.

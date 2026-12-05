@@ -306,7 +306,8 @@ jobs:
   iphone:
     name: TestFlight (iphone)
     needs: test
-    runs-on: macos-15
+    # App Store Connect takes only apps built with the iOS 26 SDK or later (Xcode 26+).
+    runs-on: macos-26
     defaults:
       run:
         shell: bash
@@ -320,6 +321,15 @@ jobs:
         run: echo "::notice::No ASC_KEY_P8 or APPLE_TEAM_ID secret, so nothing goes to TestFlight."
       - uses: actions/checkout@v5
         if: env.HAVE_TESTFLIGHT == 'true'
+      - name: Use the newest Xcode on the runner
+        if: env.HAVE_TESTFLIGHT == 'true'
+        working-directory: .
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          if [[ ${sdk%%.*} -lt 26 ]]; then echo "::error::iOS SDK $sdk is too old for App Store Connect (needs 26 or later)."; exit 1; fi
       - uses: actions/setup-node@v5
         if: env.HAVE_TESTFLIGHT == 'true'
         with:

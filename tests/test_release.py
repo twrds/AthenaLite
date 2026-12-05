@@ -235,3 +235,15 @@ def test_testflight_builds_carry_a_build_number_apple_accepts_on_the_app_and_its
     assert '/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" src-tauri/gen/apple/ShareExtension/Info.plist' in run
     assert '\\"bundleVersion\\":\\"$GITHUB_RUN_NUMBER\\"' in run
     assert run.index("PlistBuddy") < run.index("tauri ios build")
+
+
+def test_testflight_builds_with_an_sdk_app_store_connect_accepts() -> None:
+    """App Store Connect refuses apps built with an iOS SDK older than 26 (Xcode 16 makes 18.5)."""
+    job = _workflow()["jobs"]["iphone"]
+    assert job["runs-on"] == "macos-26"
+    steps = _steps(job)
+    names = [s.get("name", "") for s in steps]
+    pick = steps[names.index("Use the newest Xcode on the runner")]
+    assert 'sudo xcode-select -s "$newest"' in pick["run"] and "-lt 26" in pick["run"]
+    build = next(i for i, s in enumerate(steps) if "tauri ios build" in str(s.get("run", "")))
+    assert names.index("Use the newest Xcode on the runner") < build
